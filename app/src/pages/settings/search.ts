@@ -1,7 +1,9 @@
 import { available } from '../../lib/available.ts'
 
-type Need = 'usage' | 'agentAccess' | 'reviews' | 'billing' | 'integrations' | 'localSettings' | 'localWorkspace'
+type Need = 'office' | 'factory' | 'usage' | 'agentAccess' | 'reviews' | 'billing' | 'integrations' | 'localSettings' | 'localWorkspace'
 type Searchable = { words: string; only?: Partial<Record<Need, string>>; rows?: readonly (string | readonly [string, Need | 'builds'])[] }
+
+const OFFICE_ONLY: ReadonlySet<string> = new Set<Need>(['office', 'usage', 'agentAccess', 'reviews', 'billing', 'localSettings'])
 
 const PAGES: Partial<Record<string, Searchable>> = {
   overview: {
@@ -11,11 +13,11 @@ const PAGES: Partial<Record<string, Searchable>> = {
   preferences: {
     words: 'general default home view display names first day week language time format unsent draft missing text',
     only: { reviews: 'review sources' },
-    rows: ['Default home view', 'Display names', 'First day of the week', 'Time format', 'Language', ['Show sources beside drafts', 'reviews']],
+    rows: [['Default home view', 'office'], 'Display names', 'First day of the week', 'Time format', 'Language', ['Show sources beside drafts', 'reviews']],
   },
   account: {
     words: 'account profile avatar picture photo email name username sessions browsers devices logged in log out sign out delete account delete my account export my data privacy',
-    rows: ['Avatar color', 'Full name', 'Username', 'Workspace access', 'Where you’re logged in', 'Your data'],
+    rows: ['Avatar color', 'Full name', 'Username', 'Workspace access', 'Where you’re logged in', 'Your data', ['Open-source licenses', 'factory']],
   },
   notifications: {
     words: 'desktop alerts drafts agents',
@@ -24,7 +26,7 @@ const PAGES: Partial<Record<string, Searchable>> = {
   },
   appearance: {
     words: 'interface theme dark light system sidebar customize',
-    rows: ['App sidebar', 'Use pointer cursors', 'Interface theme'],
+    rows: [['App sidebar', 'office'], 'Use pointer cursors', 'Interface theme'],
   },
   router: {
     words: 'local agents accounts claude code codex worker runner model sandbox device computers this computer add remove',
@@ -92,7 +94,7 @@ const PAGES: Partial<Record<string, Searchable>> = {
   general: {
     words: 'workspace name url logo time zone',
     only: { localSettings: 'fiscal region', localWorkspace: 'delete' },
-    rows: ['Logo', ['First month of the fiscal year', 'localSettings'], 'Time zone', ['Region', 'localSettings'], ['Welcome message', 'billing'], ['Announcements', 'billing'], ['Default home view', 'billing'], ['Delete workspace', 'localWorkspace']],
+    rows: ['Logo', ['Workspace name', 'factory'], ['Address', 'factory'], ['First month of the fiscal year', 'localSettings'], 'Time zone', ['Region', 'localSettings'], ['Welcome message', 'billing'], ['Announcements', 'billing'], ['Default home view', 'billing'], ['Delete workspace', 'localWorkspace']],
   },
   teams: {
     words: 'private visibility create',
@@ -115,12 +117,17 @@ const PAGES: Partial<Record<string, Searchable>> = {
   },
 }
 
-export function searchHits({ id, label, words = '' }: { id: string; label: string; words?: string | undefined }, finds: (text: string) => boolean, builds: boolean, has: (need: Need) => boolean = available): string[] | null {
+export function searchHits({ id, label, words = '' }: { id: string; label: string; words?: string | undefined }, finds: (text: string) => boolean, builds: boolean, { officeClosed = false, has = available as (need: string) => boolean }: { officeClosed?: boolean; has?: (need: string) => boolean } = {}): string[] | null {
+  const offers = (need: Need | 'builds') => {
+    if (officeClosed && OFFICE_ONLY.has(need)) return false
+    if (need === 'office') return true
+    return need === 'factory' ? officeClosed : need === 'builds' ? builds : has(need)
+  }
   const page = PAGES[id]
   const hits = (page?.rows ?? []).flatMap(row => {
     const [name, need] = typeof row === 'string' ? [row] : row
-    return (!need || (need === 'builds' ? builds : has(need))) && finds(name) ? [name] : []
+    return (!need || offers(need)) && finds(name) ? [name] : []
   })
-  const only = Object.entries(page?.only ?? {}).flatMap(([need, more]) => (has(need as Need) ? [more] : []))
+  const only = Object.entries(page?.only ?? {}).flatMap(([need, more]) => (offers(need as Need) ? [more] : []))
   return hits.length || finds([label, words, page?.words, ...only].filter(Boolean).join(' ')) ? hits : null
 }

@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AppState } from '../../lib/store.ts'
-import { mayOpen, SETTINGS_GROUPS, shownGroups } from './entries.ts'
+import { crumbsAt, entryAt, mayOpen, shownGroups } from './entries.ts'
 
-const as = (isShared: boolean, role: string) => ({ workspace: { isShared, role } }) as unknown as Pick<AppState, 'workspace'>
+type Viewer = Pick<AppState, 'workspace' | 'officeClosed'>
+
+const as = (isShared: boolean, role: string, officeClosed = false) => ({ workspace: { isShared, role }, officeClosed }) as unknown as Viewer
 const OWNERS = ['connections', 'email', 'telegram', 'import', 'factory']
-const seen = (state: Pick<AppState, 'workspace'>) => Object.fromEntries(shownGroups(SETTINGS_GROUPS, state).map(g => [g.group ?? '', g.items.map(i => i.label)]))
+const seen = (state: Viewer) => Object.fromEntries(shownGroups(state).map(g => [g.group ?? '', g.items.map(i => i.label)]))
 
 test('alone, and for the Owner beside others, every settings page is offered', () => {
   for (const state of [as(false, 'Owner'), as(true, 'Owner')]) for (const id of [...OWNERS, 'labels']) assert.equal(mayOpen(id, state), true)
@@ -19,8 +21,9 @@ test('beside others Integrations, Email, Telegram, Import and Factory are offere
 })
 
 test('Settings has four groups, and Members and Teams open the one page of each', () => {
-  assert.deepEqual(SETTINGS_GROUPS.map(g => g.group), [undefined, 'My account', 'Workspace', 'Office', 'Factory'])
-  const to = Object.fromEntries(SETTINGS_GROUPS.flatMap(g => g.items).map(i => [i.label, i.to]))
+  const groups = shownGroups(as(false, 'Owner'))
+  assert.deepEqual(groups.map(g => g.group), [undefined, 'My account', 'Workspace', 'Office', 'Factory'])
+  const to = Object.fromEntries(groups.flatMap(g => g.items).map(i => [i.label, i.to]))
   assert.equal(to['Members'], '/members')
   assert.equal(to['Teams'], '/teams')
   assert.equal(to['Computers'], '/router')
@@ -38,4 +41,34 @@ test('the Owner sees every group, and an Admin and a Member see what they can op
     for (const label of ['Import', 'Integrations', 'Email', 'Telegram', 'Software factory']) assert.ok(!Object.values(other).flat().includes(label), `${role} sees ${label}`)
     assert.ok(other['Office']!.includes('Labels'), role)
   }
+})
+
+test('while Office is closed an Owner sees Account, Workspace and Factory, and no page that only counts in Office', () => {
+  const owner = seen(as(true, 'Owner', true))
+  assert.deepEqual(Object.keys(owner), ['Account', 'Workspace', 'Factory'])
+  assert.deepEqual(owner['Account'], ['Profile', 'Preferences', 'Notifications', 'Appearance'])
+  assert.deepEqual(owner['Workspace']!.slice(0, 5), ['General', 'Members', 'Teams', 'Computers', 'Import'])
+  assert.deepEqual(owner['Factory'], ['AI & agents', 'Documents', 'Software factory'])
+})
+
+test('while Office is closed an Admin and a Member see neither Import nor Software factory', () => {
+  for (const role of ['Admin', 'Member']) {
+    const other = seen(as(true, role, true))
+    assert.deepEqual(other['Workspace']!.slice(0, 4), ['General', 'Members', 'Teams', 'Computers'], role)
+    assert.ok(!other['Workspace']!.includes('Import'), role)
+    assert.deepEqual(other['Factory'], ['AI & agents', 'Documents'], role)
+  }
+})
+
+test('every page below a page belongs to the entry that leads to it', () => {
+  const at = { '/person/one': 'members', '/invitation/one': 'members', '/teams': 'teams', '/settings/teams/one': 'teams', '/settings/import/map': 'import', '/settings/audit': 'security', '/settings/workspace': 'general' }
+  for (const [path, entry] of Object.entries(at)) assert.equal(entryAt(path), entry, path)
+})
+
+test('the title bar names the group and the page, and the group leads to the first page the person may open', () => {
+  const owner = as(true, 'Owner', true)
+  assert.deepEqual(crumbsAt('/members', owner), [{ label: 'Workspace', to: '/settings/workspace' }, { label: 'Members', to: '/members' }])
+  assert.deepEqual(crumbsAt('/settings/preferences', owner), [{ label: 'Account', to: '/settings/account' }, { label: 'Preferences', to: '/settings/preferences' }])
+  assert.deepEqual(crumbsAt('/settings/factory', as(true, 'Member', true)), [{ label: 'Factory', to: '/settings/agents' }, { label: 'Software factory', to: '/settings/factory' }])
+  assert.deepEqual(crumbsAt('/settings/no-such-page', owner), [])
 })

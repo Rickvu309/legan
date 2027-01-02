@@ -3,58 +3,95 @@ import { hiddenPath, mayShow, officeOpen } from '../../lib/available.ts'
 import type { AppState } from '../../lib/store.ts'
 import { channelPath } from './moved.ts'
 
-export type NavItem = { id: string; label: string; icon: string; to?: string; words?: string; hits?: string[] }
+type Entry = { label: string; beside?: string; icon: string; to: string; words?: string }
+
+const ENTRIES = {
+  overview: { label: 'Overview', icon: 'sOverview', to: '/settings' },
+  preferences: { label: 'Preferences', icon: 'sPrefs', to: '/settings/preferences' },
+  account: { label: 'Profile', icon: 'sAccount', to: '/settings/account' },
+  notifications: { label: 'Notifications', icon: 'sNotif', to: '/settings/notifications' },
+  appearance: { label: 'Appearance', icon: 'sAppearance', to: '/settings/appearance' },
+  general: { label: 'Workspace', beside: 'General', icon: 'sGeneral', to: '/settings/workspace' },
+  members: { label: 'Members', icon: 'people', to: '/members' },
+  teams: { label: 'Teams', icon: 'teamClient', to: '/teams' },
+  router: { label: 'Computers', icon: 'computer', to: '/router', words: 'router' },
+  import: { label: 'Import', icon: 'sImport', to: '/settings/import' },
+  security: { label: 'Security', icon: 'sSecurity', to: '/settings/security' },
+  billing: { label: 'Billing', icon: 'finance', to: '/settings/billing' },
+  labels: { label: 'Labels', icon: 'sLabels', to: '/settings/labels' },
+  templates: { label: 'Templates', icon: 'teamOps', to: '/settings/templates' },
+  'project-statuses': { label: 'Project statuses', icon: 'projects', to: '/settings/project-statuses' },
+  'project-updates': { label: 'Project updates', icon: 'insights', to: '/settings/project-updates' },
+  documents: { label: 'Documents', icon: 'documents', to: '/settings/documents' },
+  initiatives: { label: 'Initiatives', icon: 'initiatives', to: '/settings/initiatives' },
+  reviews: { label: 'Reviews', icon: 'railReviews', to: '/settings/reviews' },
+  automations: { label: 'Automations', icon: 'automations', to: '/settings/automations' },
+  agents: { label: 'AI & agents', icon: 'sAgents', to: '/settings/agents' },
+  work: { label: 'Work', icon: 'railWork', to: '/settings/work' },
+  connections: { label: 'Integrations', icon: 'sConn', to: '/settings/connections' },
+  gmail: { label: 'Gmail', icon: 'sGmail', to: '/settings/connections/gmail' },
+  email: { label: 'Email', icon: 'mail', to: channelPath('email') },
+  telegram: { label: 'Telegram', icon: 'telegram', to: channelPath('telegram') },
+  factory: { label: 'Software factory', icon: 'gear', to: '/settings/factory' },
+} satisfies Record<string, Entry>
+
+type EntryId = keyof typeof ENTRIES
+
+type Menu = readonly { group?: string; ids: readonly EntryId[] }[]
+
+const OFFICE_MENU: Menu = [
+  { ids: ['overview'] },
+  { group: 'My account', ids: ['preferences', 'account', 'notifications', 'appearance'] },
+  { group: 'Workspace', ids: ['general', 'members', 'teams', 'router', 'import', 'security', 'billing'] },
+  { group: 'Office', ids: ['labels', 'templates', 'project-statuses', 'project-updates', 'documents', 'initiatives', 'reviews', 'automations', 'agents', 'work', 'connections', 'gmail', 'email', 'telegram'] },
+  { group: 'Factory', ids: ['factory'] },
+]
+
+const FACTORY_MENU: Menu = [
+  { group: 'Account', ids: ['account', 'preferences', 'notifications', 'appearance'] },
+  { group: 'Workspace', ids: ['general', 'members', 'teams', 'router', 'import', 'security', 'billing'] },
+  { group: 'Factory', ids: ['agents', 'documents', 'factory'] },
+]
+
+export type NavItem = { id: string; label: string; icon: string; to: string; words?: string; hits?: string[] }
 
 export type NavGroup = { group?: string; items: NavItem[] }
+
+type Viewer = Partial<Pick<AppState, 'workspace' | 'officeClosed'>>
 
 const CHANNELS: ReadonlySet<string> = new Set(['connections', 'email', 'telegram'])
 
 export const mayOpen = (id: string, state?: Pick<AppState, 'workspace'>): boolean =>
   CHANNELS.has(id) ? may('channels', 'change', state) : id === 'import' ? may('importJob', 'create', state) : id !== 'factory' || may('workspace', 'change', state)
 
-export const SETTINGS_GROUPS: readonly NavGroup[] = [
-  { items: [{ id: 'overview', label: 'Overview', icon: 'sOverview', to: '/settings' }] },
-  { group: 'My account', items: [
-    { id: 'preferences', label: 'Preferences', icon: 'sPrefs', to: '/settings/preferences' },
-    { id: 'account', label: 'Profile', icon: 'sAccount', to: '/settings/account' },
-    { id: 'notifications', label: 'Notifications', icon: 'sNotif', to: '/settings/notifications' },
-    { id: 'appearance', label: 'Appearance', icon: 'sAppearance', to: '/settings/appearance' },
-  ] },
-  { group: 'Workspace', items: [
-    { id: 'general', label: 'Workspace', icon: 'sGeneral', to: '/settings/workspace' },
-    { id: 'members', label: 'Members', icon: 'people', to: '/members' },
-    { id: 'teams', label: 'Teams', icon: 'teamClient', to: '/teams' },
-    { id: 'router', label: 'Computers', icon: 'computer', to: '/router', words: 'router' },
-    { id: 'import', label: 'Import', icon: 'sImport', to: '/settings/import' },
-    { id: 'security', label: 'Security', icon: 'sSecurity', to: '/settings/security' },
-    { id: 'billing', label: 'Billing', icon: 'finance', to: '/settings/billing' },
-  ] },
-  { group: 'Office', items: [
-    { id: 'labels', label: 'Labels', icon: 'sLabels', to: '/settings/labels' },
-    { id: 'templates', label: 'Templates', icon: 'teamOps', to: '/settings/templates' },
-    { id: 'project-statuses', label: 'Project statuses', icon: 'projects', to: '/settings/project-statuses' },
-    { id: 'project-updates', label: 'Project updates', icon: 'insights', to: '/settings/project-updates' },
-    { id: 'documents', label: 'Documents', icon: 'documents', to: '/settings/documents' },
-    { id: 'initiatives', label: 'Initiatives', icon: 'initiatives', to: '/settings/initiatives' },
-    { id: 'reviews', label: 'Reviews', icon: 'railReviews', to: '/settings/reviews' },
-    { id: 'automations', label: 'Automations', icon: 'automations', to: '/settings/automations' },
-    { id: 'agents', label: 'AI & agents', icon: 'sAgents', to: '/settings/agents' },
-    { id: 'work', label: 'Work', icon: 'railWork', to: '/settings/work' },
-    { id: 'connections', label: 'Integrations', icon: 'sConn', to: '/settings/connections' },
-    { id: 'gmail', label: 'Gmail', icon: 'sGmail', to: '/settings/connections/gmail' },
-    { id: 'email', label: 'Email', icon: 'mail', to: channelPath('email') },
-    { id: 'telegram', label: 'Telegram', icon: 'telegram', to: channelPath('telegram') },
-  ] },
-  { group: 'Factory', items: [
-    { id: 'factory', label: 'Software factory', icon: 'gear', to: '/settings/factory' },
-  ] },
-]
-
-const withoutOffice = (groups: readonly NavGroup[]): NavGroup[] => {
-  const kept = groups.find(g => g.group === 'Office')?.items ?? []
-  return groups.filter(g => g.group !== 'Office').map(g => g.group === 'Factory' ? { ...g, items: [...kept, ...g.items] } : g)
+const menuOf = (state: Viewer): NavGroup[] => {
+  const office = officeOpen(state)
+  return (office ? OFFICE_MENU : FACTORY_MENU).map(({ group, ids }) => ({ ...(group && { group }), items: ids.map(id => {
+    const { beside, ...entry }: Entry = ENTRIES[id]
+    return { id, ...entry, ...(beside && !office && { label: beside }) }
+  }) }))
 }
 
-export const shownGroups = (groups: readonly NavGroup[], state?: Pick<AppState, 'workspace' | 'officeClosed'>): NavGroup[] => (officeOpen(state ?? {}) ? groups : withoutOffice(groups))
-  .map(g => ({ ...g, items: g.items.filter(i => mayOpen(i.id, state) && (!i.to || (!hiddenPath(i.to) && mayShow(state ?? {}, i.to)))) }))
+export const shownGroups = (state: Viewer = {}): NavGroup[] => menuOf(state)
+  .map(g => ({ ...g, items: g.items.filter(i => mayOpen(i.id, state as AppState) && !hiddenPath(i.to) && mayShow(state, i.to)) }))
   .filter(g => g.items.length)
+
+export function entryAt(path: string): string {
+  const [, area, section, id] = path.split('/')
+  if (area !== 'settings') return area === 'teams' || area === 'invitations' ? area : 'members'
+  if (!section) return 'overview'
+  if (section === 'workspace') return 'general'
+  if (section === 'audit') return 'security'
+  if (section === 'connections') return id === 'gmail' ? id : 'connections'
+  if (section === 'projects') return id === 'updates' ? 'project-updates' : 'project-statuses'
+  return section
+}
+
+export function crumbsAt(path: string, state: Viewer): { label: string; to: string }[] {
+  const entry = entryAt(path)
+  const group = menuOf(state).find(({ items }) => items.some(item => item.id === entry))
+  const page = group?.items.find(item => item.id === entry)
+  if (!group?.group || !page) return []
+  const first = shownGroups(state).find(one => one.group === group.group)?.items[0] ?? page
+  return [{ label: group.group, to: first.to }, { label: page.label, to: page.to }]
+}

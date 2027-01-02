@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { layoutOf, ownFrame } from './frames.ts'
+import { layoutOf, lookOf, ownFrame } from './frames.ts'
 
 const withCrm = [{ key: 'task', pages: '*', open: true }, { key: 'factory', pages: ['factory', 'requirement'], open: true }, { key: 'crm', pages: ['customers'], open: true }] as const
 const crmClosed = withCrm.map(product => ({ ...product, open: product.key !== 'crm' }))
@@ -29,7 +29,7 @@ test('a page that carries its product’s layout has it once the product is open
   for (const products of [withCrm, crmClosed]) {
     assert.equal(layoutOf({ path: '/issue/:id', layout: 'home' }, products), 'home')
     assert.equal(layoutOf({ path: '/inbox', layout: 'rail' }, products), 'rail')
-    assert.equal(layoutOf({ path: '/settings', layout: 'bare' }, products), 'bare')
+    assert.equal(layoutOf({ path: '/settings', layout: 'settings' }, products), 'settings')
     assert.equal(layoutOf({ path: '/requirement/:id', layout: 'factory' }, products), 'factory')
     assert.equal(layoutOf(undefined, products), undefined)
   }
@@ -43,4 +43,15 @@ test('Router’s pages stay in Task’s frame until Router opens, and then have 
     assert.deepEqual([ownFrame(page, listed(true)), layoutOf(page, listed(true))], ['router', 'router'], path)
   }
   assert.equal(ownFrame({ path: '/settings/computer/:id' }, listed(true)), null)
+})
+
+test('while Office is closed, account and workspace pages look like Factory, and the pages of a product keep their own look', () => {
+  for (const path of ['/members', '/person/:id', '/teams', '/settings', '/settings/:section']) {
+    assert.equal(lookOf({ path, layout: 'home' }, true), 'factory', path)
+    assert.equal(lookOf({ path, layout: 'home' }, false), null, path)
+  }
+  for (const closed of [true, false]) {
+    assert.equal(lookOf({ path: '/requirement/:id', layout: 'factory' }, closed), 'factory')
+    assert.equal(lookOf({ path: '/router', layout: 'router' }, closed), 'router')
+  }
 })

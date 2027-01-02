@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readPlaces } from '../../lib/places/places.ts'
 import { backTo, cameFromFactory } from './backTo.ts'
-import { SETTINGS_GROUPS, shownGroups } from './entries.ts'
 
 const closed = { officeClosed: true }
 
@@ -34,15 +33,4 @@ test('at the address of Office a person came from Factory when the page before w
   readPlaces()
   assert.equal(cameFromFactory('https://factory.legan.app/'), true)
   for (const other of ['', 'https://legan.app/', 'https://office.legan.app/', 'https://factory.legan.app.example/']) assert.equal(cameFromFactory(other), false, other)
-})
-
-test('while Office is closed Settings has no Office group, and keeps the pages that also count in Factory', () => {
-  const workspace = { name: 'Acme', initials: 'A', color: '', role: 'Owner' } as unknown as NonNullable<Parameters<typeof shownGroups>[1]>['workspace']
-  const names = (officeClosed: boolean) => shownGroups(SETTINGS_GROUPS, { workspace, officeClosed }).map(one => [one.group, one.items.map(item => item.id)] as const)
-  const shut = new Map(names(true))
-  assert.equal(shut.has('Office'), false)
-  assert.deepEqual(shut.get('Factory'), ['documents', 'agents', 'factory'])
-  const open = new Map(names(false))
-  for (const group of ['My account', 'Workspace']) assert.deepEqual(shut.get(group), open.get(group), group)
-  assert.ok(open.get('Office')?.includes('labels'))
 })

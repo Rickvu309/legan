@@ -14,7 +14,7 @@ import { Boundary, PageCantShow, WholeApp, useTheme } from './Boundary.tsx'
 import { Auth } from './auth/Auth.tsx'
 import { actions } from './shell/actions.ts'
 import { issueOnDemand } from './issueAction.ts'
-import { layoutOf, ownFrame } from './frames.ts'
+import { keepOfficeClosed, layoutOf, lookOf, ownFrame } from './frames.ts'
 import { pageRoutes, packNames, loadedPack, loadPack, onPackLoad, prefetchPacks } from './pagePacks.ts'
 import type { PageRoute } from './pagePacks.ts'
 import type { ReactNode } from 'react'
@@ -96,7 +96,7 @@ function useSyncPause() {
   }, [paused])
 }
 
-function useLook(look: string | undefined) {
+function useLook(look: string | null) {
   useInsertionEffect(() => {
     const root = document.documentElement
     if (look) root.dataset['look'] = look
@@ -138,15 +138,17 @@ function Shown() {
   const goesHome = signedIn && (isAuth || path === '/' || (!closed && hiddenPath(path)))
   const page = !signedIn || isSystem || goesHome || closed ? null
     : { path, query, raw, hit, modal, under, underlay }
-  const inSettings = !office && !!page && !ownFrame(hit?.route) && layoutOf(hit?.route) !== 'bare'
-  const { ready, failed } = usePagePacks(page ? [...new Set([...packsOf(page.hit, page.underlay?.hit), ...(inSettings ? ['settings'] : [])])] : [], raw)
+  const { ready, failed } = usePagePacks(page ? [...new Set([...packsOf(page.hit, page.underlay?.hit), ...(office ? [] : ['settings'])])] : [], raw)
   const lastReady = useRef<typeof page>(null)
   if (page && ready) lastReady.current = page
   const shown = ready ? page : failed ? null : lastReady.current
   const view = shown?.underlay || shown || page?.underlay || page
   const layout = layoutOf(view?.hit?.route) || 'home'
   const own = ownFrame(view?.hit?.route)
-  useLook(own ?? undefined)
+  useLook(signedIn && !isSystem ? lookOf(view?.hit?.route, !office) : null)
+  const address = useStore(s => s.workspace.slug)
+  useEffect(() => { if (signedIn && address) keepOfficeClosed(address, !office) }, [signedIn, address, office])
+  const inSettings = !own && (!office || layout === 'settings')
 
   useEffect(() => {
     if (isSystem) return
@@ -175,16 +177,16 @@ function Shown() {
 
   const area = view.hit?.route.area || 'home'
   const Component = shown && (view.hit ? componentOf(view.hit.route) : actions.NotFound || NotFound)
-  const OwnSidebar = (own || inSettings) && actions.sidebars[own ?? 'settings']
+  const OwnSidebar = actions.sidebars[own ?? (office ? 'settings' : 'account')]
   const Modal = shown?.modal && componentOf(shown.hit!.route)
   const content = Component
     ? <Boundary at={shown?.raw ?? raw} instead={<PageCantShow />}><Component params={view.hit?.params || {}} query={view.query} path={view.path} /></Boundary>
-    : failed ? <PageFailed /> : layout === 'bare' ? null : <Panel title="" aria-busy="true" />
+    : failed ? <PageFailed /> : <Panel title="" aria-busy="true" />
   return wrap(
     <>
       {hosts}
       <OfflineLine />
-      {layout === 'bare' ? content : own || inSettings ? <Frame className={own ? undefined : 's-app'} sidebar={OwnSidebar && <OwnSidebar />}>{content}</Frame> : (
+      {inSettings && !OwnSidebar && !failed ? null : own || inSettings ? <Frame sidebar={OwnSidebar && <OwnSidebar />}>{content}</Frame> : (
         <WorkspaceFrame area={area} sidebar={layout === 'home' && <HomeSidebar />}>
           {content}
         </WorkspaceFrame>

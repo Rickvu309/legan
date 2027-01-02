@@ -1,16 +1,15 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import type { ComponentProps } from 'react'
 import './icons.ts'
 import './settings.css'
-import { searchHits } from './search.ts'
-import { Crumbs, findsIn, Input, Sidebar, Frame, Panel, Icon, IconButton, EmptyState, Button, useHotkey, usePopover } from '../../design-system/index.ts'
-import { HelpMenu } from '../../shell/HelpMenu.tsx'
+import { Crumbs, Panel, Icon, EmptyState, Button, useHotkey } from '../../design-system/index.ts'
 import { actions } from '../../shell/actions.ts'
-import { getRoute, hrefTo, navigate, onRoute, useRoute } from '../../lib/router.ts'
-import { getState, useStore } from '../../lib/store.ts'
-import { factoryOn } from '../../lib/available.ts'
-import { backTo, cameFromFactory } from './backTo.ts'
-import { mayOpen, SETTINGS_GROUPS, shownGroups, type NavGroup } from './entries.ts'
+import { hrefTo, navigate } from '../../lib/router.ts'
+import { useStore } from '../../lib/store.ts'
+import { officeOpen } from '../../lib/available.ts'
+import { crumbsAt, mayOpen, shownGroups } from './entries.ts'
+import { AccountSidebar } from './AccountSidebar.tsx'
+import { SettingsSidebar } from './SettingsSidebar.tsx'
 import { NotYours } from './NotYours.tsx'
 import { Overview } from './overview.tsx'
 import { Account, Appearance, Notifications, Preferences, Workspace } from './personal.tsx'
@@ -49,27 +48,6 @@ actions.Computers = ({ at, id }) => {
 actions.ComputerState = ({ computer }) => <Readable computer={computer} instead={null}><ComputerState computer={computer} /></Readable>
 actions.FeedingChannels = FeedingChannels
 
-let lastApp: string | null = null
-const trackApp = () => {
-  const p = getRoute().raw
-  if (p === '/' || /^\/(settings|login|signup|auth)/.test(p)) return
-  lastApp = p
-}
-trackApp()
-onRoute(trackApp)
-const back = () => backTo(getState(), lastApp, cameFromFactory(document.referrer))
-
-function activeNav(path: string): string {
-  const [, area, section, id] = path.split('/')
-  if (area !== 'settings') return area === 'teams' || area === 'invitations' ? area : 'members'
-  if (!section) return 'overview'
-  if (section === 'workspace') return 'general'
-  if (section === 'audit') return 'security'
-  if (section === 'connections') return id === 'gmail' ? id : 'connections'
-  if (section === 'projects') return id === 'updates' ? 'project-updates' : 'project-statuses'
-  return section
-}
-
 function parentOf(section: string | undefined, id: string | undefined): string | null {
   if (!section) return null
   if (section === 'audit') return '/settings/security'
@@ -80,84 +58,9 @@ function parentOf(section: string | undefined, id: string | undefined): string |
 const FEATURE_PAGES: Partial<Record<string, unknown>> = FEATURES
 const isFeature = (section: string): section is ComponentProps<typeof FeaturePage>['id'] => !!FEATURE_PAGES[section]
 
-const filterGroups = (shown: NavGroup[], t: string, builds: boolean): NavGroup[] => !t ? shown : shown
-  .map(g => ({ ...g, items: g.items.flatMap(i => {
-    const hits = searchHits(i, findsIn(t), builds)
-    return hits ? [{ ...i, hits }] : []
-  }) }))
-  .filter(g => g.items.length)
-
-function NavSearch({ value, onChange, onEnter }: { value: string; onChange: (value: string) => void; onEnter: () => boolean }) {
-  const input = useRef<HTMLInputElement>(null)
-  return (
-    <label className="s-search">
-      <Icon name="search16" />
-      <Input bare ref={input} value={value} placeholder="Search…" aria-label="Search settings" spellCheck={false}
-        onChange={e => onChange(e.target.value)}
-        onKeyDown={e => {
-          if (e.key === 'Escape') {
-            e.preventDefault(); e.stopPropagation()
-            if (value) onChange(''); else input.current!.blur()
-          } else if (e.key === 'Enter' && onEnter()) { onChange(''); input.current!.blur() }
-        }} />
-      {value && <IconButton size="xs" aria-label="Clear search" onClick={() => { onChange(''); input.current!.focus() }}><Icon name="close" size={12} /></IconButton>}
-    </label>
-  )
-}
-
-function NavGroups({ groups, current, query, onPick }: { groups: NavGroup[]; current: string; query: string; onPick: () => void }) {
-  return (
-    <>
-      {groups.map(g => (
-        <div key={g.group || 'top'} className="s-navgroup">
-          {g.group && <div className="s-group">{g.group}</div>}
-          {g.items.map(i => (
-            <Fragment key={i.id}>
-              <a href={hrefTo(i.to!)} className="s-item" aria-current={!query && current === i.id ? 'page' : undefined} onClick={onPick}>
-                <span className="s-ico"><Icon name={i.icon} /></span><span className="s-item-text" title={i.label}>{i.label}</span>
-              </a>
-              {i.hits?.map(h => <a key={h} href={hrefTo(i.to!)} className="s-item s-hit" onClick={onPick}><span className="s-item-text">{h}</span></a>)}
-            </Fragment>
-          ))}
-        </div>
-      ))}
-      {groups.length === 0 && <div className="s-none" role="status">No results for “{query}”</div>}
-    </>
-  )
-}
-
-function SettingsSidebar() {
-  const builds = useStore(factoryOn)
-  const workspace = useStore(s => s.workspace)
-  const officeClosed = useStore(s => s.officeClosed)
-  const [q, setQ] = useState('')
-  const nav = useRef<HTMLElement>(null)
-  const help = usePopover<HTMLButtonElement>()
-  const cur = activeNav(useRoute().path)
-  const t = q.trim().toLowerCase()
-  const groups = filterGroups(shownGroups(SETTINGS_GROUPS, { workspace, officeClosed }), t, builds)
-  useLayoutEffect(() => {
-    const list = nav.current, item = list?.querySelector<HTMLElement>('[aria-current=page]')
-    if (!item || !list) return
-    const top = item.offsetTop - list.offsetTop
-    const fade = parseFloat(getComputedStyle(list, '::after').height) || 0
-    if (top < list.scrollTop + fade || top + item.offsetHeight > list.scrollTop + list.clientHeight - fade) list.scrollTop = top - (list.clientHeight - item.offsetHeight) / 2
-  }, [cur])
-  return (
-    <Sidebar id="settings" navigation className="s-side" label="Settings">
-      <a href={hrefTo(back())} className="s-back" onClick={e => { e.preventDefault(); navigate(back()) }}><Icon name="sBack" />Back to app</a>
-      <NavSearch value={q} onChange={setQ} onEnter={() => { const first = groups[0]?.items[0]; if (first) navigate(first.to!); return !!first }} />
-      <nav ref={nav} className={'s-nav scroll-fade' + (t ? ' is-search' : '')} aria-label="Settings sections">
-        <NavGroups groups={groups} current={cur} query={q} onPick={() => setQ('')} />
-      </nav>
-      <IconButton ref={help.ref} icon="help" size="sm" className="s-help" label="Help" align="start"
-        aria-haspopup="menu" aria-expanded={help.open} onClick={help.toggle} />
-      {help.open && <HelpMenu anchor={help.anchor} onClose={help.close} />}
-    </Sidebar>
-  )
-}
-
 actions.sidebars['settings'] = SettingsSidebar
+actions.sidebars['account'] = AccountSidebar
+actions.crumbsAt = crumbsAt
 
 function Body({ section, id, query }: { section: string | undefined; id: string | undefined; query: Record<string, string> }) {
   const imports = useStore(s => mayOpen('import', s))
@@ -192,22 +95,33 @@ function Body({ section, id, query }: { section: string | undefined; id: string 
   }
 }
 
+const BELOW: Partial<Record<string, string>> = { 'import/map': 'Map columns', 'import/results': 'Results', 'agents/legan': 'Legan', 'billing/plan': 'Plan', audit: 'Audit log' }
+
+function Title({ path, section, id }: { path: string; section: string | undefined; id: string | undefined }) {
+  const workspace = useStore(s => s.workspace)
+  const team = useStore(s => section === 'teams' && id ? s.teams.find(t => t.id === id)?.name ?? 'Not found' : undefined)
+  const below = team ?? BELOW[[section, id].filter(Boolean).join('/')]
+  const crumbs = crumbsAt(path, { workspace, officeClosed: true })
+  return <Crumbs items={[...crumbs.length ? crumbs : [{ label: 'Settings', to: '/settings' }, { label: 'Not found' }], ...below ? [{ label: below }] : []]} />
+}
+
 function Settings({ params, query, path }: RouteProps) {
   const { section, id } = params
+  const office = useStore(officeOpen)
+  const first = useStore(s => !section && !officeOpen(s) ? shownGroups(s)[0]!.items[0]!.to : null)
+  useEffect(() => { if (first) navigate(first, { replace: true }) }, [first])
   const panel = useRef<HTMLDivElement>(null)
   useEffect(() => { panel.current?.scrollTo(0, 0) }, [path])
   const up = parentOf(section, id)
   useHotkey('escape', () => navigate(up!), { enabled: !!up })
   const { PageBoundary } = actions
   const at = path + '?' + new URLSearchParams(query).toString()
-  const body = <Body key={at} section={section} id={id} query={query} />
+  const body = first ? null : <Body key={at} section={section} id={id} query={query} />
   return (
-    <Frame className="s-app" sidebar={<SettingsSidebar />}>
-      <Panel className="s-main" bodyClassName="s-panel" bodyRef={panel}
-        title={<a className="s-up" href={hrefTo('/settings')}><Icon name="sBack" />Settings</a>}>
-        {PageBoundary ? <PageBoundary at={at}>{body}</PageBoundary> : body}
-      </Panel>
-    </Frame>
+    <Panel className={office ? 's-main' : undefined} bodyClassName="s-panel" bodyRef={panel}
+      title={office ? <a className="s-up" href={hrefTo('/settings')}><Icon name="sBack" />Settings</a> : <Title path={path} section={section} id={id} />}>
+      {PageBoundary ? <PageBoundary at={at}>{body}</PageBoundary> : body}
+    </Panel>
   )
 }
 
@@ -220,7 +134,7 @@ const channelPage = (name: string, Channel: typeof Email) => function ChannelPag
 export const routes = [
   { path: '/bot/email', area: 'home', layout: 'bot', Component: channelPage('Email', Email) },
   { path: '/bot/telegram', area: 'home', layout: 'bot', Component: channelPage('Telegram', Telegram) },
-  { path: '/settings', area: 'settings', layout: 'bare', Component: Settings },
-  { path: '/settings/:section', area: 'settings', layout: 'bare', Component: Settings },
-  { path: '/settings/:section/:id', area: 'settings', layout: 'bare', Component: Settings },
+  { path: '/settings', area: 'settings', layout: 'settings', Component: Settings },
+  { path: '/settings/:section', area: 'settings', layout: 'settings', Component: Settings },
+  { path: '/settings/:section/:id', area: 'settings', layout: 'settings', Component: Settings },
 ]
