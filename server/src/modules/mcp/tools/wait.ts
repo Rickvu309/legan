@@ -139,7 +139,7 @@ function looksWith({ platform: { db }, records, runs, factory: { read: reads } }
       const read = (id: string) => reads.attempt(tx, actor, id)
       const first = await read(asked)
       if (!first) return null
-      const { attempt, rev } = await read(await newestOf(look, first.attempt.order, 'latestAttempt') ?? asked) ?? first
+      const { attempt, rev } = await read(asked) ?? first
       const { id, state } = attempt
       const run = state === 'queued' ? await runs.buildOf(tx, actor.workspace, { order: attempt.order, attempt: attempt.n }) : null
       return {

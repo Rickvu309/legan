@@ -75,7 +75,7 @@ function reverted(collection: Collection, { earlier, written, current, later: ch
   const groups = Map.groupBy(fields[collection], label)
   for (const [name, group] of groups) {
     if (group.every(field => isDeepStrictEqual(earlier[field], written[field]))) continue
-    if (group.some(field => changed.includes(field) || !isDeepStrictEqual(current[field], written[field]))) skipped.add(name)
+    if (group.some(field => !isDeepStrictEqual(current[field], written[field]))) skipped.add(name)
     else for (const field of group) if (!isDeepStrictEqual(earlier[field], written[field])) data[field] = earlier[field]
   }
   return data
