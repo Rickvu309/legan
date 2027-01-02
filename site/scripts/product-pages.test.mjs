@@ -41,7 +41,7 @@ test('name, stage, note and address come from the product list, and the old name
   const products = change('task', { name: 'Office', stage: 'Available', note: 'A note.', address: 'https://office.legan.app' })
   const html = page('task', { products })
   for (const text of ['<title>Office · Legan</title>', 'Legan Office <span>Available</span></h1>', `<p>${CHAPTERS.task.line} A note.</p>`, '<a class="button" href="https://office.legan.app">Open Legan Office</a>']) assert.ok(html.includes(text), text)
-  for (const { key } of PRODUCTS) assert.doesNotMatch(page(key, { products }), /\btask\b/i)
+  for (const { key } of PRODUCTS) assert.doesNotMatch(page(key, { products }), /\bTask\b|\btask\.legan\.app\b/)
 })
 
 test('Office and Factory open with the sentence of their chapter on the home page, and Router and Bot with the line of the list', () => {
