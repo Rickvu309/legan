@@ -131,6 +131,7 @@ async function restore({ records, factory }: Sources, tx: Tx, scope: WriteScope,
 
 export async function reverse(parts: Sources, tx: Tx, scope: WriteScope, key: string, target: string): Promise<Outcome> {
   const { grant } = scope
+  if (target) throw new ToolRefused(MISSING)
   const { records, documents, factory, runs } = parts
   const { workspace, person } = grant
   const { rows: [action] } = await tx.query<Action>(
