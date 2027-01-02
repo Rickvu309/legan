@@ -63,6 +63,12 @@ export function alsoStops(chat: Chat, state: AppState): string | null {
   return countBoth(stopsAlso(subagentsOf(state.agentSessions, chat.id), state), buildsToStop(chat, state)) || null
 }
 
+const lastAt = ({ activities }: Pick<AgentSession, 'activities'>): string => activities.at(-1)?.at ?? ''
+
+export const chatsToRead = (state: Pick<AppState, 'subagentsHere' | 'agentSessions'> & Records, most: number): string[] =>
+  (state.subagentsHere ? state.agentSessions : []).filter(one => buildsSign(one.project, state) && !one.archivedAt && (isLive(latestRun(one)) || sessionState(one) === 'complete') && startedBuilds(one))
+    .toSorted((a, b) => lastAt(b).localeCompare(lastAt(a))).slice(0, most).map(({ id }) => id)
+
 let signs: { of: Records; byProject: Map<string, string> } | null = null
 
 export function buildsSign(project: string | null | undefined, { workOrders, workAttempts }: Records): string {

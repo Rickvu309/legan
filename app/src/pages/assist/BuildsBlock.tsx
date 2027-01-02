@@ -1,9 +1,9 @@
 import { useMemo, type ComponentProps } from 'react'
 import type { AgentSession } from '../../../../shared/index.ts'
 import { actions } from '../../shell/actions.ts'
-import { AGENT_NAME, isLive, latestRun, sessionState } from '../../lib/agent/agentSession.ts'
+import { AGENT_NAME, isLive, latestRun } from '../../lib/agent/agentSession.ts'
 import { useStore } from '../../lib/store.ts'
-import { asksYou, buildsOf, buildsSign, isGoing, startedBuilds, useKnownBuilds, waitsForBuilds } from './builds.ts'
+import { asksYou, buildsOf, chatsToRead, isGoing, useKnownBuilds, waitsForBuilds } from './builds.ts'
 import { modelRan } from './runModel.ts'
 import { seesSubagents } from './seesSubagents.ts'
 import { StopButton, WorkBlock, WorkRow } from './SubagentsBlock.tsx'
@@ -14,7 +14,6 @@ type BuildRows = NonNullable<typeof actions.factoryAgent>['BuildRows']
 type BuildLine = ComponentProps<ComponentProps<BuildRows>['Row']>
 
 const MOST_READ = 10
-const lastAt = ({ activities }: Pick<AgentSession, 'activities'>): string => activities.at(-1)?.at ?? ''
 
 function Row({ status, done, name, to, agent, model, run, facts, stop }: BuildLine) {
   const ran = useStore(s => modelRan(agent ? { agent, ...(model && { model }) } : null, s.agentRuns?.find(one => one.id === run)))
@@ -47,7 +46,6 @@ function Read({ id }: { id: string }) {
 }
 
 export function BuildReads() {
-  const ids = useStore(s => (s.subagentsHere ? s.agentSessions.filter(one => buildsSign(one.project, s) && !one.archivedAt && sessionState(one) === 'complete' && startedBuilds(one)) : [])
-    .toSorted((a, b) => lastAt(b).localeCompare(lastAt(a))).slice(0, MOST_READ).map(({ id }) => id).join(' '))
+  const ids = useStore(s => chatsToRead(s, MOST_READ).join(' '))
   return <>{ids && ids.split(' ').map(id => <Read key={id} id={id} />)}</>
 }

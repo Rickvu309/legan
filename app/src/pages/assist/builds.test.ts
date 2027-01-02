@@ -6,7 +6,7 @@ import type { AppState } from '../../lib/store.ts'
 globalThis.location ??= { pathname: '/', search: '', hash: '' } as Location
 
 const { getState, startStore, update } = await import('../../lib/store.ts')
-const { alsoStops, buildsOf, buildsSign, isGoing, startedBuilds, stoppedWithChat, waitsForBuilds, waitsNow } = await import('./builds.ts')
+const { alsoStops, buildsOf, buildsSign, chatsToRead, isGoing, startedBuilds, stoppedWithChat, waitsForBuilds, waitsNow } = await import('./builds.ts')
 const { BUILDS, goesOnLine, nextLost, stoppedLine, waitsLabel } = await import('./subagents.ts')
 const { workList } = await import('./workList.ts')
 
@@ -117,4 +117,16 @@ test('only an own chat that started a build is read, and again when a build of i
   update({ subagentsHere: false })
   assert.equal(startedBuilds(chat()), false)
   update({ subagentsHere: true })
+})
+
+test('the chats whose builds are read are those that work and those that came whole, the newest ten, and never one in the archive', () => {
+  const one = (id: string, minute: number, state: RunState = 'done', more: Partial<AgentSession> = {}): AgentSession => {
+    const base = chat(state)
+    return { ...base, id, activities: base.activities.map(entry => ({ ...entry, at: at.replace('00:00', `${String(minute).padStart(2, '0')}:00`) })), ...more }
+  }
+  const all = [one('old', 1), one('works', 3, 'running'), one('queued', 2, 'queued'), one('away', 9, 'done', { archivedAt: at }), one('elsewhere', 8, 'done', { project: 'other' }), { ...one('short', 7), activities: one('short', 7).activities.slice(1, 2) }]
+  const state = { ...known(made(1, 'running')), subagentsHere: true, agentSessions: all }
+  assert.deepEqual(chatsToRead(state, 10), ['works', 'queued', 'old'])
+  assert.deepEqual(chatsToRead({ ...state, agentSessions: Array.from({ length: 12 }, (_, n) => one(`c${n}`, n, n % 2 ? 'running' : 'done')) }, 10), [11, 10, 9, 8, 7, 6, 5, 4, 3, 2].map(n => `c${n}`))
+  assert.deepEqual(chatsToRead({ ...state, subagentsHere: false }, 10), [])
 })
