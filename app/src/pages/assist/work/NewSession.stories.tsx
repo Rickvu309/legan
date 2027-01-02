@@ -1116,9 +1116,14 @@ export const WorkHomeNoOneItemMenu: Story = {
     const c = await home(canvasElement)
     update({ computers: [STUDIO] })
     const chip = await c.findByRole('button', { name: /^Computer: Your computer/ })
-    await expect(rowMenus(canvasElement)).toEqual([chip])
-    await userEvent.click(chip)
-    await waitFor(() => expect(menuItems().length).toBeGreaterThanOrEqual(2))
+    const more = c.getByRole('button', { name: 'More destinations' })
+    await expect(rowMenus(canvasElement)).toEqual([chip, more])
+    for (const trigger of [chip, more]) {
+      await userEvent.click(trigger)
+      await waitFor(() => expect(menuItems().length).toBeGreaterThanOrEqual(2))
+      await userEvent.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    }
   },
 }
 

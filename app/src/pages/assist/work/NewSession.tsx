@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type RefObject } from 'react'
 import type { AgentId } from '../../../../../shared/index.ts'
-import { Button, Composer, IconButton, LeganLogo, Menu, Panel, ResourceLink, StatusIcon, Tooltip, WorkSpinner, toast, useCut } from '../../../design-system/index.ts'
+import { Button, Composer, ActionMenu, LeganLogo, Menu, Panel, ResourceLink, StatusIcon, Tooltip, WorkSpinner, toast, useCut } from '../../../design-system/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { holdComposer } from './newChat.ts'
 import { update, useStore } from '../../../lib/store.ts'
@@ -133,6 +133,17 @@ function ComputerChip({ chosen, computers, synced, checking, onPick, onAdd, chip
   const state = !chosen ? null : checking ? 'checking' : offline ? 'offline' : null
   const pick = (c: Target['list'][number]) => { if (synced) onPick(c.id) }
   const said = chosen ? computerSaid(chosen, computers) : ''
+  const destinations: MenuItem[] = !chosen ? [] : [
+    ...personal.map(c => ({
+      id: c.id, label: c.name, icon: 'computer', radio: true, checked: c.id === chosen.id,
+      trail: c.status === 'online' ? undefined : 'Offline', onSelect: () => pick(c),
+    })),
+    ...(computers.some(isSharedComputer) ? [{ header: SHARED_RUNS_BUILDS }, ...computers.filter(isSharedComputer).map(c => ({
+      id: c.id, label: c.name, icon: 'computer', trail: 'Shared', disabled: true,
+    }))] : []),
+    { separator: true },
+    { id: 'add', label: 'Add computer…', icon: 'computerAdd', onSelect: onAdd },
+  ]
   const tip = chosen ? (cut ? said : '') : folded ? 'Add computer' : ''
   const className = chosen ? 'as-computer' : 'as-computer is-add' + (folded ? ' is-folded' : '')
   const label = chosen ? `Computer: ${said}${state ? `, ${state}` : ''}` : folded ? 'Add computer' : undefined
@@ -152,21 +163,8 @@ function ComputerChip({ chosen, computers, synced, checking, onPick, onAdd, chip
       <Button kind="ghost" size="sm" icon="server" className="as-other-computer" title={other.name}
         disabled={!synced} onClick={() => pick(other)}><span className="as-computer-name">{other.name}</span></Button>
     )}
-    {chosen && <IconButton icon="more" size="sm" className="as-destinations" label="More destinations" aria-haspopup="menu" aria-expanded={!!anchor && anchor !== chip.current} onClick={e => toggle(e.currentTarget)} />}
-    {chosen && anchor && (
-      <Menu anchor={anchor} onClose={() => setAnchor(null)} label="Computer" align="start" width={240}
-        items={[
-          ...personal.map(c => ({
-            id: c.id, label: c.name, icon: 'computer', radio: true, checked: c.id === chosen.id,
-            trail: c.status === 'online' ? undefined : 'Offline', onSelect: () => pick(c),
-          })),
-          ...(computers.some(isSharedComputer) ? [{ header: SHARED_RUNS_BUILDS }, ...computers.filter(isSharedComputer).map(c => ({
-            id: c.id, label: c.name, icon: 'computer', trail: 'Shared', disabled: true,
-          }))] : []),
-          { separator: true },
-          { id: 'add', label: 'Add computer…', icon: 'computerAdd', onSelect: onAdd },
-        ]} />
-    )}
+    {chosen && <ActionMenu className="as-destinations" label="More destinations" align="start" width={240} items={destinations} />}
+    {chosen && anchor && <Menu anchor={anchor} onClose={() => setAnchor(null)} label="Computer" align="start" width={240} items={destinations} />}
   </>
 }
 

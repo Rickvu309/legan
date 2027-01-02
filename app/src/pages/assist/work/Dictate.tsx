@@ -60,7 +60,7 @@ export function Dictate({ field, onChange }: { field: RefObject<HTMLTextAreaElem
     }
   }
   return <>
-    <IconButton icon="asDictate" label={listening ? 'Stop dictation' : 'Dictate'} pressed={listening} onClick={() => listening ? current.current?.stop() : setAsking(true)} />
+    <IconButton className="as-dictate" icon="asDictate" label={listening ? 'Stop dictation' : 'Dictate'} pressed={listening} onClick={() => listening ? current.current?.stop() : setAsking(true)} />
     {asking && <Dialog title="Dictate" width={400} onClose={() => setAsking(false)}
       footer={<><Button onClick={() => setAsking(false)}>{Engine ? 'Cancel' : 'Close'}</Button>{Engine && <Button kind="primary" onClick={start}>Start dictation</Button>}</>}>
       <div className="dialog-body">{Engine ? 'Your browser may send audio to its speech service. You can edit the text before sending.' : 'This browser doesn’t support dictation. Use your device’s voice typing in the message field.'}</div>

@@ -8,7 +8,7 @@
 .as-hero-composer .composer-modes .segment { height: 24px; }
 .as-hero-composer .composer-modes:not(.segmented-icons) .segment { padding: 0 8px; }
 .as-hero-composer .composer-card { min-height: var(--as-card-h); padding: 12px; gap: 6px; border: 1px solid transparent; border-radius: var(--r-composer); background: var(--panel); box-shadow: var(--shadow-control); }
-[data-input=key] .as-hero-composer .composer-card:focus-within { border-color: var(--selected-edge); }
+.as-hero-composer .composer-card:focus-within { border-color: var(--field); box-shadow: var(--shadow-menu); }
 .as-hero-composer .composer-card { transition: box-shadow var(--duration-base) var(--ease-out), border-color var(--duration-base) var(--ease-out); }
 [data-input=key] .as-hero-composer .composer-card { transition-duration: 0s; }
 .as-hero-composer .composer-input { min-height: 48px; padding: 2px 18px 2px 6px; font-size: var(--text-lg); line-height: 24px; font-weight: var(--weight-normal); letter-spacing: var(--tracking-prose); color: var(--body); caret-color: var(--accent); }
@@ -40,7 +40,7 @@
 .as-computer.is-folded .as-computer-label { display: none; }
 
 .as-issue-card.ni-body { min-height: var(--as-card-h); padding-bottom: 12px; border: 1px solid transparent; border-radius: var(--r-composer); background: var(--panel); box-shadow: var(--shadow-control); transition: box-shadow var(--duration-base) var(--ease-out), border-color var(--duration-base) var(--ease-out); }
-.as-issue-card.ni-body:focus-within { box-shadow: var(--shadow-control); }
+.as-issue-card.ni-body:focus-within { border-color: var(--field); box-shadow: var(--shadow-menu); }
 [data-input=key] .as-issue-card.ni-body { transition-duration: 0s; }
 .as-issue-card .ni-fields { padding: 12px 18px 0; gap: var(--space-1); }
 .as-issue-card .ni-desc { min-height: 24px; }
@@ -81,6 +81,9 @@
   .as-demo-card.btn { padding-right: var(--space-8); }
   .as-demo-card > .ico { display: none; }
   .as-demo-close.icon-btn { opacity: 1; }
+}
+@container work-prompt (max-width: 280px) {
+  .as-hero-composer .as-dictate { display: none; }
 }
 @container work-prompt (max-width: 420px) {
   .as-demo-thumb { width: 72px; height: 48px; }
