@@ -4,4 +4,5 @@
 .collapse[data-open] > div { overflow: visible; opacity: 1; transform: none; transition: opacity var(--duration-base) var(--ease-out), transform var(--duration-base) var(--ease-out); }
 .chev { transition: transform var(--duration-shift) var(--ease-out); }
 .chev.shut { transform: rotate(-90deg); }
-:is(.side, .side-pane, [data-input=key]) .collapse > div, [data-input=key] .chev { transition: none; }
+:is(.side, .side-pane, [data-input=key]) .collapse > div { transform: none; transition: none; }
+[data-input=key] .chev { transition: none; }

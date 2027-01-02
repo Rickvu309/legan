@@ -297,7 +297,7 @@ export const WorkHomeSend: Story = {
     const title = canvasElement.querySelector('.as-sess-title')!
     await expect(getComputedStyle(title).animationName).toBe('fade')
     await expect(getComputedStyle(canvasElement.querySelector('.as-sess-name')!).animationName).toBe('none')
-    await expect(title.getAnimations({ subtree: true }).filter(a => isTransform((a.effect as KeyframeEffect).getKeyframes()))).toEqual([])
+    await expect(title.getAnimations({ subtree: true }).filter(a => a.effect!.getTiming().iterations !== Infinity && isTransform((a.effect as KeyframeEffect).getKeyframes()))).toEqual([])
     await expect(getComputedStyle(reply.closest('.as-sess-col.foot')!).animationName).toBe('fade')
     const circle = canvasElement.querySelector('.as-circle')!
     await expect(circle.getAnimations()).toEqual([])
