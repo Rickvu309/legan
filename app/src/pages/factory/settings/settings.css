@@ -1,5 +1,5 @@
-.fac-off.setlist-page { --settings-width: 480px; --settings-top: 18vh; --settings-end: var(--space-12); --settings-first: 28px; --settings-tight: var(--space-3); --settings-compact: 54px; --settings-compact-pad: var(--space-3); }
-.fac-computers .setlist-page { --settings-label: 16px; }
+.fac-off.setlist-page { --settings-width: 480px; --settings-top: 18vh; --settings-end: var(--space-12); --settings-first: 28px; --settings-tight: var(--space-3); --settings-compact: 54px; --settings-compact-pad: var(--space-3); --settings-control-most: none; --settings-control-shrink: 0; }
+.fac-computers .setlist-page { --settings-label: 16px; --settings-control-most: none; --settings-control-shrink: 0; }
 .fac-computers .s-page.setlist-page:has(> .s-backlink) { padding-top: var(--space-6); }
 .fac-set .setlist-page-head + .fac-set-labels { margin-top: 28px; }
 

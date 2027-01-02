@@ -10,6 +10,7 @@ import { officeOpen } from '../../lib/available.ts'
 import { crumbsAt, mayOpen, shownGroups } from './entries.ts'
 import { AccountSidebar } from './AccountSidebar.tsx'
 import { SettingsSidebar } from './SettingsSidebar.tsx'
+import { CrumbsAbove } from './kit.tsx'
 import { NotYours } from './NotYours.tsx'
 import { Overview } from './overview.tsx'
 import { Account, Appearance, Notifications, Preferences, Workspace } from './personal.tsx'
@@ -119,7 +120,7 @@ function Settings({ params, query, path }: RouteProps) {
   useHotkey('escape', () => navigate(up!), { enabled: !!up })
   const { PageBoundary } = actions
   const at = path + '?' + new URLSearchParams(query).toString()
-  const body = first ? null : <Body key={at} section={section} id={id} query={query} />
+  const body = first ? null : <CrumbsAbove value={!office}><Body key={at} section={section} id={id} query={query} /></CrumbsAbove>
   return (
     <Panel className={office ? 's-main' : 'account-page'} bodyClassName="s-panel" bodyRef={panel}
       title={office ? <a className="s-up" href={hrefTo('/settings')}><Icon name="sBack" />Settings</a> : <Title path={path} section={section} id={id} />}>

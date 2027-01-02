@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type ComponentProps, type ComponentType, type ReactNode, type Ref } from 'react'
+import { createContext, Fragment, use, useEffect, useRef, useState, type ComponentProps, type ComponentType, type ReactNode, type Ref } from 'react'
 import type { Settings } from '../../../../shared/index.ts'
 import { ActionMenu, DataTable, SettingsCard, SettingsPage, SettingsRow, Icon, Button, Menu, PrefixInput, confirmDialog as confirmWithDesignSystem, usePopover, toast } from '../../design-system/index.ts'
 import { officeOpen } from '../../lib/available.ts'
@@ -46,13 +46,16 @@ function LearnMore({ page }: { page: DocsPage }) {
 
 export const Card = (props: ComponentProps<typeof SettingsCard>) => <SettingsCard flush={!useStore(officeOpen)} {...props} />
 
+export const CrumbsAbove = createContext(false)
+
 export function Page({ title, sub, about, docs, icon, crumbs, actions, children }: PageProps) {
   const office = useStore(officeOpen)
+  const isAbove = use(CrumbsAbove)
   const says = office ? sub : about ?? sub
   const description = docs ? <>{says}{says ? ' ' : null}<LearnMore page={docs} /></> : says
   return (
     <SettingsPage className="s-page" title={title || undefined} description={description ?? undefined}
-      icon={icon} actions={actions} above={office && crumbs && (
+      icon={icon} actions={actions} above={!isAbove && crumbs && (
         <a className="s-backlink" href={hrefTo(crumbs.to)}><Icon name="sBack" />{crumbs.label}</a>
       )}>
       {children}

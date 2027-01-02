@@ -71,7 +71,7 @@ export function PersonSettings({ id, onTeam }: { id: string; onTeam: SwitchTeam 
     ]} />}>
       <SettingsPage icon={<Avatar person={person} size={48} />} title={person.name} description={joined ? `Joined ${workspace} ${joined.includes(',') ? 'on' : 'in'} ${joined}.` : `Belongs to ${workspace}.`}>
         <SettingsCard flush>
-          {email && <SettingsRow label="Email"><span className="mem-value">{email}</span><IconButton icon="copy" className="mem-copy" label="Copy email" onClick={() => copyWithToast(email, 'Email copied')} /></SettingsRow>}
+          {email && <SettingsRow label="Email"><span className="mem-address"><span className="mem-value">{email}</span><IconButton icon="copy" className="mem-copy" label="Copy email" onClick={() => copyWithToast(email, 'Email copied')} /></span></SettingsRow>}
           <SettingsRow label="Role" description={roleWords(role)}><RoleChoice key={revisionOf(person)} person={person} role={role} /></SettingsRow>
           {factory && <SettingsRow label="Factory" description={role === 'Member' ? 'Plans and builds in the projects they can open.' : 'The Owner and Admins always have Factory.'}><FactoryCell key={revisionOf(person)} person={person} size="lg" /></SettingsRow>}
         </SettingsCard>

@@ -64,7 +64,7 @@ export function TeamList({ menuOf, onJoin, onNew }: TeamListProps) {
     { key: 'visibility', label: 'Visibility', sortable: true, width: 116, foldBelow: 620, render: team => teamVisibility(team) },
     { key: 'members', label: 'Members', sortable: true, width: 100, foldBelow: 481, align: 'right', render: team => team.members?.length ?? '' },
     {
-      key: 'membership', label: 'You', width: 124, minWidth: 96, render: joined,
+      key: 'membership', label: 'You', width: 124, minWidth: 96, render: team => <span title={team.joined ? teamRights(team, me, role).leaveReason ?? undefined : undefined}>{joined(team)}</span>,
       menu: team => !team.archived && teamRights(team, me, role).membership(me)
         ? { label: `Your membership in ${team.name}`, items: [team.joined ? { id: 'leave', label: 'Leave team', icon: 'arrowLeft', danger: true, onSelect: () => onJoin(team, false) } : { id: 'join', label: 'Join team', icon: 'plus', onSelect: () => onJoin(team, true) }] } : null,
     },
