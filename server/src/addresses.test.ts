@@ -79,12 +79,13 @@ test('an address for outside agents needs its line, and the line has to be true'
         opened.direct = at
         at.post('/mcp', c => c.json({}, 401))
         at.post('/oauth/token', c => c.json({}, 400))
+        at.post('/oauth/unlisted', c => c.json({}))
       },
     }),
   }
   const { app: served, platform } = await testApp([agents], { mcp: { mode: 'on', host: AGENTS_HOST } })
   t.after(() => platform.close())
-  assert.throws(() => assertSameAddresses(app, opened.direct), /have no line .*\n {2}POST \/mcp\n {2}POST \/oauth\/token/)
+  assert.throws(() => assertSameAddresses(app, opened.direct), /have no line [^]*\n {2}POST \/oauth\/unlisted\n/)
   await agentsLines(served, [{ route: 'POST /mcp', who: 'agent' }, { route: 'POST /oauth/token', who: 'everybody' }])
   await assert.rejects(agentsLines(served, [{ route: 'POST /mcp', who: 'everybody' }]), /POST \/mcp answered 401/)
   await assert.rejects(agentsLines(served, [{ route: 'POST /oauth/token', who: 'agent' }]), /POST \/oauth\/token answered 400/)

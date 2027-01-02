@@ -22,6 +22,19 @@ test('a new name in the product list reaches every place, and the old one is on 
   for (const text of ['<title>Legan · Desk and Factory</title>', '<strong>Desk</strong>', 'id="desk"', 'Legan Desk <span>Beta</span>', '<a class="btn" href="https://desk.legan.app">Open Legan Desk</a>', 'Read about Desk', '<strong>Desk or Factory</strong>', 'Desk makes an issue']) assert.ok(html.includes(text), text)
 })
 
+test('the hero preloads exactly the responsive photo it displays and offers sharper sources for each product', () => {
+  const html = page()
+  const sources = [...html.matchAll(/data-srcset="([^"]+)"/g)].map(match => match[1])
+  assert.equal(sources.length, 4)
+  for (const source of sources) {
+    assert.deepEqual(source.split(', ').map(candidate => candidate.split(' ')[1]), ['1800w', '2560w', '3600w'])
+  }
+  const preload = html.match(/imagesrcset="([^"]+)" imagesizes="([^"]+)"/)
+  const image = html.match(/<img class="pic"[^>]* srcset="([^"]+)" sizes="([^"]+)"/)
+  assert.equal(image[1], sources[0])
+  assert.deepEqual(preload.slice(1), image.slice(1))
+})
+
 test('a chapter whose product left the list stops the build', () => {
   assert.throws(() => page(change('task', { key: 'office' })), /has a chapter for task, which is not in the product list/)
 })
