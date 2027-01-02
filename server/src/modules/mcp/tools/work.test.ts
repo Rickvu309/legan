@@ -5,6 +5,9 @@ import type { AgentRun, AgentSession } from '../../../../../shared/index.ts'
 import { AGENTS } from '../../../platform/agents/agentList.ts'
 import type { RunId, Tx } from '../../../platform/index.ts'
 import { untilWaiting, waitFor } from '../../../platform/testing/index.ts'
+import { factory } from '../../factory/index.ts'
+import { runKinds } from '../kinds/runs.ts'
+import { findTools } from './find.ts'
 import { files, type FilesHandle } from '../../files/index.ts'
 import { identity } from '../../identity/index.ts'
 import { machines, type MachinesHandle } from '../../machines/index.ts'
@@ -14,7 +17,7 @@ import { refusal, type Sent } from '../answers.ts'
 import { MISSING } from '../scope.ts'
 import { bench } from '../testing/bench.ts'
 import { computerOf, type Computer, type SignedIn } from '../testing/computer.ts'
-import { factOf } from '../testing/office.ts'
+import { factOf, partsOf } from '../testing/office.ts'
 import { issueTargets } from '../work/issue.ts'
 import { workTools } from './work.ts'
 
@@ -35,6 +38,7 @@ async function studio(t: TestContext) {
   const between: { start?: (() => Promise<unknown>) | undefined; answer?: (() => Promise<unknown>) | undefined } = {}
   let handles: { computers: MachinesHandle; stored: FilesHandle } | undefined
   const b = await bench(t, {
+    startMcp: true,
     tools(platform, use) {
       const work = use(runs)
       const held: RunsHandle = {
@@ -57,7 +61,8 @@ async function studio(t: TestContext) {
       }
       handles = { computers: use(machines), stored: use(files) }
       const targets = issueTargets({ platform, records: use(workspace), machines: handles.computers, runs: held })
-      return workTools({ targets, identity: use(identity), runs: work })
+      const kinds = runKinds({ platform, records: use(workspace), runs: work, factory: use(factory) })
+      return [...workTools({ targets, identity: use(identity), runs: work }), ...findTools({ platform, kinds })]
     },
   })
   assert.ok(handles)
@@ -89,6 +94,19 @@ async function studio(t: TestContext) {
   }
   return { ...b, between, stored, owner, place, computer, get, rows, work, runOf, byPage, asks }
 }
+
+test('a connected agent reads its completed result with chats working independently', async t => {
+  const s = await studio(t)
+  assert.equal(s.c.platform.config.subagents.mode, 'off')
+  const desk = await s.computer()
+  const { use } = await s.connect(s.owner)
+  const started = factOf(await use('start_work', { ids: ['open'], agent: 'claude', model: 'haiku' }))
+  const run = await only(desk)
+  assert.equal(run.id, started['id'])
+  await desk.report(run, { type: 'started' }, { type: 'done', text: 'Bring a blanket.' })
+  assert.equal((await s.runOf(run.id)).state, 'done')
+  assert.deepEqual(partsOf(await use('read', { ids: [run.id] }), 'result').map(part => part.text), ['Bring a blanket.'])
+})
 
 test('a start gives the issue to the agent, model and computer that were named, with the documents and files of the issue', async t => {
   const s = await studio(t)
