@@ -1195,7 +1195,7 @@ const OUTSIDE = {
     await reached(agent, question, 'waiting_input')
     const { id: project } = await agent.use('save_project', { name: 'Shelf' })
     await agent.use('save_document', { project, title: 'Stock notes', text: 'Shelf', request_id: 'notes' })
-    const first = await w.order('stall')
+    const first = await w.order('slow')
     const second = await w.order('good')
     const order = await agent.read(second)
     await agent.use('set_order', { id: second, revision: order.rev, action: 'link', blocked_by: [first] })
@@ -1214,11 +1214,14 @@ const OUTSIDE = {
         await settings(page, w)
         await until(async () => (await page.text()).includes(agent.name), 'the connection to reappear', 8000)
       }
-      assert.equal((await w.attempt(first)).state, 'running')
+      const active = await w.attempt(first)
+      assert.ok(['running','done'].includes(active.state), JSON.stringify([index, mode, active.state, active.reason, active.error]))
       assert.equal(await w.attempt(second), null)
       if (mode !== 'off') assert.equal((await agent.use('wait', { id: question })).status, 'waiting_input')
     }
     assert.equal((await agent.use('undo', { target: 'notes' })).changed, 1)
+    const done = await w.ended(first, 1, 90000)
+    assert.equal(done.state, 'done', done.error)
     await agent.use('answer_question', { kind: 'work_order', id: question, text: 'Leave it out.' })
   },
   async failed({ w, agent, page }) {
