@@ -11,6 +11,9 @@ import { SECTIONS } from '../docs/tree/sections.ts'
 import { useBlueprintRelations } from '../docs/useRelations.tsx'
 import { compose } from '../kit/compose.ts'
 import { blueprintSection } from '../kit/fields.ts'
+import { useNameOf } from '../kit/Step.tsx'
+import { AuthorRow } from '../docs/AuthorRow.tsx'
+import { byline } from '../../../lib/byline/byline.tsx'
 import { dayText, recordPath } from '../kit/kinds.ts'
 import { SpecMark } from '../kit/marks.tsx'
 import { RecordNotFound, RefRow, Section } from '../kit/RecordPage.tsx'
@@ -47,6 +50,7 @@ function Page({ blueprint: saved, asked, isNew }: { blueprint: Blueprint; asked:
   const relations = useBlueprintRelations(blueprint, state.linked)
   const newWorkOrder = compose.workOrder && project && !blueprint.archivedAt ? () => compose.workOrder!({ project: project.id, blueprint: id }) : null
   const arriving = useArriving()
+  const nameOf = useNameOf()
   const left = useMemo(() => (arriving || state.state !== 'approved' ? null : leftOut({ id, approved }, everyOrder, revisions)), [arriving, state.state, id, approved, everyOrder, revisions])
   const { approving, approve } = useApprove(blueprint, () => Promise.all([edits.saved(), ...state.linked.map(one => recordSaved('requirements', one.id))]), newWorkOrder)
   const orders = orderStep((relations.find(group => group.label === 'Work orders')?.rows ?? []).flatMap(({ key: order, group }) => (group ? [{ key: order, group }] : [])))
@@ -74,7 +78,7 @@ function Page({ blueprint: saved, asked, isNew }: { blueprint: Blueprint; asked:
             : <ReasonButton kind="primary" loading={approving} reason={blocked} onClick={run}>{label}</ReasonButton>}
       hint={state.state === 'approved' ? null : hintOf(blueprint, state, blocked, using)}
       note={state.state === 'approved' && <>
-        {`Approved revision ${approved!.revision}, ${dayText(approved!.at)}` + (orders.words ? `. ${orders.words}.` : '')}
+        {approvedWords(approved!, nameOf) + (orders.words ? `. ${orders.words}.` : '')}
         {project && newWorkOrder && <LeftOutLine left={left} start={criteria => compose.workOrder!({ project: project.id, blueprint: id, criteria })} />}
       </>}
       menu={[
@@ -90,6 +94,7 @@ function Page({ blueprint: saved, asked, isNew }: { blueprint: Blueprint; asked:
       properties={(
         <PropertySection title="Properties">
           <PropertyRow icon={<SpecMark state={state.state} />} label="State" {...(seeRevisions && { onClick: seeRevisions })}>{state.words}</PropertyRow>
+          <AuthorRow textBy={blueprint.textBy} />
           <PropertyRow icon="folder" label="Section" className="doc-only-beside">{SECTIONS.blueprint.find(one => one.id === blueprintSection(blueprint))?.label}</PropertyRow>
         </PropertySection>
       )}
@@ -99,6 +104,10 @@ function Page({ blueprint: saved, asked, isNew }: { blueprint: Blueprint; asked:
         <span className="sr-only" role="status">{approving ? `Approving ${key}` : ''}</span>
       </>} />
   )
+}
+
+function approvedWords({ revision, by, agent, at }: NonNullable<Blueprint['approved']>, nameOf: (id: string) => string): string {
+  return `Approved revision ${revision}${agent ? ` by ${byline(nameOf(by), agent)}` : ''}, ${dayText(at)}`
 }
 
 function hintOf({ approved }: Blueprint, state: BlueprintState, blocked: string | null, using: number): string {

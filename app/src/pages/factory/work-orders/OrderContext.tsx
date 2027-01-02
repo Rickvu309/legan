@@ -2,6 +2,8 @@ import type { SpecPin, WorkOrder } from '../../../../../shared/index.ts'
 import { IconButton, PropertyRow, PropertySection, usePopover } from '../../../design-system/index.ts'
 import { useStore } from '../../../lib/store.ts'
 import { recordPath } from '../kit/kinds.ts'
+import { StepName } from '../kit/Step.tsx'
+import { approvalStepOf, stepOf } from '../kit/steps.ts'
 import { useShortList } from '../kit/ShortList.tsx'
 import { markOf } from '../kit/spec.ts'
 import { revisionPath } from './links.ts'
@@ -47,9 +49,11 @@ function Source({ kind, pin }: { kind: 'blueprint' | 'requirement'; pin: SpecPin
   const record = useStore(s => (kind === 'blueprint' ? s.blueprints : s.requirements)?.find(one => one.id === pin.id))
   const revision = useStore(s => s.factoryRevisions?.find(one => one.of === pin.id && one.n === pin.revision))
   const key = record?.key ?? revision?.key ?? pin.id
+  const approval = kind === 'blueprint' && revision ? approvalStepOf(revision) : undefined
+  const step = approval && stepOf(approval)
   const edited = !!record && !!revision && markOf(record) !== revision.mark
   return (
     <OrderLink button to={revisionPath(kind, key, pin.revision)} name={revision?.title ?? record?.title ?? key} icon={kind === 'blueprint' ? 'facBlueprints' : 'facRequirements'}
-      meta={<><span>{`${key}, revision ${pin.revision}`}</span>{edited && <span className="wo-edited">Edited since</span>}</>} />
+      meta={<><span>{`${key}, revision ${pin.revision}`}</span>{edited && <span className="wo-edited">Edited since</span>}{step && <span>Approved by <StepName step={step} /></span>}</>} />
   )
 }

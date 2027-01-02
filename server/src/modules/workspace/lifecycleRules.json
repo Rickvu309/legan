@@ -1,0 +1,193 @@
+{
+  "now": "2026-06-15T12:00:00.000Z",
+  "cases": [
+    {
+      "name": "an issue takes its history, chats, notices and reviews along, and its sub-issues stay without a parent",
+      "delete": {"collection": "issues", "id": "A-1"},
+      "rows": {
+        "issues": {
+          "A-1": {"title": "Move", "team": "crew", "project": "launch", "status": "todo", "labels": []},
+          "A-2": {"title": "Pack", "team": "crew", "project": "launch", "status": "todo", "labels": [], "parent": "A-1"},
+          "A-3": {"title": "Load", "team": "crew", "project": null, "status": "done", "labels": [], "parent": "A-2"},
+          "A-4": {"title": "Call", "team": "crew", "project": null, "status": "todo", "labels": []}
+        },
+        "projects": {"launch": {"name": "Launch", "team": "crew"}},
+        "activity": {
+          "c-1": {"kind": "comment", "issue": "A-1", "who": "mv", "text": "First", "at": "2026-06-01T08:00:00.000Z"},
+          "c-2": {"kind": "event", "issue": "A-1", "who": "mv", "text": "created the issue", "at": "2026-06-01T07:00:00.000Z"},
+          "c-3": {"kind": "comment", "issue": "A-2", "who": "mv", "text": "Other", "at": "2026-06-01T08:00:00.000Z"}
+        },
+        "runs": {"chat-1": {"kind": "chat", "title": "Old", "issue": "A-1", "messages": []}, "chat-2": {"kind": "chat", "title": "Other", "issue": null, "messages": []}},
+        "agentSessions": {"ses-1": {"title": "Plan", "issue": "A-1", "activities": [], "runs": []}, "ses-2": {"title": "Other", "issue": "A-4", "activities": [], "runs": []}},
+        "inbox": {"n-1": {"kind": "run", "issue": "A-1", "line": "Done", "read": true}, "n-2": {"kind": "run", "issue": "A-4", "line": "Done", "read": true}},
+        "reviews": {
+          "r-1": {"issue": "A-1", "title": "Draft", "creator": "mv", "status": "failed", "reviewers": []},
+          "r-2": {"issue": "A-4", "title": "Other", "creator": "linh", "status": "waiting", "reviewers": [{"person": "mv", "requested": true}]},
+          "r-3": {"issue": "A-4", "title": "Passive", "creator": "linh", "status": "waiting", "reviewers": [{"person": "mv", "requested": true, "passive": true}]}
+        },
+        "storeValues": {
+          "favorites": {"value": [{"kind": "issue", "id": "A-1"}, {"kind": "issue", "id": "A-4"}, {"kind": "project", "id": "A-1"}]},
+          "reviewsPending": {"value": 2}
+        }
+      },
+      "gone": ["issues/A-1", "activity/c-1", "activity/c-2", "runs/chat-1", "agentSessions/ses-1", "inbox/n-1", "reviews/r-1"],
+      "changed": {
+        "issues/A-2": {"parent": null},
+        "storeValues/favorites": {"value": [{"kind": "issue", "id": "A-4"}, {"kind": "project", "id": "A-1"}]},
+        "storeValues/reviewsPending": {"value": 1}
+      }
+    },
+    {
+      "name": "an issue whose comments were written on the page",
+      "delete": {"collection": "issues", "id": "A-1"},
+      "rows": {
+        "issues": {"A-1": {"title": "Move", "team": "crew", "status": "todo", "labels": []}},
+        "activity": {"A-1": {"value": [{"id": "c-1", "kind": "comment", "who": "mv", "text": "First"}]}, "A-9": {"value": [{"id": "c-2", "kind": "comment", "who": "mv", "text": "Other"}]}},
+        "storeValues": {"favorites": {"value": [{"kind": "issue", "id": "A-4"}]}}
+      },
+      "gone": ["issues/A-1", "activity/A-1"],
+      "changed": {}
+    },
+    {
+      "name": "beside others an issue leaves the threads, the reviews and the history alone",
+      "shared": true,
+      "delete": {"collection": "issues", "id": "A-1"},
+      "rows": {
+        "teams": {"crew": {"name": "Crew", "access": "open", "members": ["mv"]}},
+        "issues": {
+          "A-1": {"title": "Move", "team": "crew", "project": null, "status": "todo", "labels": []},
+          "A-2": {"title": "Pack", "team": "crew", "project": null, "status": "todo", "labels": [], "parent": "A-1"}
+        },
+        "activity": {"c-1": {"kind": "comment", "issue": "A-1", "who": "mv", "text": "First", "at": "2026-06-01T08:00:00.000Z"}},
+        "agentSessions": {"ses-1": {"title": "Plan", "issue": "A-1", "activities": [], "runs": []}},
+        "inbox": {"n-1": {"kind": "run", "issue": "A-1", "line": "Done", "read": true}},
+        "reviews": {"r-1": {"issue": "A-1", "title": "Draft", "creator": "mv", "status": "failed", "reviewers": []}},
+        "storeValues": {"favorites": {"value": [{"kind": "issue", "id": "A-1"}]}, "reviewsPending": {"value": 1}}
+      },
+      "gone": ["issues/A-1", "inbox/n-1"],
+      "changed": {"issues/A-2": {"parent": null}, "storeValues/favorites": {"value": []}}
+    },
+    {
+      "name": "a project leaves its issues and documents behind and takes its updates along",
+      "delete": {"collection": "projects", "id": "launch"},
+      "rows": {
+        "projects": {"launch": {"name": "Launch", "team": "crew"}, "later": {"name": "Later", "team": "crew"}},
+        "initiatives": {"i-1": {"name": "Year", "projects": ["launch", "later"]}, "i-2": {"name": "Next", "projects": ["later"]}},
+        "updates": {
+          "u-1": {"kind": "project", "target": "launch", "who": "mv", "lines": ["On track"]},
+          "u-2": {"kind": "project", "target": "later", "who": "mv", "lines": ["On track"]},
+          "u-3": {"kind": "initiative", "target": "launch", "who": "mv", "lines": ["On track"]}
+        },
+        "issues": {
+          "A-1": {"title": "Move", "team": "crew", "project": "launch", "status": "todo", "labels": []},
+          "A-2": {"title": "Pack", "team": "crew", "project": "later", "status": "todo", "labels": []}
+        },
+        "documents": {
+          "d-1": {"title": "Plan", "owner": "mv", "project": "launch", "team": "crew", "visibility": "Crew", "pinnedToTeam": "crew", "body": []},
+          "d-2": {"title": "Note", "owner": "mv", "project": "launch", "visibility": "Only you", "body": []},
+          "d-3": {"title": "Other", "owner": "mv", "project": "later", "team": "crew", "visibility": "Crew", "body": []}
+        },
+        "drafts": {"launch": {"value": {"text": "Soon"}}, "later": {"value": {"text": "Later"}}},
+        "storeValues": {"favorites": {"value": [{"kind": "project", "id": "launch"}]}}
+      },
+      "gone": ["projects/launch", "updates/u-1", "drafts/launch"],
+      "changed": {
+        "initiatives/i-1": {"projects": ["later"]},
+        "issues/A-1": {"project": null},
+        "documents/d-1": {"project": null, "team": null, "visibility": "Restricted", "pinnedToTeam": null},
+        "documents/d-2": {"project": null}
+      }
+    },
+    {
+      "name": "beside others a project leaves its updates alone",
+      "shared": true,
+      "delete": {"collection": "projects", "id": "launch"},
+      "rows": {
+        "teams": {"crew": {"name": "Crew", "access": "open", "members": ["mv"]}},
+        "projects": {"launch": {"name": "Launch", "team": "crew", "members": ["mv"]}},
+        "initiatives": {"i-1": {"name": "Year", "projects": ["launch"]}},
+        "updates": {"u-1": {"kind": "project", "target": "launch", "who": "mv", "lines": ["On track"]}},
+        "issues": {"A-1": {"title": "Move", "team": "crew", "project": "launch", "status": "todo", "labels": []}},
+        "documents": {"d-1": {"title": "Plan", "owner": "mv", "access": [{"person": "mv", "role": "Owner"}], "project": "launch", "team": "crew", "visibility": "Crew", "body": []}},
+        "drafts": {"launch": {"value": {"text": "Soon"}}, "later": {"value": {"text": "Later"}}}
+      },
+      "gone": ["projects/launch", "drafts/launch"],
+      "changed": {
+        "initiatives/i-1": {"projects": []},
+        "issues/A-1": {"project": null},
+        "documents/d-1": {"project": null, "team": null, "visibility": "Restricted"}
+      }
+    },
+    {
+      "name": "a personal document goes to the bin with its places",
+      "delete": {"collection": "documents", "id": "d-1"},
+      "rows": {
+        "projects": {"launch": {"name": "Launch", "team": "crew", "resources": ["d-1", "d-2", "https://example.com"]}, "later": {"name": "Later", "team": "crew", "resources": ["d-2"]}},
+        "documents": {
+          "d-1": {"id": "d-1", "title": "Plan", "owner": "mv", "visibility": "Only you", "body": [{"id": "b-1", "type": "p", "text": "Words"}]},
+          "d-2": {"title": "Page under it", "owner": "mv", "visibility": "Only you", "parent": "d-1", "body": []},
+          "d-3": {"title": "Other", "owner": "mv", "visibility": "Only you", "parent": "d-2", "body": []}
+        },
+        "library": {"l-1": {"id": "l-1", "doc": "d-1", "group": "Templates"}, "l-2": {"id": "l-2", "doc": "d-2", "group": "Templates"}},
+        "storeValues": {"pins": {"value": ["d-3", "d-1", "d-2"]}, "favorites": {"value": [{"kind": "document", "id": "d-1"}]}}
+      },
+      "gone": ["documents/d-1", "library/l-1"],
+      "changed": {
+        "documents/d-2": {"parent": null},
+        "projects/launch": {"resources": ["d-2", "https://example.com"]},
+        "storeValues/pins": {"value": ["d-3", "d-2"]}
+      },
+      "bin": {
+        "id": "d-1", "doc": {"id": "d-1", "title": "Plan", "owner": "mv", "visibility": "Only you", "body": [{"id": "b-1", "type": "p", "text": "Words"}]},
+        "user": "mv", "workspace": "kestrelco", "personal": true, "time": 1781524800000, "children": ["d-2"], "projects": ["launch"], "pin": 1, "library": [{"id": "l-1", "doc": "d-1", "group": "Templates"}]
+      }
+    },
+    {
+      "name": "a document of a project goes without a bin",
+      "delete": {"collection": "documents", "id": "d-1"},
+      "rows": {
+        "projects": {"launch": {"name": "Launch", "team": "crew", "resources": []}},
+        "documents": {"d-1": {"title": "Plan", "owner": "mv", "project": "launch", "visibility": "Restricted", "body": []}}
+      },
+      "gone": ["documents/d-1"],
+      "changed": {}
+    },
+    {
+      "name": "a document that somebody else may open goes without a bin",
+      "delete": {"collection": "documents", "id": "d-1"},
+      "rows": {"documents": {"d-1": {"title": "Plan", "owner": "mv", "visibility": "Restricted", "access": [{"person": "mv", "role": "Owner"}, {"person": "linh", "role": "Can view"}], "body": []}}},
+      "gone": ["documents/d-1"],
+      "changed": {}
+    },
+    {
+      "name": "beside others a document goes without its pins",
+      "shared": true,
+      "delete": {"collection": "documents", "id": "d-1"},
+      "rows": {
+        "teams": {"crew": {"name": "Crew", "access": "open", "members": ["mv"]}},
+        "projects": {"launch": {"name": "Launch", "team": "crew", "members": ["mv"], "resources": ["d-1"]}},
+        "documents": {
+          "d-1": {"title": "Plan", "owner": "mv", "access": [{"person": "mv", "role": "Owner"}], "visibility": "Workspace", "body": []},
+          "d-2": {"title": "Page under it", "owner": "mv", "access": [{"person": "mv", "role": "Owner"}], "visibility": "Workspace", "parent": "d-1", "body": []}
+        },
+        "storeValues": {"pins": {"value": ["d-1"]}}
+      },
+      "gone": ["documents/d-1"],
+      "changed": {"documents/d-2": {"parent": null}, "projects/launch": {"resources": []}}
+    },
+    {
+      "name": "beside others the server stores no bin entry for a personal document and keeps its library row",
+      "shared": true,
+      "serverOnly": true,
+      "delete": {"collection": "documents", "id": "d-1"},
+      "rows": {
+        "teams": {"crew": {"name": "Crew", "access": "open", "members": ["mv"]}},
+        "documents": {"d-1": {"title": "Plan", "owner": "mv", "access": [{"person": "mv", "role": "Owner"}], "visibility": "Only you", "body": []}},
+        "library": {"l-1": {"id": "l-1", "doc": "d-1", "group": "Templates"}},
+        "storeValues": {"pins": {"value": ["d-1"]}}
+      },
+      "gone": ["documents/d-1"],
+      "changed": {}
+    }
+  ]
+}

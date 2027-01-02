@@ -1,14 +1,15 @@
 import { createHash } from 'node:crypto'
 import { HttpError, ToolRefused, type RunId, type Tx } from '../../platform/index.ts'
+import type { RunsHandle } from '../runs/index.ts'
 import type { Reader } from '../workspace/index.ts'
 
 type Agent = { id: string; name: string }
 
 export type Touched = { kind: string; id: string; before: number | null; after: number | null }
 
-export type About = Readonly<Record<string, readonly string[]>>
+type Still = NonNullable<NonNullable<Parameters<RunsHandle['stop']>[2]>['still']>
 
-type Still = (tx: Tx, about?: About) => Promise<void>
+export type About = NonNullable<Parameters<Still>[1]>
 
 export type Caller = Reader & { agent: Agent }
 

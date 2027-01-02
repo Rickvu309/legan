@@ -85,7 +85,25 @@
     "`work-order:${records.replayKey(actor, requestId)}`": ["requestId"],
     "`links:${id}:${records.replayKey(actor, requestId)}`": ["requestId"],
     "`pins:${id}:${records.replayKey(actor, requestId)}`": ["requestId"],
-    "`${move}:${id}:${records.replayKey(actor, requestId)}`": ["requestId"]
+    "`${move}:${id}:${records.replayKey(actor, requestId)}`": ["requestId"],
+    "`change:${id}:${records.replayKey(actor, requestId)}`": ["requestId"],
+    "`${act}:${id}:${records.replayKey(actor, requestId)}`": ["requestId"]
+  },
+  "factory/actions/reviews.ts": {
+    "`review:${id}:${records.replayKey(by, requestId)}`": ["requestId"],
+    "`guidance-${action}:${id}:${records.replayKey(actor, requestId)}`": ["requestId"],
+    "`proposal-accept:${id}:${records.replayKey(actor, requestId)}`": ["requestId"],
+    "`proposal-dismiss:${id}:${records.replayKey(actor, requestId)}`": ["requestId"],
+    "`delivery:${id}:${records.replayKey(by, requestId)}`": ["requestId"],
+    "`delivery-refresh:${id}:${request}`": ["request"],
+    "`refresh:${id}:${request}`": ["request"]
+  },
+  "factory/actions/suggest.ts": {
+    "`suggestions:${records.replayKey(actor, request)}`": ["request"],
+    "`suggestions-undo:${records.replayKey(actor, request)}`": ["request"],
+    "`suggest-text:${id}:${records.replayKey(actor, request)}`": ["request"],
+    "`suggest-record:${records.replayKey(actor, asked.requestId)}`": ["asked.requestId"],
+    "`suggest-take-back:${id}:${records.replayKey(actor, request)}`": ["request"]
   },
   "factory/agentTests.ts": {
     "pressKey(id, request)": ["request"],
@@ -103,11 +121,6 @@
     "`feedback-many:${records.replayKey(reader, request)}`": ["request"],
     "`theme:${records.replayKey(reader, request)}`": ["request"],
     "`feedback-work:${records.replayKey(reader, request)}`": ["request"]
-  },
-  "factory/deliveries.ts": {
-    "`delivery:${attemptId}:${request}`": ["request"],
-    "`delivery-refresh:${deliveryId}:${request}`": ["request"],
-    "`refresh:${deliveryId}:${request}`": ["request"]
   },
   "factory/githubReviews.ts": {
     "`github:${id}:${records.replayKey(reader, input.requestId)}`": ["input.requestId"]
@@ -129,19 +142,9 @@
   "factory/results.ts": {
     "`factory:${newId('req', platform.clock.now().getTime())}`": []
   },
-  "factory/reviews.ts": {
-    "`review:${attempt}:${records.replayKey(reader, input.requestId)}`": ["input.requestId"],
-    "`proposal-accept:${key}:${records.replayKey(reader, input.requestId)}`": ["input.requestId"],
-    "`proposal-dismiss:${key}:${records.replayKey(reader, input.requestId)}`": ["input.requestId"],
-    "`guidance-${action}:${key}:${records.replayKey(reader, input.requestId)}`": ["input.requestId"]
-  },
   "factory/store.ts": {
     "`factory:${newId('req', clock.now().getTime())}`": [],
     "keyOf(actor, name)": []
-  },
-  "factory/suggestions.ts": {
-    "`suggestions:${records.replayKey(reader, request)}`": ["request"],
-    "`suggestions-undo:${records.replayKey(reader, request)}`": ["request"]
   },
   "factory/tests.ts": {
     "`test-case:${records.replayKey(reader, input.requestId)}`": ["input.requestId"],

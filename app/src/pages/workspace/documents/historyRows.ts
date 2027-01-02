@@ -1,7 +1,7 @@
 import { cutTitle } from '../../../lib/titles/titles.ts'
 import type { DeckVersion, DocRevision, DocumentVersion, DocumentVersionReason } from '../../../../../shared/index.ts'
 
-export type HistoryEntry = Pick<DocumentVersion, 'n' | 'applied' | 'restoredFrom' | 'kept' | 'unchecked'> & {
+export type HistoryEntry = Pick<DocumentVersion, 'n' | 'applied' | 'restoredFrom' | 'kept' | 'unchecked' | 'agent'> & {
   author: string | null
   reason: DocumentVersionReason | 'edit'
 } & ({ date: string; time: string } | { at: string; note: string } | { at: string; source: DocumentVersion })
@@ -55,6 +55,7 @@ export const localVersions = (revisions: readonly DocRevision[] | null | undefin
   n: r.n,
   kept: r.kept,
   author: r.who ?? null,
+  ...(r.agent && { agent: r.agent }),
   reason: r.reason ?? (r.who === 'legan' ? 'agent' : 'edit'),
   restoredFrom: r.restoredFrom ?? null,
   applied: r.applied ?? true,
