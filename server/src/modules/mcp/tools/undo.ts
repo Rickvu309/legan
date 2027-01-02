@@ -70,7 +70,7 @@ export function summary({ records, facts: left }: Outcome) {
   return { text: words.join(' '), data: { changed, skipped } }
 }
 
-function reverted(collection: Collection, { earlier, written, current, later: changed }: Record<'earlier' | 'written' | 'current', Values> & { later: string[] }, skipped: Set<string>) {
+function reverted(collection: Collection, { earlier, written, current }: Record<'earlier' | 'written' | 'current', Values> & { later: string[] }, skipped: Set<string>) {
   const data: Values = {}
   const groups = Map.groupBy(fields[collection], label)
   for (const [name, group] of groups) {
