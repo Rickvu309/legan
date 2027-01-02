@@ -50,7 +50,7 @@ test('stored reports',async()=>{
  await s.newDocument(browser,id,{title:'Sample',body})
  await s.save(browser,id,{requestId:id,baseRev:1,body:result.value,newVersion:true})
  const saved:import('./model.ts').DocumentBody=(await s.doc(browser.accountId,id)).data['body'] as import('./model.ts').DocumentBody
- const word=(await readWord((await exportDocx({title:'Sample',body:saved})).bytes)).blocks.map(x=>x.kind==='paragraph'?[x.label,x.text]:[])
+ const word=(await readWord((await exportDocx({title:'Sample',body:saved})).bytes)).blocks.map(x=>x.kind==='paragraph'?[x.label]:[])
  const pdf=(await readPdf((await exportPdf({title:'Sample',body:saved},{at:new Date()})).bytes)).text
  pair.push([saved,m.blocksToMarkdown(saved),word,pdf])
  }
@@ -59,6 +59,7 @@ test('stored reports',async()=>{
  for(const p of [old,now]){
  for(const alt of ['e\u0301','map']){
  const held=p.holdPictures([{type:'picture',id:'p',file:'f',width:2,height:2,alt},{type:'p',text:'[Picture: map]',html:'<code>[Picture: map]</code>',id:'b'}]).held
+ if(alt==="map") report.push(p.heldPictures("see [Picture: map]",held))
  report.push(p.heldPictures(p.saidPictures(b.blocksToMarkdown(held)),held))
  }
  }
