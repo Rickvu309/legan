@@ -69,3 +69,16 @@ test('the work grows with the runs and not with their square, in many short chat
     assert.ok(looked < rows.length * 100, `${chats} chats: ${looked} looks`)
   }
 })
+
+test('a chat may hear from one that started later', () => {
+  let looked = 0
+  const rows = Array.from({ length: 500 }, (_, at) => ({
+    id: `run_${at}` as RunId, session_id: `ses-${at}`, without: [], behind: at < 499 ? [`run_${at + 1}`] : [], n: String(at + 1),
+  }))
+  const reached = turnsBefore(rows).reaching(row => row.id === 'run_499', row => {
+    looked++
+    return row.behind
+  })
+  assert.equal(reached.size, 500)
+  assert.ok(looked < rows.length * 100, `${looked} looks`)
+})
