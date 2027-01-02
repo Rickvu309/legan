@@ -101,12 +101,14 @@ export const NoProjects: Story = {
   },
 }
 
+export const NoProjectsAtRest: Story = page('/factory', { fresh: true, setup: closed })
+
 export const NoProjectsDark: Story = { ...page('/factory', { fresh: true, setup: closed }), globals: { theme: 'dark' } }
 
 export const NoProjectsOnAPhone: Story = {
-  ...inFrame('pages-office-closed--no-projects', 390, 'On a phone'),
+  ...inFrame('pages-office-closed--no-projects-at-rest', 390, 'On a phone'),
   play: async ({ canvasElement }) => {
-    const { doc, win } = await frameReady(canvasElement, 'pages-office-closed--no-projects', found => found.querySelector('main button'))
+    const { doc, win } = await frameReady(canvasElement, 'pages-office-closed--no-projects-at-rest', found => found.querySelector('main button'))
     await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(win.innerWidth)
   },
 }
