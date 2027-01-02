@@ -23,6 +23,7 @@ import type { OrderRow } from '../work-orders/row.ts'
 import { useOrderRows } from '../work-orders/rows.ts'
 import { useOrdersView } from '../work-orders/view.ts'
 import { inReview, reviewLimitOf, waitOf } from './line.ts'
+import { buildWarning } from '../work-orders/waiting.ts'
 import { sameFiles } from './sameFiles.ts'
 import { useKept, useSending } from './useSending.ts'
 import { lineWords, pressedWords, sentence, startWords, whoCanStart } from './words.ts'
@@ -200,7 +201,7 @@ export function PressDialog({ project, orders: ids, now = false, onPressed, onCl
     </>}>
       <div className="dialog-body">
         {now ? <Lines title="Why it waits" lines={reasons} /> : waits.length > 0 && <p>{startWords(start, waits.map(one => one.why))}</p>}
-        {now && waits.length > 0 && <p className="press-note">The agent works from the repository as it is now, without that work.</p>}
+        {now && waits.length > 0 && <p className="press-note">{waits[0]!.why.kind === 'unseen' ? buildWarning() : buildWarning([])}</p>}
         {!now && <Lines title="In line" lines={shortened(waits.map(one => `${one.key}: ${one.words}`))} />}
         <Lines title={`${rows.length - n} can’t start`} lines={split.why} />
         {!now && <Hints rows={split.can} />}

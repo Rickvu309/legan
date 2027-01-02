@@ -4,7 +4,7 @@ import { RUN_READS } from './runReads.ts'
 import type { Edit, Keeper, NewNumber, Queue } from './kept.ts'
 import { accessOf } from '../access/access.ts'
 import { overtaken } from './access.ts'
-import { ALONGSIDE, ASKED, DERIVED, FOLDS, JOINED, MIRRORS, ORDER, STRICT, SYNCED, TOGETHER, VALUES } from './keys.ts'
+import { ALONGSIDE, ASKED, ASKED_ON_PAGE, DERIVED, FOLDS, JOINED, MIRRORS, NEVER_ASKED, ORDER, STRICT, SYNCED, TOGETHER, VALUES } from './keys.ts'
 import type { TakenOut } from './takenOut.ts'
 import type { Change, Data, ServerRecord } from './records.ts'
 import { isData, waitingAs } from './stored.ts'
@@ -618,7 +618,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   }
 
   function madeOver(change: Change): Pick<Mutation, 'from' | 'fromLong'> {
-    const fields = change.op === 'delete' ? [] : (ASKED[change.collection] ?? []).filter(f => f in change.data)
+    const fields = change.op === 'delete' ? [] : ASKED_ON_PAGE.has(change.collection) ? Object.keys(change.data).filter(f => !NEVER_ASKED.has(f)) : (ASKED[change.collection] ?? []).filter(f => f in change.data)
     const before = fields.length ? pendingView(rk(change.collection, change.id)) : null
     if (!before) return {}
     const long = Object.fromEntries(fields.flatMap(f => (isLong(before[f]) ? [[f, fingerprint(before[f])]] : [])))
@@ -1178,7 +1178,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       markDirty(entry.key)
       return askAnew(entry, entry.back ? outcome.record.rev : undefined)
     }
-    if ((outcome.status === 'conflict' && (entry.m.from || (isNewIssue(entry) && !(outcome.record?.deleted && deletedHere.has(entry.rk))))) || (outcome.status === 'refused' && isTold(entry))) {
+    if ((outcome.status === 'conflict' && ((entry.m.from && !ASKED_ON_PAGE.has(entry.m.collection)) || (isNewIssue(entry) && !(outcome.record?.deleted && deletedHere.has(entry.rk))))) || (outcome.status === 'refused' && isTold(entry))) {
       if (outcome.status === 'refused') refusedNow(entry, outcome.reason, { message: outcome.message, told: true })
       if (keeper) return keeper.turnedAway(entry, outcome)
       turnedAway.set(entry, outcome)

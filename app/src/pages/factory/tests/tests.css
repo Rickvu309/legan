@@ -139,6 +139,7 @@
   .tst-results .btn { min-height: 40px; }
 }
 .tst-kept { margin-top: var(--space-2); }
+.tst-lost { flex: none; display: grid; gap: var(--space-2); max-height: 40%; overflow-y: auto; padding: var(--space-3) var(--space-4); }
 .tst-who { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-3); font-size: var(--text-sm); color: var(--muted); }
 .tst-who > time { color: var(--caption); }
 .tst-form { display: grid; gap: var(--space-3); margin-top: var(--space-3); padding: var(--space-3); border: 1px solid var(--rule); border-radius: var(--r-card); background: var(--raised); }

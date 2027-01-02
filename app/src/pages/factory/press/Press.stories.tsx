@@ -971,3 +971,17 @@ export const RemovedRow: Story = {
   ...page(LIST, { setup: stopped(true) }),
   name: 'A waiting row when the computer that delivered was removed',
 }
+
+const UNSEEN: Made[] = [['accepted', { repository: 'git.example.com/kestrel/client-portal' }], ['ready', { blockedBy: ['wor-1'], ...waiting({ kind: 'unseen', orders: ['wor-1'] }) }]]
+
+export const UnseenRow: Story = {
+  ...list(UNSEEN),
+  name: 'A waiting row when Legan can’t see the merge',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(within(canvasElement).getByText('Legan can’t see whether WO-1 was merged. If so, build anyway.', { selector: canvasElement.querySelector('.rtable.narrow') ? '.ot-why-under' : '.ot-why > span' })).toBeVisible())
+    await userEvent.pointer({ keys: '[MouseRight]', target: within(canvasElement).getByRole('row', { name: /WO-2/ }) })
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Build anyway…' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Build WO-2 now?' }))
+    await waitFor(() => expect(dialog.getByText('Check that the default branch contains the work you need before building.')).toBeVisible())
+  },
+}

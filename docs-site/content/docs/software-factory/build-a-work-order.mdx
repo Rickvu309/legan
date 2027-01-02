@@ -40,11 +40,12 @@ In **Work orders**, tick the ones you want and select **Build**, or press <Kbd>B
 
 Legan shows how many can start, and why the others can't. You choose one computer, account and model for all of them. If two work orders name the same file, Legan says so first, because their pull requests may conflict.
 
-After you press **Build**, you can close the page. A work order that waits for another one goes **In line** and starts by itself.
+After you press **Build**, you can close the page. A work order that waits for another one goes **In line** and starts by itself after Legan sees the merge.
 
 | The row says | What to do |
 | --- | --- |
-| **Waiting for WO-12 to be merged** | Merge that pull request. It starts soon after, if the computer that delivered WO-12 is online. If it doesn't start, select **Check GitHub** on WO-12 |
+| **Waiting for WO-12 to be merged** | Merge that pull request. It starts soon after, if the computer that delivered WO-12 is online. If it doesn't start, select **Check GitHub** on WO-12. Legan doesn't see a branch that you merged yourself without **Deliver**, so select **Build anyway…** in the row's menu |
+| **Legan can’t see whether WO-12 was merged** | The repository of WO-12 isn't on GitHub. Merge its branch yourself, then select **Build anyway…** in the row's menu |
 | **Legan no longer checks if WO-12 is merged** | Open WO-12 and select **Check GitHub**. If the computer that delivered it was removed, merge the pull request, then select **Build anyway…** in the row's menu |
 | **The pull request of WO-12 was closed without a merge** | Select **Build anyway…** or **Take out of the line** in the row's menu |
 | **WO-12 was canceled without a merge**, **WO-12 was archived without a merge** or **A work order it waits for was deleted** | The same |
@@ -95,9 +96,9 @@ If the agent can't go on without you, the work order shows **Needs your input** 
 
 ## Stop it
 
-Select **Stop**. The agent, its commands and the check that is running end, with the programs they started. On a Mac, a program that puts itself in the background may keep running, and you can end it in Activity Monitor. The page says **Stopped** at once. After that, Legan saves what the agent had written as unfinished code in the repository on that computer, for at most a minute.
+Select **Stop**. The agent, its commands and the check that is running end, with the programs they started. On a Mac, a program that puts itself in the background may keep running, and you can end it in Activity Monitor. The page says **Stopping** until the computer confirms, then **Stopped**. If the computer doesn't answer, it says **Lost contact**. After the stop, Legan saves what the agent had written as unfinished code in the repository on that computer, for at most a minute.
 
-Unfinished code is kept for seven days, and only for the next build. You can't review or deliver it, and no check runs on it. Files that Git ignores and files whose names can hold a secret, such as `.env`, are left out. If a change holds a key that is saved on that computer, Legan doesn't save the code, and the page says so.
+Unfinished code is kept for seven days, for the next build. If that build ends without a result or unfinished code of its own, **Go on from the unfinished code** offers the older code again. You can't review or deliver it, and no check runs on it. Files that Git ignores and files whose names can hold a secret, such as `.env`, are left out. If a change holds a key that is saved on that computer, Legan doesn't save the code, and the page says so.
 
 The same happens when a build fails or ends with a question. If the computer restarted or lost its connection, Legan saves the code once the computer is back. If the build uses [an account on another computer](/software-factory/use-an-account-on-another-computer), Legan first brings the agent's files back from there, for at most a minute. The agent and its use of the account end at once. If the connection breaks, one of the two computers is paused or removed, or you delete the work order in that minute, no files come back, and the page says so. A build that you start for the same work order on that computer also ends the wait. If Legan on one of the two computers is too old for this, the files come back only when the agent finishes, so a stop keeps none.
 
