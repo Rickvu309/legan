@@ -14,7 +14,7 @@ import { Boundary, PageCantShow, WholeApp, useTheme } from './Boundary.tsx'
 import { Auth } from './auth/Auth.tsx'
 import { actions } from './shell/actions.ts'
 import { issueOnDemand } from './issueAction.ts'
-import { keepOfficeClosed, layoutOf, lookOf, ownFrame } from './frames.ts'
+import { drawnPage, keepOfficeClosed, layoutOf, lookOf, ownFrame, sidebarOf } from './frames.ts'
 import { pageRoutes, packNames, loadedPack, loadPack, onPackLoad, prefetchPacks } from './pagePacks.ts'
 import type { PageRoute } from './pagePacks.ts'
 import type { ReactNode } from 'react'
@@ -141,14 +141,13 @@ function Shown() {
   const { ready, failed } = usePagePacks(page ? [...new Set([...packsOf(page.hit, page.underlay?.hit), ...(office || ownFrame(hit?.route) ? [] : ['settings'])])] : [], raw)
   const lastReady = useRef<typeof page>(null)
   if (page && ready) lastReady.current = page
-  const shown = ready ? page : failed ? null : lastReady.current
-  const view = shown?.underlay || shown || page?.underlay || page
+  const { shown, view } = drawnPage({ page, last: lastReady.current, ready, failed })
   const layout = layoutOf(view?.hit?.route) || 'home'
   const own = ownFrame(view?.hit?.route)
   useLook(signedIn && !isSystem ? lookOf(view?.hit?.route, !office) : null)
   const address = useStore(s => s.workspace.slug)
   useEffect(() => { if (signedIn && address) keepOfficeClosed(address, !office) }, [signedIn, address, office])
-  const inSettings = !own && (!office || layout === 'settings')
+  const sidebar = sidebarOf(view?.hit?.route, !office)
 
   useEffect(() => {
     if (isSystem) return
@@ -177,7 +176,7 @@ function Shown() {
 
   const area = view.hit?.route.area || 'home'
   const Component = shown && (view.hit ? componentOf(view.hit.route) : actions.NotFound || NotFound)
-  const OwnSidebar = actions.sidebars[own ?? (office ? 'settings' : 'account')]
+  const OwnSidebar = sidebar ? actions.sidebars[sidebar] : undefined
   const Modal = shown?.modal && componentOf(shown.hit!.route)
   const content = Component
     ? <Boundary at={shown?.raw ?? raw} instead={<PageCantShow />}><Component params={view.hit?.params || {}} query={view.query} path={view.path} /></Boundary>
@@ -186,7 +185,7 @@ function Shown() {
     <>
       {hosts}
       <OfflineLine />
-      {inSettings && !OwnSidebar && !failed ? null : own || inSettings ? <Frame sidebar={OwnSidebar && <OwnSidebar />}>{content}</Frame> : (
+      {sidebar && !own && !OwnSidebar && !failed ? null : sidebar ? <Frame sidebar={OwnSidebar && <OwnSidebar />}>{content}</Frame> : (
         <WorkspaceFrame area={area} sidebar={layout === 'home' && <HomeSidebar />}>
           {content}
         </WorkspaceFrame>

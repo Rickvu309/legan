@@ -13,8 +13,21 @@ export function ownFrame(route: Route, products?: readonly Framed[]): string | n
   return product?.open && product.pages !== '*' ? product.key : null
 }
 
+type Loading<P> = { page: P | null; last: P | null; ready: boolean; failed: boolean }
+
+export function drawnPage<P extends { underlay?: unknown }>({ page, last, ready, failed }: Loading<P>): { shown: P | null; view: P | NonNullable<P['underlay']> | null } {
+  const shown = ready ? page : failed ? null : last
+  return { shown, view: shown?.underlay || shown || page?.underlay || page }
+}
+
 export const lookOf = (route: Route, officeClosed: boolean, products?: readonly Framed[]): string | null =>
   ownFrame(route, products) ?? (officeClosed ? 'factory' : null)
+
+export function sidebarOf(route: Route, officeClosed: boolean, products?: readonly Framed[]): string | null {
+  const own = ownFrame(route, products)
+  if (own || officeClosed) return own ?? 'account'
+  return layoutOf(route, products) === 'settings' ? 'settings' : null
+}
 
 export function layoutOf(route: Route, products?: readonly Framed[]): string | undefined {
   if (!route) return undefined
