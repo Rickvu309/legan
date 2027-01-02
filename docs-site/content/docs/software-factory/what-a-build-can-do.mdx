@@ -98,7 +98,7 @@ The references are `refs/heads/legan/…` for branches, `refs/legan/…` beside 
 
 Build folders are in `~/.legan/work` and are removed after seven days, as long as Legan runs on that computer. If you uninstall it, delete that folder yourself. The branches stay until you delete them.
 
-With an install command, Legan also keeps one copy of the installed packages there for each work order. It is as large as those packages, often a few hundred megabytes, and goes seven days after its last use. While a build runs there are up to two more copies, which go when it ends.
+With an install command, Legan also keeps one copy of the installed packages there for each work order, and up to two for each repository that later builds start from. Each is as large as the packages and their downloads, often a few hundred megabytes, and goes seven days after its last use. Copies share disk space where they hold the same files. While a build runs there are up to two more copies, which go when it ends.
 
 ## What Legan's server receives
 

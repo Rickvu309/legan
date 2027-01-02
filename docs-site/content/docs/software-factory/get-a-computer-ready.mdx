@@ -43,9 +43,9 @@ To change the checks, add the repository again with the full list. If you give n
 
 Most checks need the packages of your repository. Legan runs the `--install` command with the internet, on the newest commit of your default branch, before the agent starts. The agent can then run your tests itself, and your checks find the same packages without the internet. If the command fails, the build ends with its output and no agent starts.
 
-Legan keeps the packages of a work order on the computer. The next attempt there uses them when it starts from the same commit of the default branch and the command is the same. Otherwise the command runs again before the agent starts. An attempt that builds on an earlier attempt gets the packages of the commit of the default branch that the earlier attempt started from. A package that the earlier attempt added is then not installed.
+Legan keeps the packages that an install of your default branch made on the computer. Later builds of the repository start from them, whichever work order they belong to. The command doesn't run again when nothing that decides the install changed. Legan can tell that after your default branch moves only for an install such as `npm ci` or `pnpm install --frozen-lockfile`, when neither your package files nor your packages run other scripts of their own during it. Otherwise the command runs again, on the packages and downloads kept from before. An attempt that builds on an earlier attempt gets the packages of the commit of the default branch that the earlier attempt started from. A package that the earlier attempt added is then not installed.
 
-Only what Git ignores, such as `node_modules`, and what the command puts in the home folder are kept. A cache in the temp folder isn't.
+Only what Git ignores, such as `node_modules`, what the command puts in the home folder, and the download caches of package managers are kept. Packages that name the folder they were installed in, such as a Python virtual environment, are installed again for another work order.
 
 Adding the repository again keeps the command. To take it off, use `--install ""`.
 
