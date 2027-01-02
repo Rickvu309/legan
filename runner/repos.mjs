@@ -73,6 +73,18 @@ async function remoteOf(path) {
   return { remote, key }
 }
 
+const SIGNED_OUT = /could not read (?:Username|Password) for '(https?:[^']+)'|Authentication failed for '(https?:[^']+)'/i
+
+export function signInHelp(stderr) {
+  const [, asked, refused] = SIGNED_OUT.exec(stderr) ?? []
+  const address = asked ?? refused
+  if (!address || !URL.canParse(address)) return null
+  const { host } = new URL(address)
+  return host === 'github.com'
+    ? 'Git on this computer isn’t signed in to GitHub. Run "gh auth login" and then "gh auth setup-git", then try again.'
+    : `Git on this computer isn’t signed in to ${redact(host)}. Sign in there, then try again.`
+}
+
 export async function defaultBranchOf(path, remote, signal) {
   signal?.throwIfAborted()
   const { ok, missing, timedOut, stdout, stderr } = await git(['ls-remote', '--symref', remote, 'HEAD'], { cwd: path, timeout: REMOTE_MS, signal })
@@ -80,7 +92,7 @@ export async function defaultBranchOf(path, remote, signal) {
   const branch = /^ref: refs\/heads\/(\S+)\s+HEAD$/m.exec(ok ? stdout : '')?.[1]
   if (branch) return branch
   if (ok) throw new Error(`The remote ${remote} has no default branch yet. Push a first commit to it.`)
-  const error = new Error(`Couldn't reach the remote ${remote}: ${timedOut ? 'it took too long to answer' : missing ? 'Git is not installed' : redact(gitSaid(stderr))}`)
+  const error = new Error((!timedOut && !missing && signInHelp(stderr)) || `Couldn't reach the remote ${remote}: ${timedOut ? 'it took too long to answer' : missing ? 'Git is not installed' : redact(gitSaid(stderr))}`)
   error.detail = timedOut ? 'it took too long' : redact(stderr.trim())
   throw error
 }
