@@ -56,19 +56,32 @@ test('a failed release opens one issue, a repeat updates it and a good release c
   const dir = mkdtempSync(join(tmpdir(), 'legan-alert-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const title = 'Production releases of the product need attention'
-  const tell = (isGood, issues) => {
+  const issue = { number: 7, title, user: { login: 'github-actions[bot]' } }
+  const others = [
+    { ...issue, number: 4, title: title + ' today' },
+    { ...issue, number: 5, user: { login: 'someone' } },
+    { ...issue, number: 6, pull_request: {} },
+  ]
+  const tell = (isGood, ...pages) => {
     const calls = join(dir, 'calls')
     writeFileSync(calls, '')
-    const stub = `gh() { if [[ $2 == list ]]; then printf '%s' "$ISSUES"; else printf '%s\\n' "$2 $3" >> "$CALLS"; fi; }`
-    const { status, stderr } = bash(stub + '\n' + alert.steps[0].run, { COMPONENT: 'product', IS_GOOD: String(isGood), PROBLEM: 'a `$(reason)`', ISSUES: JSON.stringify(issues), CALLS: calls, RUNNER_TEMP: dir, GITHUB_SERVER_URL: 'https://github.com', GITHUB_REPOSITORY: 'a/b', GITHUB_RUN_ID: '1' })
+    const stub = `gh() {
+      case "$*" in
+        "issue list --app github-actions "*) echo '[]' ;;
+        "api repos/a/b/issues?state=open&creator=app/github-actions&per_page=100 --paginate") printf '%s' "$ISSUES" ;;
+        "issue "*) printf '%s\\n' "$2 $3" >> "$CALLS" ;;
+        *) return 1 ;;
+      esac
+    }`
+    const { status, stderr } = bash(stub + '\n' + alert.steps[0].run, { COMPONENT: 'product', GH_REPO: 'a/b', IS_GOOD: String(isGood), PROBLEM: 'a `$(reason)`', ISSUES: pages.map(page => JSON.stringify(page)).join('\n'), CALLS: calls, RUNNER_TEMP: dir, GITHUB_SERVER_URL: 'https://github.com', GITHUB_REPOSITORY: 'a/b', GITHUB_RUN_ID: '1' })
     assert.equal(status, 0, stderr)
     return readFileSync(calls, 'utf8').trim()
   }
   assert.equal(tell(false, []), 'create --title')
   assert.match(readFileSync(join(dir, 'body'), 'utf8'), /^a `\$\(reason\)`\n\nRun: https:\/\/github.com\/a\/b\/actions\/runs\/1/)
-  assert.equal(tell(false, [{ number: 7, title }]), 'edit 7')
-  assert.equal(tell(true, [{ number: 6, title: 'Something else' }, { number: 7, title }]), 'close 7')
-  assert.equal(tell(true, []), '')
+  assert.equal(tell(false, [...others, issue]), 'edit 7')
+  assert.equal(tell(true, others, [issue]), 'close 7')
+  assert.equal(tell(true, others), '')
 })
 
 test('choose the newest green main ancestor by Git order, then check its own push run again', t => {

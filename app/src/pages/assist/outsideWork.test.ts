@@ -65,7 +65,7 @@ test('a key or an address on its own shows its menu name and cost before the pre
     assert.equal(action.account?.source, accounts[0]!.source)
     assert.equal(action.showMenu, false)
     assert.deepEqual(action.place, choicesFor('chat', accounts)[0])
-    assert.equal(action.place?.description, 'Charged per use')
+    assert.equal(action.place?.description, accounts === address ? 'May be charged per use' : 'Charged per use')
   }
 })
 
