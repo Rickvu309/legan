@@ -184,3 +184,12 @@ test('the guide gives the computer requirements for Codex to work with text from
     assert.match(text, /macOS or Linux/, name)
   }
 })
+
+test('the published guide explains how to use and remove an AI address without a provider login', () => {
+  const guide = published('your-computer/claude-code-and-codex')
+  for (const words of ['legan source add', 'Anthropic Messages', 'Responses', 'hidden prompt', 'legan source remove', 'AI addresses you added', 'do not need to sign in', 'Codex can’t search the web']) assert.ok(guide.includes(words), words)
+  assert.match(published('product/sub-agents'), /OLLAMA_CONTEXT_LENGTH=65536 ollama serve/)
+  assert.match(published('your-computer/what-runs-where'), /normally shows when you last changed the address/)
+  assert.match(published('product/sub-agents'), /In our tests/)
+  assert.match(published('resources/changelog'), /AI address of your own/)
+})
