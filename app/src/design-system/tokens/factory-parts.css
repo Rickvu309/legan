@@ -69,7 +69,6 @@
   --composer-edge: inset 0 0 0 1px var(--field);
   --composer-edge-focus: inset 0 0 0 1px var(--accent-text);
   --composer-type: var(--weight-regular) var(--text-sm)/1 var(--font-sans);
-  --settings-box: border-box;
   --settings-gutter: auto;
   --settings-width: 700px;
   --settings-most: calc(100% - 2 * var(--space-4));

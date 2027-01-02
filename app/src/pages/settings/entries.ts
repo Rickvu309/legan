@@ -87,11 +87,11 @@ export function entryAt(path: string): string {
   return section
 }
 
-export function crumbsAt(path: string, state: Viewer): { label: string; to: string }[] {
+export function crumbsAt(path: string, state: Viewer, below?: string): { label: string; to?: string }[] {
   const entry = entryAt(path)
   const group = menuOf(state).find(({ items }) => items.some(item => item.id === entry))
   const page = group?.items.find(item => item.id === entry)
   if (!group?.group || !page) return []
   const first = shownGroups(state).find(one => one.group === group.group)?.items[0] ?? page
-  return [{ label: group.group, to: first.to }, { label: page.label, to: page.to }]
+  return [{ label: group.group, to: first.to }, ...below ? [{ label: page.label, to: page.to }, { label: below }] : [{ label: page.label }]]
 }

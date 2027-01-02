@@ -6,6 +6,5 @@ import { actions } from '../../shell/actions.ts'
 export function PlaceCrumbs({ below }: { below?: string }) {
   const { path } = useRoute()
   const workspace = useStore(s => s.workspace)
-  const place = actions.crumbsAt?.(path, { workspace, officeClosed: true }) ?? []
-  return <Crumbs items={[...place, ...below ? [{ label: below }] : []]} />
+  return <Crumbs items={actions.crumbsAt?.(path, { workspace, officeClosed: true }, below) ?? []} />
 }

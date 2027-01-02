@@ -104,8 +104,8 @@ function Title({ path, section, id }: { path: string; section: string | undefine
   const workspace = useStore(s => s.workspace)
   const team = useStore(s => section === 'teams' && id ? s.teams.find(t => t.id === id)?.name ?? 'Not found' : undefined)
   const below = team ?? BELOW[[section, id].filter(Boolean).join('/')]
-  const crumbs = crumbsAt(path, { workspace, officeClosed: true })
-  return <Crumbs items={[...crumbs.length ? crumbs : [{ label: 'Settings', to: '/settings' }, { label: 'Not found' }], ...below ? [{ label: below }] : []]} />
+  const crumbs = crumbsAt(path, { workspace, officeClosed: true }, below)
+  return <Crumbs items={crumbs.length ? crumbs : [{ label: 'Settings', to: '/settings' }, { label: 'Not found' }]} />
 }
 
 function Settings({ params, query, path }: RouteProps) {

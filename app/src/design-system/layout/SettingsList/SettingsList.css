@@ -19,7 +19,6 @@
   --set-control-most: var(--settings-control-most);
   --set-control-align: var(--settings-control-align);
   position: relative;
-  box-sizing: var(--settings-box, content-box);
   width: var(--settings-width, 640px);
   max-width: var(--settings-most, 100%);
   margin: 0 auto;

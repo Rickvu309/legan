@@ -67,8 +67,9 @@ test('every page below a page belongs to the entry that leads to it', () => {
 
 test('the title bar names the group and the page, and the group leads to the first page the person may open', () => {
   const owner = as(true, 'Owner', true)
-  assert.deepEqual(crumbsAt('/members', owner), [{ label: 'Workspace', to: '/settings/workspace' }, { label: 'Members', to: '/members' }])
-  assert.deepEqual(crumbsAt('/settings/preferences', owner), [{ label: 'Account', to: '/settings/account' }, { label: 'Preferences', to: '/settings/preferences' }])
-  assert.deepEqual(crumbsAt('/settings/factory', as(true, 'Member', true)), [{ label: 'Factory', to: '/settings/agents' }, { label: 'Software factory', to: '/settings/factory' }])
+  assert.deepEqual(crumbsAt('/members', owner), [{ label: 'Workspace', to: '/settings/workspace' }, { label: 'Members' }])
+  assert.deepEqual(crumbsAt('/person/one', owner, 'Lan'), [{ label: 'Workspace', to: '/settings/workspace' }, { label: 'Members', to: '/members' }, { label: 'Lan' }])
+  assert.deepEqual(crumbsAt('/settings/preferences', owner), [{ label: 'Account', to: '/settings/account' }, { label: 'Preferences' }])
+  assert.deepEqual(crumbsAt('/settings/factory', as(true, 'Member', true)), [{ label: 'Factory', to: '/settings/agents' }, { label: 'Software factory' }])
   assert.deepEqual(crumbsAt('/settings/no-such-page', owner), [])
 })
