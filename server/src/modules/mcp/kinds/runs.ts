@@ -1,6 +1,6 @@
 import { parseId, ToolRefused, type Tx } from '../../../platform/index.ts'
 import type { Named, Scope } from '../scope.ts'
-import type { Actor, Found, Kinds, Parts } from '../types.ts'
+import type { Actor, Found, Parts, RecordKind } from '../types.ts'
 import type { Fact } from './facts.ts'
 import { leftOut } from './cases.ts'
 import { createNames } from './names.ts'
@@ -12,7 +12,7 @@ const NO_TEXT = 'The text of this run can’t be opened here.'
 
 const inScope = (scope: Scope, ids: readonly string[]) => scope.keep([...new Set(ids)], (id): Named => ({ runs: [id] }))
 
-export const runKinds: Kinds = ({ platform: { db }, records, runs, factory: { read: { chatsWithSteps } } }: Pick<Parts, 'platform' | 'records' | 'runs' | 'factory'>) => {
+export function runKinds({ platform: { db }, records, runs, factory: { read: { chatsWithSteps } } }: Pick<Parts, 'platform' | 'records' | 'runs' | 'factory'>): readonly RecordKind[] {
   const { rowsIn, openProjects, filterFor } = createNames(records)
 
   const heldIn = async (tx: Tx, actor: Actor, sessions: readonly string[]): Promise<ReadonlySet<string>> => (actor.workspace === actor.person ? chatsWithSteps(tx, actor, sessions) : new Set())
