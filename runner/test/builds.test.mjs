@@ -769,10 +769,10 @@ test('the runner clears only its own old entries from the work folder', async t 
   const work = join(dir, 'work')
   const hash = 'a1b2c3d4e5'.repeat(4)
   const running = buildId(9)
-  const own = [buildId(1), `${buildId(1)}-2`, `${buildId(1)}-before`, `${buildId(1)}-before-2`, `order-${hash.slice(0, 20)}`, `kept-${hash.slice(0, 20)}`]
+  const own = [buildId(1), `${buildId(1)}-2`, `${buildId(1)}-before`, `${buildId(1)}-before-2`, `order-${hash.slice(0, 20)}`, `kept-${hash.slice(0, 20)}`, `packages-${hash.slice(0, 20)}-${hash.slice(0, 32)}`, `shared-packages-${hash.slice(0, 20)}-making-${hash.slice(0, 12)}`]
   const note = `tried-${hash.slice(0, 32)}.json`
   const kept = [running, `${running}-2`]
-  const folders = ['letters', 'run', 'run_0001', `${buildId(1)}-notes`, `my-${buildId(1)}`, 'order-of-service', `order-${hash.slice(0, 21)}`, 'kept-letters', 'tried-recipes']
+  const folders = ['letters', 'run', 'run_0001', `${buildId(1)}-notes`, `my-${buildId(1)}`, 'order-of-service', `order-${hash.slice(0, 21)}`, 'kept-letters', 'tried-recipes', 'packages-letters', `packages-${hash.slice(0, 20)}`]
   const files = ['list.txt', 'tried-it.json', `${note}.txt`, `my-${note}`]
   for (const name of [...own, ...kept, ...folders]) put(join(work, name), { 'deep/file.txt': name })
   put(work, Object.fromEntries([note, ...files].map(name => [name, name])))

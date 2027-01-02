@@ -125,7 +125,7 @@ export async function testAttempt(job, context) {
       const base = await must(['rev-parse', '--verify', `${job.commit}^1^{commit}`], { cwd: repo.path, signal }, 'Couldn’t find where the attempt started')
       return { base, place: await checkout(repo, dir, { base, start: job.commit }, repo.defaultBranch, { signal, contain: contained, reads: openedTools(repo, log) }) }
     })
-    const packages = await packagesFor({ from: null }, base, place, kept, context)
+    const packages = await packagesFor({ ...job, from: null }, base, place, kept, context)
     await freshCopy(job.commit, place, packages)
     onAgent()
     const outcome = await talk({ agent, model, prompt, place, base: job.commit, reads: place.reads, names: [], packages: null, signal, secrets, runAgent, agentEnded, limited, onLimits, emit, onSpent, limitMs: Math.max(1000, Math.ceil(deadline - performance.now())), log })

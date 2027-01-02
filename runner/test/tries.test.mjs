@@ -20,7 +20,7 @@ async function trying(t, options = {}) {
   const note = (at, change = {}) => triedOn({ home: b.home, version: VERSION, repo: b.home.readRepos()[0], ...change }, at)
   const uploaded = name => [...b.backend.files.values()].some(file => file.name === name)
   const notes = () => readdirSync(b.home.work).filter(name => name.startsWith('tried-')).map(name => join(b.home.work, name))
-  return { ...b, ask, note, notes, uploaded, labels: task => b.backend.events(task.id).filter(e => e.type === 'step').map(e => e.label), left: () => readdirSync(b.home.work).flatMap(name => name.startsWith('tried-') || name === 'running' ? [] : readdirSync(join(b.home.work, name))) }
+  return { ...b, ask, note, notes, uploaded, labels: task => b.backend.events(task.id).filter(e => e.type === 'step').map(e => e.label), left: () => readdirSync(b.home.work).flatMap(name => name.startsWith('tried-') || name.startsWith('packages-') || name === 'running' ? [] : readdirSync(join(b.home.work, name))) }
 }
 const shown = ({ status, exitCode, reason }) => [status, exitCode, reason]
 

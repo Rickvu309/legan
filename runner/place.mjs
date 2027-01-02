@@ -12,6 +12,7 @@ const MAX_COPIES = 50
 const TIDY_MS = 5 * 60 * 1000
 const WAIT_MS = 60_000
 const NOTE = 'note.json'
+const CACHES = ['cache', 'npm']
 export const AGENT_HOME = 'legan-home'
 const PACKAGE_LISTS = new RegExp(`(?:^|/)(?:${[
   String.raw`package\.json`, String.raw`package-lock\.json`, String.raw`npm-shrinkwrap\.json`, String.raw`pnpm-lock\.yaml`, String.raw`pnpm-workspace\.yaml`, String.raw`yarn\.lock`, String.raw`bun\.lockb?`,
@@ -179,11 +180,21 @@ export function keptFor(kept, dir, { commit, install }) {
   }
 }
 
+export const noteKept = (folder, place, note) => {
+  rmSync(join(folder, NOTE), { force: true })
+  writeFileSync(join(folder, NOTE), JSON.stringify({ ...note, place }), { mode: 0o600 })
+}
+
 export async function keepPackages(place, kept, note) {
   const making = join(place.dir, 'keeping')
   for (const folder of [making, join(making, 'code'), join(making, 'home')]) mkdirSync(folder, { mode: 0o700 })
   await place.keepInstalled(making)
-  writeFileSync(join(making, NOTE), JSON.stringify({ ...note, place: place.dir }), { mode: 0o600 })
+  for (const name of place.temp ? CACHES : []) {
+    if (!isFolder(join(place.temp, name))) continue
+    mkdirSync(join(making, 'temp'), { recursive: true, mode: 0o700 })
+    renameSync(join(place.temp, name), join(making, 'temp', name))
+  }
+  noteKept(making, place.dir, note)
   rmSync(join(kept, NOTE), { force: true })
   await removeTree(kept)
   renameSync(making, kept)
