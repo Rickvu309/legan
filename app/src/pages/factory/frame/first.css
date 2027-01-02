@@ -1,0 +1,7 @@
+.fac-first { display: flex; flex-direction: column; gap: var(--space-2); box-sizing: border-box; width: 100%; max-width: calc(400px + 2 * var(--space-6)); margin-inline: auto; padding: clamp(var(--space-8), 18vh, 180px) var(--space-6) var(--space-12); }
+.fac-first h1 { font: var(--type-title); font-variation-settings: var(--optical-title); letter-spacing: var(--tracking-title); color: var(--heading); text-align: center; text-wrap: balance; }
+.fac-first > p { margin: 0 0 var(--space-6); font-size: var(--text-md); color: var(--muted); text-align: center; text-wrap: pretty; }
+.fac-later > p { margin: var(--space-3) 0 var(--space-1); padding-inline: var(--space-2); font: var(--type-caption); color: var(--caption); }
+.fac-later > ul { margin: 0; padding: 0; list-style: none; }
+.fac-later li { display: flex; align-items: center; gap: var(--space-1-5); height: var(--control-md); margin-bottom: var(--nav-gap, 1px); padding-inline: var(--space-2); font-size: var(--text-sm); color: var(--muted); }
+.fac-later .ico { flex: none; width: var(--nav-icon, 14px) !important; height: var(--nav-icon, auto); }

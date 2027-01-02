@@ -42,20 +42,20 @@ test('the next reader retries for the open page and leaves closed pages alone', 
   assert.deepEqual(seen, [true, true])
 })
 
-test('a real no survives reconnecting and another reader', async () => {
+test('a no is asked again when the person comes back, and a yes is kept', async () => {
   const connection = new EventTarget()
   let calls = 0
-  const access = createAccess(async () => {
-    calls++
-    return { mayBuild: false, mayTest: false }
-  }, connection)
+  const access = createAccess(async () => ({ mayBuild: ++calls > 2, mayTest: false }), connection)
+  const back = async (type: string) => {
+    connection.dispatchEvent(new Event(type))
+    await settled()
+    return [calls, access.read()?.mayBuild]
+  }
   access.subscribe(() => {})
   await settled()
-  connection.dispatchEvent(new Event('online'))
-  access.subscribe(() => {})
-  await settled()
-  assert.equal(calls, 1)
-  assert.deepEqual(access.read(), { mayBuild: false, mayTest: false })
+  assert.deepEqual(await back('focus'), [2, false])
+  assert.deepEqual(await back('online'), [3, true])
+  assert.deepEqual(await back('focus'), [3, true])
 })
 
 test('a server restart recovers after five seconds without an online event', async t => {

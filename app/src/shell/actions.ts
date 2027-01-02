@@ -127,6 +127,7 @@ type Actions = {
   factoryAgent: FactoryAgent | null
   newIssue: ((options?: NewIssueOptions) => void) | null
   newProject: ((options?: { team?: string; initiative?: string; onCreated?: (id: string) => void }) => void) | null
+  factoryProject: ((options?: { team?: string; onCreated?: (id: string) => void }) => void) | null
   newDocument: (() => void) | null
   workspaceMenu: PopoverMenu | null
   switchWorkspace: (() => void) | null
@@ -144,6 +145,8 @@ type Actions = {
   stopWork: ((sessionId: string) => unknown) | null
   markSeen: ((sessionId: string) => void) | null
   canStartWork: (() => boolean) | null
+  computerNeeded: (() => string | null) | null
+  ComputerNeeded: ComponentType<{ held: boolean; field: () => HTMLElement | null | undefined }> | null
   issuesMoved: ((ids: ReadonlyMap<string, string | null>) => void) | null
   canUseTools: (() => boolean) | null
   canMakeDeckFrom: ((doc: Doc, state: AppState) => boolean) | null
@@ -183,6 +186,7 @@ export const actions: Actions = {
   factoryAgent: null,
   newIssue: null,
   newProject: null,
+  factoryProject: null,
   newDocument: null,
   workspaceMenu: null,
   switchWorkspace: null,
@@ -200,6 +204,8 @@ export const actions: Actions = {
   stopWork: null,
   markSeen: null,
   canStartWork: null,
+  computerNeeded: null,
+  ComputerNeeded: null,
   issuesMoved: null,
   canUseTools: null,
   canMakeDeckFrom: null,

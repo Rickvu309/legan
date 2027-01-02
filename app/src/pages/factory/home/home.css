@@ -57,3 +57,6 @@
   .fac-home-step { grid-area: 2 / 2; max-width: none; margin: 0; padding: 0; white-space: normal; overflow-wrap: anywhere; }
   .fac-home-row:has(.fac-home-step) :is(.fac-home-go, .fac-home-at) { grid-column: 3; }
 }
+.fac-home-setup { margin-top: var(--space-6); }
+.fac-home-setup > h2 { padding-inline: var(--space-2); font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--heading); }
+.fac-home-setup > p { margin: 2px 0 var(--space-2); padding-inline: var(--space-2); font-size: var(--text-sm); color: var(--muted); text-wrap: pretty; }

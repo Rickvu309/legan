@@ -11,6 +11,8 @@ export type BuildAccess = Asked & { mayBuild: boolean | null; retry: () => void 
 
 const waits = [5000, 15_000, 45_000]
 
+const BACK = ['online', 'focus']
+
 export function createAccess(send: () => Promise<Answer>, connection: EventTarget = globalThis) {
   const readers = new Set<() => void>()
   let known: Answer | null = null
@@ -25,7 +27,7 @@ export function createAccess(send: () => Promise<Answer>, connection: EventTarge
   }
 
   const ask = () => {
-    if (known || state.asking) return
+    if ((known && known.mayBuild !== false) || state.asking) return
     put({ ...state, asking: true })
     send().then(answer => {
       known = answer
@@ -57,13 +59,13 @@ export function createAccess(send: () => Promise<Answer>, connection: EventTarge
     },
     subscribe(tell: () => void) {
       readers.add(tell)
-      if (readers.size === 1) connection.addEventListener('online', restart)
+      if (readers.size === 1) for (const type of BACK) connection.addEventListener(type, restart)
       restart()
       return () => {
         readers.delete(tell)
         if (!readers.size) {
           clearTimeout(timer)
-          connection.removeEventListener('online', restart)
+          for (const type of BACK) connection.removeEventListener(type, restart)
         }
       }
     },

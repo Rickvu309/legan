@@ -9,11 +9,10 @@ find heading Factory is off
 shot factory-is-off
 click switch Enable Factory
 find-no heading Factory is off
-see No projects yet
+see Start your first project
 find-no link ~Requirements
 shot no-projects-yet
 note walk step 2: Create a project
-click button New project
 fill textbox Project name = Desk list
 click button Create project
 url /factory/

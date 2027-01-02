@@ -1,44 +1,13 @@
-import { useMemo } from 'react'
 import { Button, SettingsSection } from '../../../design-system/index.ts'
-import { isHubSource } from '../../../lib/hubs/hubs.ts'
-import { getRoute, navigate } from '../../../lib/router.ts'
-import { useStore } from '../../../lib/store.ts'
-import { addComputer } from '../target/useTarget.ts'
-import { computersPath, settingsPath } from '../frame/paths.ts'
+import { settingsPath } from '../frame/paths.ts'
 import type { BuildAccess } from '../target/mayBuild.ts'
-import { ReadyList, type OnFix } from '../target/ReadyList.tsx'
-import { readinessOf } from '../target/readiness.ts'
-import { accountOptions, readTarget, usualChoice, waitsForChoice } from '../target/target.ts'
-import { useTargetFacts } from '../target/useTarget.ts'
-import { ownAccount } from './ownAccount.ts'
-import { repositoryLines } from './places.ts'
-import { pointAt } from '../../../lib/pointAt.ts'
-
-const NONE: never[] = []
-const NO_PICKER = ['choose_computer', 'choose_account'] as const
+import { ReadyList } from '../target/ReadyList.tsx'
+import { NO_PICKER, useReadiness } from './useReadiness.ts'
 
 export function Ready({ project, computer, access }: { project: string; computer: string | null; access: BuildAccess }) {
-  const orders = useStore(s => s.workOrders) ?? NONE
-  const computers = useStore(s => s.computers) ?? NONE
-  const repository = useMemo(() => {
-    const lines = repositoryLines(computers, orders, project)
-    return (lines.find(one => one.orders) ?? lines.find(one => one.places.some(place => !computer || place.id === computer)))?.key ?? null
-  }, [computers, orders, project, computer])
-  const { checking, retry, ...facts } = useTargetFacts(repository)
-  const usual = facts.answer?.usual ?? usualChoice(facts, repository, null)
-  const ruled = isHubSource(usual.account) && usual.machine === computer
-  const choice = computer && !ruled ? { machine: computer, account: ownAccount(facts, computer), model: null } : { ...usual, account: usual.account ?? ownAccount(facts, usual.machine) }
-  const known = choice.account || !facts.accounts.length || waitsForChoice(accountOptions(facts, choice.machine)) ? facts : { ...facts, accounts: NONE }
-  const ready = readinessOf({ facts: known, repository, choice, state: readTarget(known, repository, choice) }, access.mayBuild)
-  const onFix: OnFix = (does, at, part) => {
-    if (does === 'add_computer') return addComputer()
-    if (does === 'retry') return retry()
-    const to = computersPath(project, at ?? '', part ?? 'title')
-    if (getRoute().path === to.split('?')[0]) return pointAt(part ?? 'title')
-    navigate(to)
-  }
+  const { ready, failed, checking, retry, onFix } = useReadiness(project, computer, access)
   return (
-    <SettingsSection title={ready.title} description={ready.says} {...(facts.failed && { actions: <Button size="sm" onClick={retry}>Try again</Button> })}>
+    <SettingsSection title={ready.title} description={ready.says} {...(failed && { actions: <Button size="sm" onClick={retry}>Try again</Button> })}>
       <ReadyList {...ready} access={access} checking={checking} onRetry={retry} onFix={onFix} repositories={settingsPath(project)} idle={NO_PICKER} />
     </SettingsSection>
   )

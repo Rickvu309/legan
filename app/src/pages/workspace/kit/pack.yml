@@ -1,8 +1,8 @@
 metadata:
   purpose: The dialog, pick button, list helpers, draft icon and demo calendar dates that workspace pages, views and documents share.
 layer: feature
-public: [WsDialog.tsx, dates.ts, draftIcons.ts, listView.ts, lists.ts, pick.tsx]
+public: [WsDialog.tsx, createProject.ts, dates.ts, draftIcons.ts, listView.ts, lists.ts, pick.tsx]
 dependencies:
   - app/src/design-system#runtime
   - app/src/lib
-max_public_names: 13
+max_public_names: 15

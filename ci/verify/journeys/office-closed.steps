@@ -3,14 +3,21 @@ office-closed
 note A new person lands in Factory, and it is on without a switch to press
 url /factory
 drawn
-see No projects yet
+see Start your first project
 server storeValues has "factory":{"enabled":true}
 shot factory-after-login
-click button New project
 fill textbox Project name = Stock room
 click button Create project
 url /factory/
 drawn
+note Before anything is written, Home says what a build is still missing
+see Before Legan can build
+see Connect a computer to start.
+shot home-before-build
+fill textbox Ask Legan about this project = Add a reorder list
+press Enter
+see Connect a computer so Legan can do this work.
+shot send-without-computer
 in complementary Factory: find-no link Office
 note Members opens beside one menu in Factory's look, and the way back leads to Factory
 click button ~Account:

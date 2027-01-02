@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { EmptyState, Panel, useHotkey } from '../../design-system/index.ts'
 import { officeOpen } from '../../lib/available.ts'
-import { useStore, uid } from '../../lib/store.ts'
+import { useStore, uid, getState } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
 import { useWait } from '../../shell/wait/useWait.tsx'
 import { TeamDoor, TeamHome } from '../org/TeamHome.tsx'
@@ -40,7 +40,11 @@ actions.projectFiles = { upload: uploadFiles, dismiss: dismissUpload, resume: re
 actions.workspaceMenu = workspaceMenu
 actions.switchWorkspace = openSwitchWorkspace
 actions.newProject = (options = {}) => {
-  const [, area, id] = getRoute().path.split('/')
+  const { path } = getRoute()
+  const state = getState()
+  const inFactory = !officeOpen(state) || path.split('/')[1] === 'factory' || !!actions.factoryAgent?.place(path, state)
+  if (inFactory && actions.factoryProject) return actions.factoryProject(options)
+  const [, area, id] = path.split('/')
   openNewProject({ team: area === 'team' ? id : undefined, initiative: area === 'initiative' ? id : undefined, ...options })
 }
 actions.newDocument = () => {

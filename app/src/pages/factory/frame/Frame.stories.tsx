@@ -609,10 +609,10 @@ export const Start: Story = {
 
 export const NoProject: Story = {
   ...page('/factory', { setup: () => update({ projects: [] }) }),
-  name: 'Without a project it asks for one',
+  name: 'Without a project it asks for the first one’s name',
   play: async ({ canvasElement }) => {
-    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'New project' }))
-    await waitFor(() => expect(screen.getByRole('dialog', { name: 'New project' })).toBeVisible())
+    await expect(await within(canvasElement).findByRole('textbox', { name: 'Project name' })).toBeVisible()
+    await expect(screen.queryByRole('dialog')).toBeNull()
   },
 }
 

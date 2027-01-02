@@ -230,13 +230,17 @@ async function begin(id: string, { ask, attach, agent }: BeginOptions = {}): Pro
 
 const titleOf = promptTitle
 
+export function computerNeeded(state = getState()): string | null {
+  if (!hostedRuns()) return null
+  const computer = startComputer(state)
+  if (computer?.status === 'online') return null
+  return computer ? `“${computer.name}” is offline. Turn it on, or add another computer.` : 'Connect a computer so Legan can do this work.'
+}
+
 export function canStartWork(): boolean {
-  if (available('localRunner')) return true
-  const computer = startComputer(getState())
-  if (computer?.status === 'online') return true
-  toast(computer ? `“${computer.name}” is offline. Turn it on, or add another computer.` : 'Connect a computer so Legan can do this work.', {
-    tone: 'error', replaceKey: 'need-computer', action: 'Add computer', onAction: () => actions.addComputer?.(),
-  })
+  const needed = computerNeeded()
+  if (!needed) return true
+  toast(needed, { tone: 'error', replaceKey: 'need-computer', action: 'Add computer', onAction: () => actions.addComputer?.() })
   return false
 }
 

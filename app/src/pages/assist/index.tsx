@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { canStartWork, canUseTools, hostedRuns, issuesMoved, markSeen, startWork, stopWork } from './sessions.ts'
+import { canStartWork, canUseTools, computerNeeded, hostedRuns, issuesMoved, markSeen, startWork, stopWork } from './sessions.ts'
 import { canMakeDeckFrom, makeDeckFrom } from './deckFromReport.ts'
 import { actions } from '../../shell/actions.ts'
 import { officeOpen } from '../../lib/available.ts'
@@ -14,6 +14,7 @@ import { Work } from './Work.tsx'
 import { Agent } from './Agent.tsx'
 import { Search } from './Search.tsx'
 import { AgentPanel, ProjectChat, openAgentPanel } from './AgentPanel.tsx'
+import { ComputerNeeded } from './ComputerNeeded.tsx'
 import { readConversation, useConversationAtStart } from './readConversation.ts'
 import { ProjectResults } from './ProjectResults.tsx'
 import { CommandMenu } from './CommandMenu.tsx'
@@ -38,6 +39,8 @@ export const routes = [
 actions.canUseTools = canUseTools
 actions.startWork = startWork as NonNullable<typeof actions.startWork>
 actions.canStartWork = canStartWork
+actions.computerNeeded = computerNeeded
+actions.ComputerNeeded = ComputerNeeded
 actions.issuesMoved = issuesMoved
 actions.stopWork = stopWork
 actions.markSeen = markSeen
