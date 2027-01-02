@@ -207,3 +207,33 @@ test('a file copied from a document keeps the date of its agent words in the cha
   assert.equal(await s.write(agent, 'patch', 'documents', 'brief', { title: 'Changed' }), 'applied')
   assert.deepEqual(await s.sends(chat), HELD)
 })
+
+for (const again of [false, true]) test(`an agent edit during the ${again ? 'second' : 'first'} handoff ends the web permission before work starts`, async t => {
+  const s = await setup()
+  await s.project('plan', { outside: true })
+  const chat = { sessionId: 'handoff', projectId: 'plan' }
+  await s.sends(chat)
+  assert.equal(await s.allow('/api/runs/chats/handoff/web'), 200)
+  const waiting = await s.runs.start(s.accountId, { startedBy: s.accountId, agent: 'claude', message: 'Read', ...chat })
+  assert.equal(waiting.web, true)
+  if (again) {
+    assert.equal((await s.runner.claim()).web, true)
+    s.clock.advance(20_000)
+  }
+  let edited = false
+  const { list } = s.records
+  t.mock.method(s.records, 'list', async (...args: Parameters<typeof list>) => {
+    const result = await list(...args)
+    if (!edited && args[1] === 'projects' && args[2]?.fields?.includes('agentWords')) {
+      edited = true
+      s.minute()
+      assert.equal(await s.write(agent, 'patch', 'projects', 'plan', { summary: 'Edited' }), 'applied')
+    }
+    return result
+  })
+  assert.deepEqual(await s.runner.poll(), [])
+  assert.ok(edited)
+  assert.deepEqual(await s.runner.poll(), [])
+  const spec = await s.runner.claim()
+  assert.deepEqual([spec.id, spec.mode, spec.web], [waiting.id, ...HELD])
+})
