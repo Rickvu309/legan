@@ -37,7 +37,7 @@ export function History({ record, events }: HistoryProps) {
   const orders = useStore(s => s.workOrders) ?? NONE
   const kept = revisions.filter(one => one.of === record.id)
   const listing = useSpecVersions(record)
-  const revisionRows = entriesOf(record.id, { revisions, orders, person })
+  const revisionRows = entriesOf(record.id, { revisions, orders, person, time })
   const versions = versionRows(listing.versions, revisionRows, person, time)
   const autosave = versions.find(v => v.reason === 'saved')
   const earlier = versions.find(v => v.reason === 'before')

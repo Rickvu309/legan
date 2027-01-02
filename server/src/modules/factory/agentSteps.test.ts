@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { test, type TestContext } from 'node:test'
 import type { AgentStep, Blueprint, Requirement, SpecRevision, SpecVersionContent, SpecVersionPage, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../shared/index.ts'
 import type { AccountId } from '../../platform/index.ts'
@@ -274,4 +275,21 @@ test('approving again a revision that an approval made keeps the revision as it 
   await s.handle.plan.approveBlueprint(actorOf(accountId, accountId), s.blueprintId, { requestId: 'again', marks: await s.marks(s.person, s.blueprintId) })
   assert.equal((await s.readBlueprint()).approved?.revision, 1)
   assert.deepEqual(await revision(), before)
+})
+
+test('the columns of the steps wait for no save of an older server, so each save ends and the next try adds them', async t => {
+  const { platform: { db } } = await withHandle(t, setup)
+  const both = ['factory_versions', 'factory_revisions']
+  await db.query('alter table factory_revisions drop column agent, drop column text_by, drop column approved; alter table factory_versions drop column agent, drop column text_by, drop column accepted_by')
+  const sql = await readFile(new URL('./migrations/025_agent_steps.sql', import.meta.url), 'utf8')
+  const add = () => db.tx(tx => tx.query(sql))
+  for (const table of both) {
+    await db.tx(async save => {
+      await save.query(`select 1 from ${table} limit 1`)
+      await assert.rejects(add, { name: 'DatabaseTimeout', kind: 'lock' })
+    })
+  }
+  await add()
+  const { rows } = await db.query<{ name: string }>("select column_name as name from information_schema.columns where table_name = any($1) and column_name in ('agent', 'text_by', 'approved', 'accepted_by')", [both])
+  assert.equal(rows.length, 6)
 })

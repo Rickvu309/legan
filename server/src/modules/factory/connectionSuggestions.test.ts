@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import type { AccountId, Tx } from '../../platform/index.ts'
+import { untilWaiting } from '../../platform/testing/index.ts'
 import type { AgentActor } from './actor.ts'
+import { markOf } from './revisions.ts'
 import { createSuggestions, type Place } from './suggestions.ts'
 import { setupAgent } from './testing/agent.ts'
 import { connect } from './testing/caller.ts'
@@ -57,4 +59,24 @@ test('the list of owners holds the suggestions of connections, and none of a cha
   const { suggestion } = await s.ask(s.agentOf(), 0)
   const { rows } = await s.platform.db.query('select * from factory_suggestion_owners')
   assert.deepEqual(rows, [{ account_id: s.home, suggestion, connection_id: 'one' }])
+})
+
+test('a text that a person saves while an agent suggests is read first, so the agent is told to read it again', async t => {
+  for (const kind of ['blueprint', 'workOrder'] as const) {
+    const s = await desk(t)
+    const id = s.blueprintId
+    const mark = markOf(await s.readBlueprint())
+    const { suggest } = s.handle
+    const words = { requestId: 'ask', title: 'Send reminders in the morning', why: 'People read mail then.' }
+    const asked = await s.platform.db.tx(async tx => {
+      const [typed] = await s.records.mutate(s.page, 'browser', [{ mutationId: 'typing', collection: 'blueprints', id, op: 'patch', data: { title: 'Typed just now' } }], { tx })
+      assert.equal(typed?.status, 'applied')
+      const answer = Promise.allSettled([kind === 'blueprint' ? suggest.text(s.agentOf(), id, { ...words, kind, mark }) : suggest.record(s.agentOf(), { ...words, kind, blueprint: id, project: 'portal', body: [] })])
+      await untilWaiting(s.platform, 1)
+      return { answer }
+    })
+    const [answer] = await asked.answer
+    assert.deepEqual([answer.status, answer.status === 'rejected' && (answer.reason as { code?: string }).code], ['rejected', kind === 'blueprint' ? 'record_changed' : 'blueprint_edited'])
+    t.mock.restoreAll()
+  }
 })

@@ -1,5 +1,6 @@
 import type { HealthLabel, Label, Milestone, Person, PriorityId, Project, ProjectStatus, Team, Update } from '../../../../shared/index.ts'
 import { available } from '../../lib/available.ts'
+import { may } from '../../lib/rights/rights.ts'
 import { patch, uid, update } from '../../lib/store.ts'
 import { stamped } from '../../lib/when.ts'
 import { TODAY_SHORT, nowTime } from './kit/dates.ts'
@@ -67,4 +68,10 @@ export function tellUpdate({ kind, target, who }: Update, health: HealthLabel, f
   const coll = kind === 'project' ? 'projects' : 'initiatives'
   patch(coll, target, { health })
   addActivity(coll, target, `${first || 'Someone'} posted ${kind === 'project' ? 'a project' : 'an initiative'} update`, who)
+}
+
+export function postUpdate(posted: Update, health: HealthLabel, first: string | undefined): void {
+  update(s => ({ updates: [posted, ...s.updates] }))
+  const pageTells = posted.kind === 'initiative' ? may('initiatives') : available('localProjectUpdates')
+  if (pageTells) tellUpdate(posted, health, first)
 }

@@ -317,7 +317,14 @@ export const NewInAnEmptyList: Story = {
 export const NewWorkOrders: Story = {
   ...page('/factory/invoices/work-orders', { setup: () => { smallProject(); waitingFor('invoices', 'workOrder', claude('mv'), long('hp'))() } }),
   name: 'New work orders by two agents wait above the work orders',
-  play: async () => { await waitFor(() => expect(boxOf(document, 'agents')).toBeVisible()) },
+  play: async () => {
+    await waitFor(() => expect(boxOf(document, 'agents')).toBeVisible())
+    const box = within(boxOf(document, 'agents'))
+    for (const name of ['Claude Code', LONG_AGENT]) {
+      await expect(box.getByRole('button', { name: new RegExp(`^Accept new work order .* from ${name}$`) })).toBeEnabled()
+      await expect(box.getByRole('button', { name: new RegExp(`^Reject new work order .* from ${name}$`) })).toBeEnabled()
+    }
+  },
 }
 
 export const NewOnAPhone: Story = {
@@ -354,7 +361,7 @@ function ChecksAndReview() {
   useState(() => {
     setSteps()
     const { id } = blueprintHere()
-    update(s => ({ factoryRevisions: s.factoryRevisions!.map((one): SpecRevision => (one.of === id && one.n === 2 ? { ...one, cause: 'proposal', by: 'mv', agent: undefined, textBy: undefined, approved: { ...long('hp'), at: at(11) } } : one)) }))
+    update(s => ({ factoryRevisions: s.factoryRevisions!.map((one): SpecRevision => (one.of === id && one.n === 2 ? { ...one, cause: 'proposal', by: 'mv', agent: undefined, textBy: undefined, at: at(10), approved: { ...long('hp'), at: at(11) } } : one)) }))
   })
   const blueprint = useStore(s => s.blueprints)!.find(one => one.key === 'BP-1')!
   const press = { id: 'press', run: 'run-press', state: 'done', at: at(12), startedBy: long('hp') } as unknown as NonNullable<WorkAttempt['press']>
@@ -373,7 +380,7 @@ export const InternetChecksAndReview: Story = {
   render: () => <ChecksAndReview />,
   play: async () => {
     await seesRows(document, [{ says: `Started by ${LONG_AGENT} for ${nameHere('hp')}` }])
-    await waitFor(() => expect(document.body.textContent.replaceAll(/\s+/g, ' ')).toContain(`From a review. Approved by ${LONG_AGENT} for ${nameHere('hp')}`))
+    await waitFor(() => expect(document.body.textContent.replaceAll(/\s+/g, ' ')).toMatch(new RegExp(`Approved by ${LONG_AGENT} for ${nameHere('hp')}, (11 Jan|Jan 11)\\. From a review, (10 Jan|Jan 10)`)))
   },
 }
 

@@ -13,7 +13,7 @@ import { getState, patch, remove, uid, update, useStore } from '../../lib/store.
 import { HEALTH, Health, pctOf } from './common.tsx'
 import { TODAY_SHORT, nowTime } from './kit/dates.ts'
 import { PickButton } from './kit/pick.tsx'
-import { tellUpdate, updateOf } from './projectRules.ts'
+import { postUpdate, updateOf } from './projectRules.ts'
 import { newestFirst } from '../../lib/newest/newest.ts'
 import { stamped, whenSort, whenText } from '../../lib/when.ts'
 import { documentMark } from '../../lib/documentMark.ts'
@@ -294,8 +294,7 @@ function Composer({ kind, target, record, compose, prev, people }: UpdatesTabPro
     const posted = updateOf({ kind, target, author, health, lines: u.lines, links: u.links, pct: beside ? null : pct })
     if (!posted) { toast('Write something first'); return }
     whenSaved(() => {
-      update(s => ({ updates: [posted, ...s.updates] }))
-      if (touches) tellUpdate(posted, health, people.find(p => p.id === author)?.first)
+      postUpdate(posted, health, people.find(p => p.id === author)?.first)
       discard()
     }, () => toast('Update posted'))
   }

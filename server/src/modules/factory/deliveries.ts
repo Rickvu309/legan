@@ -93,7 +93,7 @@ export async function prepareText({ records, revisions }: Factory, accountId: Ac
   const texts = await revisions.several(accountId, [pins.blueprint, ...pins.requirements], tx)
   const traced = ({ id, revision }: { id: string; revision: number }) => {
     const found = texts.get(revisionId(id, revision))
-    if (!found || found.project !== attempt.project) throw new Error(`Attempt ${attempt.id} pins a revision that does not exist: ${id}:${revision}`)
+    if (!found || found.project !== attempt.project) throw notFound()
     return { key: found.key, revision, title: found.title }
   }
   const ids = Array.from({ length: order.attempts }, (_, i) => idOfAttempt(attempt.order, i + 1))

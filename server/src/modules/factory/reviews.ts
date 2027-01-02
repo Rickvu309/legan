@@ -168,11 +168,11 @@ export function createReviewSteps(factory: Factory): ReviewSteps {
     if (spec.data.project !== proposal.project) throw notFound()
     if (markOf(spec.data) !== mark) throw new HttpError(409, 'spec_changed', `${spec.data.key} changed since you opened this. Read it again, then accept.`)
     const requirements = 'approved' in spec.data ? (await revisions.latest(tx, accountId, of))?.requirements ?? [] : []
-    const agent = stepOf(records, actor)?.agent
-    const signed = agent && { by: actor.person, agent }
+    const signed = { by: actor.person, agent: stepOf(records, actor)?.agent }
     await revisions.freeze(tx, accountId, kind, of, { cause: 'pinned', requirements, ...signed })
-    const writer = isReplaced(versionTextOf(spec.data).body, proposal.body) ? await writerOf(tx, accountId, proposal) : null
-    await store.patch(tx, accountId, COLLECTION[kind], of, { ...(writer && { textBy: writer }), title: proposal.title, body: proposal.body, ...(kind === 'requirement' && { criteria: proposal.criteria }), updatedAt: now() })
+    const writer = await writerOf(tx, accountId, proposal)
+    const isWhole = writer && isReplaced(versionTextOf(spec.data).body, proposal.body)
+    await store.wordsOf(tx, writer?.agent, () => store.patch(tx, accountId, COLLECTION[kind], of, { ...(isWhole && { textBy: writer }), title: proposal.title, body: proposal.body, ...(kind === 'requirement' && { criteria: proposal.criteria }), updatedAt: now() }))
     const revision = await revisions.freeze(tx, accountId, kind, of, { cause: 'proposal', requirements, ...signed })
     return { ...proposal, state: 'accepted', revision: revision.n, decidedAt: now() }
   }

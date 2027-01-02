@@ -7,7 +7,7 @@ import { repeatIn, type Text } from '../caseWords.ts'
 import { body, criteria, longText, recordId, requestId, title } from '../content.ts'
 import type { Factory } from '../context.ts'
 import { markOf } from '../revisions.ts'
-import { idFrom, notFound, within } from '../store.ts'
+import { ORIGIN, idFrom, notFound, within } from '../store.ts'
 import { COLLECTION, createSuggestions, createSuggestionSteps, decideInput, isSuggestionId, NOUN, openRecord, ownRecord, undoInput, withOpen, type Place } from '../suggestions.ts'
 import { createSwitch, requireOn } from '../switch.ts'
 
@@ -129,6 +129,7 @@ export function createSuggestActions(factory: Factory): SuggestActions {
       const id = idFrom(given)
       const { requestId: request, kind, mark, why: reason, ...written } = textInput.parse(input)
       return store.onceFor(actor, { about: { [COLLECTION[kind]]: [id] } }, `suggest-text:${id}:${records.replayKey(actor, request)}`, async tx => {
+        await records.mutate(actor.workspace, ORIGIN, [], { tx })
         const { data } = await store.require(actor.workspace, COLLECTION[kind], id, tx)
         const { key, project } = data
         if (markOf(data) !== mark) throw new HttpError(409, 'record_changed', `${key} changed since you read it, so nothing was suggested. Read it again, then suggest against the text it has now.`)
@@ -146,6 +147,7 @@ export function createSuggestActions(factory: Factory): SuggestActions {
     async record(actor, input) {
       const asked = recordInput.parse(input)
       return store.onceFor(actor, { about: { projects: [asked.project] } }, `suggest-record:${records.replayKey(actor, asked.requestId)}`, async tx => {
+        await records.mutate(actor.workspace, ORIGIN, [], { tx })
         const place = placeOf(actor, asked.project)
         const record = await recordOf(tx, actor, place, asked)
         await refuseCopied(tx, place, record, asked.why)

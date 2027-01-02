@@ -500,11 +500,12 @@ test('work an agent reviewed makes room in the line as on the page, and work it 
 
 const NEW: Block[] = [{ id: 'n1', type: 'p', text: 'Call the customer on Monday.' }]
 
-test('a text proposed in a review names the agent that wrote it, and the revision names who accepted it', async t => {
-  const cases = [['agent', 'page'], ['agent', 'agent'], ['page', 'agent'], ['page', 'page']] as const
+test('a text proposed in a review keeps the agent that wrote it and the mark of outside words, and the revision names who accepted it', async t => {
+  const cases = [['agent', 'page'], ['agent', 'agent'], ['page', 'agent'], ['page', 'page'], ['page', 'member'], ['agent', 'member']] as const
   for (const [writer, decider] of cases) {
     const s = await reviewing(t, { decision: 'changes_requested' })
-    const actors = { page: s.page, agent: s.agent }
+    const person = decider === 'member' ? await factoryMember(s) : s.home
+    const actors = { page: s.page, agent: s.agent, member: { workspace: s.home, person } }
     const written = await s.reviews.requestChanges(actors[writer], s.attemptId, { requestId: 'write', after: 'review-1', changesShown: true, change: { kind: 'requirement', of: s.requirement.id, title: 'Call customers', body: NEW, criteria: CRITERIA, why: 'Nobody reads mail.' } })
     const mark = markOf(await s.saved('requirements', s.requirement.id) ?? {})
     const proposal = await s.reviews.acceptProposal(actors[decider], written.proposal ?? '', { requestId: 'accept', mark })
@@ -512,7 +513,8 @@ test('a text proposed in a review names the agent that wrote it, and the revisio
     const text = await s.saved('requirements', s.requirement.id) as unknown as Requirement
     assert.deepEqual([text.title, text.textBy], ['Call customers', writer === 'agent' ? stepBy(s.home) : undefined], `${writer} then ${decider}`)
     const revision = await s.saved('factoryRevisions', `${s.requirement.id}:2`)
-    assert.deepEqual([revision?.['by'], revision?.['agent']], [s.home, decider === 'agent' ? stepBy(s.home).agent : undefined])
+    assert.deepEqual([text.outside, revision?.['outside']], writer === 'agent' ? [true, true] : [undefined, undefined], `${writer} then ${decider}`)
+    assert.deepEqual([revision?.['by'], revision?.['agent']], [person, decider === 'agent' ? stepBy(s.home).agent : undefined])
     t.mock.restoreAll()
   }
 })
@@ -617,4 +619,11 @@ test('only the person may accept an unproved change and publish a change flagged
   await assert.rejects(s.send(s.agent), { code: 'redacted' })
   assert.deepEqual(await jobsOf(s, 'deliver'), [])
   assert.equal((await s.send(s.page)).state, 'queued')
+})
+
+test('a result whose revision is gone is not delivered, and the page says that nothing is here', async t => {
+  const s = await reviewing(t)
+  await s.platform.db.query('delete from factory_revisions where account_id = $1', [s.home])
+  const { status, body } = await s.call(s.person, 'POST', `/factory/attempts/${s.attemptId}/deliver`, { requestId: 'gone' })
+  assert.deepEqual([status, body], [404, { error: { code: MISSING.code, message: MISSING.message } }])
 })

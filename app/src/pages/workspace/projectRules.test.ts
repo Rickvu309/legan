@@ -14,7 +14,7 @@ const { openUpdate, updateDetails } = await import('./activityDrafts.ts')
 const { shortDate } = await import('./kit/dates.ts')
 const { slug } = await import('./kit/lists.ts')
 const { pctOf, projectsWithProgress } = await import('./projectProgress.ts')
-const { describedBy, membersWith, milestonesAfter, projectChange, projectOf, setProject, tellUpdate, updateOf } = await import('./projectRules.ts')
+const { describedBy, membersWith, milestonesAfter, projectChange, postUpdate, projectOf, setProject, tellUpdate, updateOf } = await import('./projectRules.ts')
 hooks.deregister()
 
 type Data = Record<string, unknown>
@@ -126,6 +126,25 @@ test('an update that came from elsewhere, so that the page never put it in its o
   const posted = (id: string, date: string) => ({ collection: 'updates', id, data: { id, kind: 'project', target: 'plan', date } })
   const entries = [{ collection: 'storeOrder', id: 'updates', data: { ids: ['u-2', 'u-1'] } }, posted('u-1', '2026-12-01T10:00:00.000Z'), posted('u-2', '2026-12-02T10:00:00.000Z'), posted('by-agent', '2026-12-03T10:00:00.000Z')]
   assert.deepEqual(newestFirst(assemble('updates', entries, []) as Update[]).map(({ id }) => id), ['by-agent', 'u-2', 'u-1'])
+})
+
+test('posting a project update leaves the project to the server, which writes its health and its line', t => {
+  openPage(t, table.before)
+  const before = project()
+  const posted = updateOf({ kind: 'project', target: 'plan', author: ME, health: 'At risk', lines: [{ text: 'Late' }], links: [], pct: null })
+  assert.ok(posted)
+  postUpdate(posted, 'At risk', WHO)
+  assert.deepEqual([getState().updates, project()], [[posted], before])
+})
+
+test('posting an initiative update writes its health and its line', t => {
+  openPage(t)
+  insert('initiatives', { id: 'half', name: 'First half', health: 'On track', owner: ME, target: '', progress: 0, status: 'active', projects: [] })
+  const posted = updateOf({ kind: 'initiative', target: 'half', author: ME, health: 'At risk', lines: [{ text: 'Late' }], links: [], pct: null })
+  assert.ok(posted)
+  postUpdate(posted, 'At risk', WHO)
+  const now = theOne(getState().initiatives, 'half')
+  assert.deepEqual([now.health, now.activity?.[0]?.text], ['At risk', 'Ana posted an initiative update'])
 })
 
 test('the page posts no update without a word in it', () => {

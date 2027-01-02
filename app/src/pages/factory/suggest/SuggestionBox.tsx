@@ -90,10 +90,10 @@ export function FromAgents({ project, kind }: { project: string; kind: FactoryKi
   const items = useMemo(() => fresh.filter(item => item.from && !item.session), [fresh])
   const [name, ...others] = new Set(items.map(item => item.from?.agent.name))
   const by = name && !others.length ? `from ${name}` : 'from agents'
-  return <Suggested items={items} where={by} by={by} />
+  return <Suggested items={items} where={by} by={by} isMixed={others.length > 0} />
 }
 
-function Suggested({ items, where, by }: { items: readonly FactorySuggestion[]; where: string; by?: string }) {
+function Suggested({ items, where, by, isMixed = false }: { items: readonly FactorySuggestion[]; where: string; by?: string; isMixed?: boolean }) {
   const requirements = useStore(s => s.requirements)
   const blueprints = useStore(s => s.blueprints)
   const workOrders = useStore(s => s.workOrders)
@@ -136,7 +136,7 @@ function Suggested({ items, where, by }: { items: readonly FactorySuggestion[]; 
         {!away && <Button kind="ghost" size="sm" disabled={busy} aria-label={`Reject ${scope}`} onClick={() => void every('reject')}>Reject all</Button>}
         {!away && rows.some(fits) && <Button size="sm" disabled={busy} aria-label={`Accept ${scope}`} onClick={() => void every('accept')}>Accept all</Button>}
       </header>
-      {!folded && <ul ref={list} className="fac-sug-rows">{rows.map((row, i) => <Row key={row.suggestion.id} row={row} busy={busy} press={(decision, items) => { decided.current = i; return press(decision, items) }} />)}</ul>}
+      {!folded && <ul ref={list} className="fac-sug-rows">{rows.map((row, i) => <Row key={row.suggestion.id} row={row} author={isMixed ? row.suggestion.from?.agent.name : undefined} busy={busy} press={(decision, items) => { decided.current = i; return press(decision, items) }} />)}</ul>}
       {note && <p className="fac-sug-note" role="status">{note}</p>}
     </section>
   )
@@ -147,11 +147,11 @@ function awayFrom({ kind, project }: FactorySuggestion): string | null {
   return otherAddress(list) ? list : null
 }
 
-function Row({ row, busy, press }: { row: RowData; busy: boolean; press: (decision: Decision, items: DecideAsk[]) => Promise<void> }) {
+function Row({ row, author, busy, press }: { row: RowData; author: string | undefined; busy: boolean; press: (decision: Decision, items: DecideAsk[]) => Promise<void> }) {
   const { suggestion, title, key, count, stale } = row
   const { kind } = suggestion
   const choose = (decision: Decision) => void press(decision, [askOf(decision, suggestion)])
-  const what = key ? `${counted(count, 'change', 'changes')} to ${title}` : `new ${KINDS[kind].name.toLowerCase()} ${title}`
+  const what = `${key ? `${counted(count, 'change', 'changes')} to` : `new ${KINDS[kind].name.toLowerCase()}`} ${title}${author ? ` from ${author}` : ''}`
   const away = awayFrom(suggestion)
   const to = key ? recordPath(kind, key) : away
   const open = () => to ? navigate(to) : openDialog(close => <NewRecordDialog suggestion={suggestion} close={close} decide={decision => { close(); choose(decision) }} />)
@@ -160,6 +160,7 @@ function Row({ row, busy, press }: { row: RowData; busy: boolean; press: (decisi
       <Button kind="ghost" className="fac-sug-open" onClick={open} title={title}>
         <Icon name={ICON[kind]} size={14} />
         <span className="fac-sug-title">{title}</span>
+        {author && <span className="fac-sug-by"><span className="sr-only">from </span>{author}</span>}
         <span className="fac-sug-count">{stale === count ? <>Outdated{!key && <span className="sr-only"> {KINDS[kind].name.toLowerCase()}</span>}</> : !key ? <>New<span className="sr-only"> {KINDS[kind].name.toLowerCase()}</span></> : stale ? `${stale} of ${count} outdated` : <>{count}<span className="sr-only"> {plural.select(count) === 'one' ? 'change' : 'changes'}</span></>}</span>
       </Button>
       {!away && <span className="fac-sug-acts">
