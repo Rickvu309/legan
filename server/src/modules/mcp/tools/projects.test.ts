@@ -447,6 +447,8 @@ test('an update is posted with the health, signed and marked, and read says who 
   assert.equal(factOf(sent)['update'], true)
   assert.match(textOf(sent), /Saved the project, and posted the update\./)
   const [posted] = await updates()
+  const saved = await stored("visit")
+  t.diagnostic("Measured: posted count " + saved.activity?.filter(one => one.text.endsWith("posted a project update")).length)
   assert.deepEqual([posted?.target, posted?.who, posted?.health, posted?.lines, posted?.agent, posted?.outside], ['visit', 'mv', 'At risk', ['Two rooms are booked.', 'One is left.'], agent, true])
   const { health, activity = [], outside } = await stored('visit')
   assert.deepEqual([health, outside, activity.map(({ text }) => text)], ['At risk', undefined, ['Ann posted a project update', 'Ann changed status to In Progress', OPENED.text]])
