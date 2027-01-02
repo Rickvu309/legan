@@ -5,6 +5,7 @@ import { saysBrought, type BroughtPart } from './brings.ts'
 import { holdOutside, type Writer } from './carried.ts'
 import { cleaned, outsideBlock } from './outsideText.ts'
 import { laterIn } from './laterMessages.ts'
+import { stateIn } from './moves.ts'
 import { OUTSIDE } from './prompt.ts'
 import { CHATS, IN_A_CHAT, OWN_CHATS, SAID_IN, answerOf, askedInChat, chatName, nameWord, ownerWord, titleIn, type Said as Stored } from './search.ts'
 import { agreementOf, basedOn, shownFiles, type RunRow, type Store } from './store.ts'
@@ -35,7 +36,13 @@ export type Reading = Omit<Glance, 'hit' | 'last' | 'earlier'> & { turns: Turn[]
 
 export type From = { turn: number } | { before: number } | { words: string } | null
 
+type ChatFound = Pick<Glance, 'sessionId' | 'title' | 'titleOutside' | 'titleFrom'> & {
+  inTitle: readonly number[]
+  runs: { runId: RunId; state: RunState; inText: readonly number[]; issueId: string | null; documentId: string | null; projectId: string | null }[]
+}
+
 export type OtherChats = {
+  matching(tx: Tx, reader: Reader, text: string): Promise<{ words: number; chats: ChatFound[] }>
   named(tx: Tx, reader: Reader, names: readonly string[]): Promise<Map<string, string[]>>
   glance(tx: Tx, reader: Reader, chats: readonly { sessionId: string; runId?: RunId | null }[]): Promise<Glance[]>
   read(tx: Tx, reader: Reader, sessionId: string, from: From, room: number): Promise<Reading | null>
@@ -47,7 +54,7 @@ export type OtherChats = {
   saw(tx: Tx, accountId: AccountId, runId: RunId, saw: { shown: boolean; texts: readonly RunId[]; chats: readonly string[] }): Promise<boolean>
 }
 
-type Row = Pick<RunRow, 'id' | 'session_id' | 'created_at' | 'state' | 'agent' | 'mode' | 'started_by' | 'repeats' | 'agreed' | 'agreed_from' | 'agent_session_id' | 'resume_session_id' | 'result_files' | 'reason' | 'plan_limit'> & { at: Date }
+type Row = Pick<RunRow, 'id' | 'session_id' | 'created_at' | 'state' | 'agent' | 'mode' | 'started_by' | 'repeats' | 'agreed' | 'agreed_from' | 'agent_session_id' | 'resume_session_id' | 'result_files' | 'reason' | 'plan_limit' | 'issue_id' | 'document_id' | 'project_id'> & { at: Date }
 
 type Guards = Pick<Store, 'closedRuns' | 'givenTo' | 'openRuns' | 'outsideNow' | 'sawChats'>
 type Rules = {
@@ -63,6 +70,9 @@ const NAMED = `with hits as materialized (
   select account_id, person_id, session_id, kind from runs_search where words @@ $3::tsquery
 )
 select session_id from hits where account_id = $1 and person_id = $2 and kind = 'title' order by session_id`
+const OWN = "select session_id, '' as run_id, '{}'::int[] as has from runs_search where account_id = $1 and person_id = $2 and run_id = '' and kind = 'title'"
+const WITH_ANY = `select session_id, run_id, array(select place::int from unnest($4::text[]) with ordinality as asked(word, place) where words @@ word::tsquery) as has
+  from runs_search where account_id = $1 and person_id = $2 and words @@ $3::tsquery`
 const endOf = ({ state, agent, reason, plan_limit: limit }: Row) => ({ state, agent, reason, resetsAt: limit?.resetsAt ?? null })
 const NOTHING: Said = { message: '', later: [], answer: '', writer: null, quotes: false }
 
@@ -97,7 +107,7 @@ export function createOtherChats(records: Pick<WorkspaceHandle, 'list' | 'withOr
     if (!mine.length) return { rows: new Map<string, Row[]>(), titles: new Map<string, string>(), clean: new Set<string>() }
     const titles = new Map((await records.list(reader.workspace, CHATS, { tx, ids: mine, fields: ['title'] })).flatMap(chat => (chat.data && !chat.deleted ? [[chat.id, titleIn(chat.data)] as const] : [])))
     const { rows } = await tx.query<Row>(
-      `select id, session_id, created_at, state, agent, mode, coalesce(started_by, account_id) as started_by, repeats, agreed, agreed_from, agent_session_id, resume_session_id, result_files, reason, plan_limit, coalesce(ended_at, created_at) as at
+      `select id, session_id, created_at, ${stateIn('r')} as state, agent, mode, coalesce(started_by, account_id) as started_by, repeats, agreed, agreed_from, agent_session_id, resume_session_id, result_files, reason, plan_limit, issue_id, document_id, project_id, coalesce(ended_at, created_at) as at
        from runs_runs r where account_id = $1 and session_id = any($2) and ${IN_A_CHAT} order by n`,
       [reader.workspace, [...titles.keys()]],
     )
@@ -140,6 +150,31 @@ export function createOtherChats(records: Pick<WorkspaceHandle, 'list' | 'withOr
       if (!asked.length) return new Map()
       const { rows } = await tx.query<{ session_id: string }>(NAMED, [reader.workspace, reader.person, `'${ownerWord(reader)}' & (${asked.map(name => `'${nameWord(name)}'`).join(' | ')})`])
       return Map.groupBy(rows.map(row => row.session_id), chatName)
+    },
+
+    async matching(tx, reader, text) {
+      const words = wordsOf(text).map(word => `'${word}'`)
+      if (text.trim() && !words.length) return { words: 0, chats: [] }
+      const { rows: hits } = await tx.query<{ session_id: string; run_id: string; has: number[] }>(words.length ? WITH_ANY : OWN, [reader.workspace, reader.person, ...(words.length ? [`'${ownerWord(reader)}' & (${words.join(' | ')})`, words] : [])])
+      const wanted = text.trim()
+      const { rows: [asked] } = await tx.query<{ session_id: string }>('select session_id from runs_runs where account_id = $1 and id = $2', [reader.workspace, wanted])
+      const found = [...Map.groupBy(hits, hit => hit.session_id)].filter(([, here]) => new Set(here.flatMap(hit => hit.has)).size === words.length)
+      const { rows, titles, clean } = await open(tx, reader, [...new Set([...found.map(([id]) => id), ...(asked ? [asked.session_id] : [])])])
+      const shown = await shut(tx, reader.workspace, [...rows.values()].flat())
+      const held = await holdOutside(tx, reader.workspace, [...rows.keys()])
+      const has = new Map(hits.map(hit => [`${hit.session_id} ${hit.run_id}`, [] as number[]]))
+      for (const hit of hits) has.get(`${hit.session_id} ${hit.run_id}`)!.push(...hit.has)
+      const every = words.map((_, at) => at + 1)
+      const chats = [...rows].map(([sessionId, runs]): ChatFound => {
+        const seen = runs.filter(run => !shown.hidden.has(run.id))
+        const hit = (run: Row) => (run.id === wanted ? every : has.get(`${sessionId} ${run.id}`) ?? [])
+        const { title, titleOutside, titleFrom } = about(sessionId, titles.get(sessionId) ?? '', runs, clean, held, shown)
+        return {
+          sessionId, title, titleOutside, titleFrom, inTitle: has.get(`${sessionId} `) ?? [],
+          runs: seen.filter(run => run === seen.at(-1) || hit(run).length).map(run => ({ runId: run.id, state: run.state, inText: hit(run), issueId: run.issue_id, documentId: run.document_id, projectId: run.project_id })),
+        }
+      })
+      return { words: words.length, chats }
     },
 
     async glance(tx, reader, chats) {
