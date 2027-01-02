@@ -32,6 +32,7 @@ import { historyPage, panelHistory } from './panelHistory.ts'
 import { chosenModel, modelRows, pickFor, pickWorkModel, runModel, touched } from './runModel.ts'
 import { AGENTS, NEEDS, anyAgent, can, firstAble, knowsAgent, modelOf } from '../../lib/agent/computer.ts'
 import { AccountLine, usesText } from './AccountLine.tsx'
+import { ChatWeb } from './ChatWeb.tsx'
 import { useStandIn, useWorkPick, useWorkTarget } from './workTarget.ts'
 import { beforeBuild } from './beforeBuild.ts'
 import { beforePick } from '../../lib/firstPick/firstPick.ts'
@@ -786,6 +787,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
           <OrderWays agent={runChoice.yes.agent} kind={runsAs} onChoose={pick => runChoice.yes!.choose(pick, () => input.current?.focus({ preventScroll: true }))} />
         </Inline>
       )}
+      {session && !place && <ChatWeb chat={session} />}
       {session && factory && <factory.Suggestions session={session.id} />}
       {(!started || place) && item && (
         <div className="as-sources" role="group" aria-label="Context">

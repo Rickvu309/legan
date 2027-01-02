@@ -35,7 +35,7 @@
       "sourcesHeld": "Only that there is one",
       "network": "Whether Tailscale works on the computer",
       "staysOn": "Whether the computer can stay on all day",
-      "checking": "that it is still running"
+      "checking": "which address it is still checking"
     }
   },
   "poll.ts silenceSchema": {
@@ -53,7 +53,7 @@
       "blocksIncoming": "whether it blocks incoming connections",
       "mark": "a scrambled mark of your Tailscale network",
       "sharing": "whether it shares its accounts",
-      "addresses": "whether it is on that computer or on another of your devices"
+      "addresses": "Where the runner found it, if it could tell"
     }
   },
   "stays-on.ts staysOnSchema": {
@@ -76,8 +76,8 @@
   "addresses.ts answerBody": {
     "page": "your-computer/what-runs-where",
     "says": {
-      "check": "what the check found",
-      "result": "what the check found"
+      "check": "which check finished",
+      "result": "which check finished and what it found"
     }
   },
   "code.ts openBody": {
@@ -196,13 +196,13 @@
   "own-sources.ts sourceSchema": {
     "page": "your-computer/what-runs-where",
     "says": {
-      "id": "also its name, its host and model",
-      "agent": "which agent it works with",
-      "name": "also its name, its host and model",
-      "kind": "whether it has a key or is a local model",
-      "host": "also its name, its host and model",
-      "model": "also its name, its host and model",
-      "rev": "when you last changed it",
+      "id": "a mark made from the name",
+      "agent": "the model, the agent",
+      "name": "its name, a mark made from the name",
+      "kind": "whether you supplied a key",
+      "host": "the host with any port other than the usual one",
+      "model": "the model, the agent",
+      "rev": "a number that normally shows when you last changed the address, down to the second",
       "problem": "whether company settings block it"
     }
   },

@@ -181,8 +181,13 @@ test('Privacy names notices by mail only once they open, and its sentence on mai
 
 test('Privacy says nothing about an AI address you add until that is open to everyone', () => {
   const source = readFileSync(join(import.meta.dirname, '../src/privacy.html'), 'utf8')
-  const says = sources => pagesFor([{ file: 'privacy.html', html: () => source }], { ...EVERYTHING, sources }, { draft: true })[0].html.split('an AI address').length - 1
-  assert.deepEqual([says(false), says(true)], [0, 2])
+  const says = sources => pagesFor([{ file: 'privacy.html', html: () => source }], { ...EVERYTHING, sources }, { draft: true })[0].html
+  const held = says(false)
+  const open = says(PUBLISHED.sources)
+  for (const words of ['sources/list.json', 'mark made from the name', 'normally shows when you last changed the address', 'until the workspace is deleted', 'leave that workspace', 'without your key', 'Anyone who runs the address']) {
+    assert.ok(!held.includes(words), words)
+    assert.ok(open.includes(words), words)
+  }
 })
 
 test('Privacy names what the daily note stores only once it opens', () => {

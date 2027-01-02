@@ -16,7 +16,7 @@ export type IssueSource = MessageSource & { message: string; at: string }
 
 export type IssueDeclined = { reason?: string }
 
-export type IssueWeb = { by: string; at: string }
+export type WebAnswer = { by: string; at: string; covers?: string[] }
 
 export type Issue = {
   id: string
@@ -51,7 +51,8 @@ export type Issue = {
   declined?: IssueDeclined
   source?: IssueSource
   outside?: boolean
-  web?: IssueWeb | null
+  web?: WebAnswer | null
+  agentWords?: string
   document?: string
 }
 
@@ -72,10 +73,14 @@ export type Delivery = {
   reason: 'not_connected' | 'refused' | 'lost_contact' | 'held_back' | null
 }
 
+export type AgentSignature = { id: string; name: string }
+
 export type ActivityReply = {
   id: string
   who: string
+  agent?: AgentSignature
   text: string
+  edited?: true
   time: string
   at?: string
   attach?: ActivityAttachment[]
@@ -86,6 +91,7 @@ export type ActivityItem = {
   id: string
   kind: 'event' | 'comment' | 'session'
   who: string | null
+  agent?: AgentSignature
   text?: string
   time?: string
   at?: string
@@ -121,6 +127,7 @@ export type InboxItem = {
   id: string
   issue: string | null
   who: string
+  agent?: AgentSignature
   kind: 'mention' | 'agent' | 'assigned' | 'triage'
   line: string
   time?: string

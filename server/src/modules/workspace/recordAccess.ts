@@ -1,7 +1,9 @@
 export { personIn, storedPerson } from './teamAccess.ts'
 import { personIn, teamIncludes } from './teamAccess.ts'
 import type { roleOf } from './access.ts'
+import type { WebAnswer } from '../../../../shared/index.ts'
 import type { Reader, WorkspaceRecord } from './index.ts'
+import { webStands, type Carried } from './webRule.ts'
 
 type Places = Parameters<typeof roleOf>[2] & { factory?: boolean }
 type Subject = { reader: Reader; places: Places }
@@ -22,8 +24,8 @@ export const PLACE_FIELDS: readonly string[] = ['team', 'project', 'importedPriv
 const TEAM_OUTSIDE = ['name', 'key', 'icon', 'color', 'access', 'archived']
 const AUTOMATION_NAMED = ['id', 'name']
 const WORKSPACE_SHOWN = ['id', 'name', 'initials', 'slug', 'color']
-export function allowedWeb(reader: Reader, web: unknown): boolean {
-  return !!web && typeof web === 'object' && 'by' in web && personIn(reader.workspace, web.by) === reader.person
+export function allowedWeb(reader: Reader, web: unknown, carried: readonly Carried[] = []): boolean {
+  return !!web && typeof web === 'object' && 'by' in web && personIn(reader.workspace, web.by) === reader.person && webStands(web as WebAnswer, carried)
 }
 
 export function withOwnWeb<T extends Data>(reader: Reader, data: T): T {

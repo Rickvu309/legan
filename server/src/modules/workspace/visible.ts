@@ -173,7 +173,7 @@ export async function gateIn(tx: Tx, reader: Reader, membershipIn: MembershipIn,
       } else if (isOwnDeletion(reader, record) || (record.deleted && record.collection === 'library')) visible.push({ ordinal, record })
       else {
         const source = required.get(record)
-        if (source && (!source.issue || open.has(source.issue)) && source.documents.every(id => readable.has(id))) visible.push({ ordinal, record: record.collection === 'documents' && record.data ? { ...record, data: withOwnWeb(reader, record.data) } : record })
+        if (source && (!source.issue || open.has(source.issue)) && source.documents.every(id => readable.has(id))) visible.push({ ordinal, record: (record.collection === 'documents' || record.collection === 'agentSessions') && record.data ? { ...record, data: withOwnWeb(reader, record.data) } : record })
       }
     }
     return whenRead.size ? readNow(tx, reader, visible, whenRead, { alone, projectOpen: reading.projectOpen }) : visible

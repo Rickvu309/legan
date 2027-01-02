@@ -24,7 +24,9 @@ import { openTo } from './openTo.ts'
 import { projectSource, readSourceKinds, rowsNamed, rowsThen, sourceId, type SourceKind } from './sources.ts'
 import { writesInto, type Writes } from './writesInto.ts'
 import { writeAs } from './writing.ts'
-import { ACTIVITY_COLLECTION, INBOX_COLLECTION, ISSUES_COLLECTION, SETTINGS_RECORD, activityAdded, activityLinked, activityRemoved, activityWordsSet, hasOutsideAttachment, issueCreated, issueDocumentSet, issueWordsSet, isOutside, leganMayRead, issueMarked, issueOf, issueWebSet, noticeAdded, noticeAdds, noticeRewrites, noticeRewritten, noticeWanted, type ActivityEntry, type Issue, type NewIssue, type RunNotice, type Write } from './work.ts'
+import { agentWrites, type AgentWrites } from './agent/index.ts'
+import { AGENT_WORDS, wordsSaid, type Agent } from './agent/signing.ts'
+import { ACTIVITY_COLLECTION, INBOX_COLLECTION, ISSUES_COLLECTION, SETTINGS_RECORD, activityAdded, activityLinked, activityRemoved, activityWordsSet, readsOutside, issueCreated, issueDocumentSet, issueWordsSet, isOutside, leganMayRead, issueMarked, issueOf, issueWebSet, noticeAdded, noticeAdds, noticeRewrites, noticeRewritten, noticeWanted, type ActivityEntry, type Issue, type NewIssue, type RunNotice, type Write } from './work.ts'
 
 export { WorkspaceError }
 export { activeTeamIncludes } from './teamAccess.ts'
@@ -88,12 +90,14 @@ type Written = (txForOwnerTablesOnly: Tx, writer: Reader, records: readonly Writ
 
 type Marks = Readonly<Record<string, (data: Readonly<Record<string, unknown>>) => boolean>>
 
+type Words = (data: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>
+
 type Refuses = (tx: Tx, writer: Reader, id: string, before: Readonly<Record<string, unknown>> | null, next: Readonly<Record<string, unknown>>, guarded: ReadonlySet<string>) => Promise<{ reason: RefusalReason; text: string } | null>
 
-export type Policy = { history?: (data: Record<string, unknown>) => Record<string, unknown>; owner: string; reads: Reads; refuses?: Refuses; whenRead?: WhenRead; titleField?: string; rewrite?: (change: { origin: Origin; id: string; before: Readonly<Record<string, unknown>> | null; next: Readonly<Record<string, unknown>>; read: (collection: string, id: string) => Promise<Readonly<Record<string, unknown>> | null>; past: (fields: readonly string[]) => Promise<readonly Readonly<Record<string, unknown>>[]> }) => Promise<Record<string, unknown>>; serverOwned?: boolean; serverCreated?: boolean; strictFields?: readonly string[]; serverOwnedFields?: readonly string[]; undeletedFields?: readonly string[]; undeleted?: (tx: Tx, accountId: AccountId, id: string, last: Readonly<Record<string, unknown>>) => Promise<Readonly<Record<string, unknown>>>; stampedFields?: readonly string[]; derived?: (data: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>; marks?: Marks; listMarks?: Readonly<Record<string, Marks>>; openWhile?: (settings: unknown) => boolean; takes?: (tx: Tx, accountId: AccountId, mutation: Mutation, reader: Reader) => Promise<Taken>; written?: Written; removed?: (txForOwnerTablesOnly: Tx, accountId: AccountId, ids: readonly string[]) => Promise<void> }
+export type Policy = { history?: (data: Record<string, unknown>) => Record<string, unknown>; owner: string; reads: Reads; refuses?: Refuses; whenRead?: WhenRead; titleField?: string; rewrite?: (change: { origin: Origin; id: string; before: Readonly<Record<string, unknown>> | null; next: Readonly<Record<string, unknown>>; read: (collection: string, id: string) => Promise<Readonly<Record<string, unknown>> | null>; past: (fields: readonly string[]) => Promise<readonly Readonly<Record<string, unknown>>[]> }) => Promise<Record<string, unknown>>; serverOwned?: boolean; serverCreated?: boolean; strictFields?: readonly string[]; serverOwnedFields?: readonly string[]; undeletedFields?: readonly string[]; undeleted?: (tx: Tx, accountId: AccountId, id: string, last: Readonly<Record<string, unknown>>) => Promise<Readonly<Record<string, unknown>>>; stampedFields?: readonly string[]; derived?: (data: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>; marks?: Marks; listMarks?: Readonly<Record<string, Marks>>; words?: Words; signs?: string; openWhile?: (settings: unknown) => boolean; takes?: (tx: Tx, accountId: AccountId, mutation: Mutation, reader: Reader) => Promise<Taken>; written?: Written; removed?: (txForOwnerTablesOnly: Tx, accountId: AccountId, ids: readonly string[]) => Promise<void> }
 
 type Options = { tx?: Tx }
-type WriteOptions = Options & { whenShared?: () => readonly Mutation[]; page?: PageAgents }
+type WriteOptions = Options & { whenShared?: () => readonly Mutation[]; page?: PageAgents; agent?: Agent }
 type Reading = { tx?: Queryable }
 
 type IsSource = (id: string, ...as: readonly SourceKind[]) => boolean
@@ -111,10 +115,10 @@ export type WorkspaceHandle = {
   replayKey(reader: Reader, id: string): string
   canReadProposedIssue(tx: Tx, reader: Reader, data: Pick<NewIssue, 'team' | 'project' | 'importedPrivate'>): Promise<boolean>
   openIssues(tx: Tx, reader: Reader, ids: readonly string[]): Promise<ReadonlySet<string>>
-  allowedWeb(reader: Reader, web: unknown): boolean
+  allowedWeb(reader: Reader, web: unknown, carried?: readonly { id: string; outside?: unknown; agentWords?: unknown }[]): boolean
   storedPerson(reader: Reader): string
   documentWriter(tx: Tx, reader: Reader, id: string, phase: 'check' | 'write'): Promise<DocAccessRole | null>
-  mutate<C extends string>(writer: AccountId | Reader, origin: Origin, mutations: readonly Mutation<C>[], options?: { tx?: Tx; page?: PageAgents }): Promise<MutationResult[]>
+  mutate<C extends string>(writer: AccountId | Reader, origin: Origin, mutations: readonly Mutation<C>[], options?: { tx?: Tx; page?: PageAgents; agent?: Agent }): Promise<MutationResult[]>
   mutateInParts(writer: AccountId | Reader, mutations: readonly Mutation[], page?: PageAgents): Promise<MutationResult[] | null>
   snapshot(accountId: AccountId, person?: AccountId): Promise<Snapshot>
   get<C extends string>(reader: AccountId | Reader, collection: C, id: string, options?: { tx?: Tx }): Promise<WorkspaceRecord<C> | null>
@@ -179,6 +183,7 @@ export type WorkspaceHandle = {
   unmarkInPlace(tx: Tx, accountId: AccountId, collection: string, clean: () => Promise<readonly string[]>): Promise<void>
   allowWeb(writer: AccountId | Reader, id: string, input: { requestId: string; allowed: boolean }): Promise<WorkspaceRecord<'issues'>>
   notify(accountId: AccountId, origin: ServerOrigin, write: Write<{ notice: RunNotice; person?: AccountId }>, options?: Options): Promise<MutationResult | null>
+  readonly forAgents: AgentWrites
   listenerCount(): number
 }
 
@@ -210,12 +215,13 @@ export const workspace: Module<WorkspaceHandle> = {
       factoryOpen: accountId => platform.config.factoryMembersFor === 'all' || platform.config.factoryMembersFor.has(accountId),
     }
     const rules = new Map<string, Policy>([
-      [ISSUES_COLLECTION, { owner: 'workspace', reads: readsFor(ISSUES_COLLECTION), titleField: 'title', serverOwnedFields: ['web'], undeletedFields: ['web'], marks: { outside: isOutside } }],
-      [ACTIVITY_COLLECTION, { owner: 'workspace', reads: readsFor(ACTIVITY_COLLECTION), marks: { outside: isOutside } }],
-      [INBOX_COLLECTION, { owner: 'workspace', reads: readsFor(INBOX_COLLECTION) }],
+      [ISSUES_COLLECTION, { owner: 'workspace', reads: readsFor(ISSUES_COLLECTION), titleField: 'title', serverOwnedFields: ['web', AGENT_WORDS], undeletedFields: ['web', AGENT_WORDS], marks: { outside: isOutside }, words: ({ title, description }) => ({ title, description }) }],
+      [ACTIVITY_COLLECTION, { owner: 'workspace', reads: readsFor(ACTIVITY_COLLECTION), marks: { outside: isOutside }, words: wordsSaid, signs: 'text' }],
+      [INBOX_COLLECTION, { owner: 'workspace', reads: readsFor(INBOX_COLLECTION), signs: 'line' }],
+      ['auditLog', { owner: 'workspace', reads: readsFor('auditLog'), signs: 'event' }],
       ['people', { owner: 'workspace', reads: readsFor('people') }],
       ['teams', { owner: 'workspace', reads: readsFor('teams') }],
-      ['projects', { owner: 'workspace', reads: readsFor('projects'), titleField: 'name', listMarks: { files: { outside: file => file['outside'] === true } } }],
+      ['projects', { owner: 'workspace', reads: readsFor('projects'), titleField: 'name', serverOwnedFields: [AGENT_WORDS], undeletedFields: [AGENT_WORDS], marks: { outside: ({ outside }) => outside === true }, listMarks: { files: { outside: file => file['outside'] === true } }, words: ({ name, summary, description, descriptionBody }) => ({ name, summary, description, descriptionBody }) }],
     ])
     let noticeSources: Parameters<typeof gateIn>[3]
     const sourcesFor: typeof activitySources = async (tx, scope, batch) => {
@@ -312,6 +318,7 @@ export const workspace: Module<WorkspaceHandle> = {
         const { projectOpen } = places(reader, member.role, member.factory)
         return projects.every(projectOpen)
       },
+      forAgents: agentWrites({ platform, people: signedIn, records: () => handle }),
       replayKey: (reader, id) => replayKey(reader, id).key,
       async canReadProposedIssue(tx, reader, data) {
         const member = await signedIn.membershipIn(tx, reader)
@@ -357,14 +364,14 @@ export const workspace: Module<WorkspaceHandle> = {
         }
         if (typeof writer !== 'string') {
           if (origin !== 'browser') throw new WorkspaceError('invalid_origin', 'A person writes only as browser.')
-          return inTx(platform.db, options.tx, tx => writeAs(tx, platform.clock, rules, people, writer, mutations, issues => onDeleted(tx, issues), linkedFiles, sourcesFor, detachDocuments, options.whenShared, options.page))
+          return inTx(platform.db, options.tx, tx => writeAs(tx, platform.clock, rules, people, writer, mutations, issues => onDeleted(tx, issues), linkedFiles, sourcesFor, detachDocuments, options.whenShared, options.page, options.agent))
         }
         if (origin !== 'browser') {
           for (const m of mutations) {
             if (personCollections.includes(m.collection) && m.op !== 'delete' && !m.person && !(canSharePersonRow(m.collection) && m.person === null)) platform.log.warn('workspace.person_missing', { collection: m.collection })
           }
         }
-        return inTx(platform.db, options.tx, async tx => noted(tx, accountId, await applyMutations(tx, platform.clock, rules, people, accountId, origin, mutations, issues => onDeleted(tx, issues), undefined, options.page)))
+        return inTx(platform.db, options.tx, async tx => noted(tx, accountId, await applyMutations(tx, platform.clock, rules, people, accountId, origin, mutations, issues => onDeleted(tx, issues), undefined, options.page, options.agent)))
       },
       mutateInParts: (writer, mutations, page) => applyInParts(platform.db, rules, writer, mutations, (part, whenShared) => {
         const options: WriteOptions = { ...(whenShared && { whenShared }), ...(page && { page }) }
@@ -402,7 +409,7 @@ export const workspace: Module<WorkspaceHandle> = {
       policy(collection, policy) {
         if (rules.has(collection)) throw new Error(`The workspace collection ${collection} already has a policy.`)
         if (policy.whenRead) whenRead.set(collection, policy.whenRead)
-        rules.set(collection, { owner: policy.owner, reads: registeredReads(collection, policy.reads), ...(policy.refuses && { refuses: policy.refuses }), ...(policy.titleField && { titleField: policy.titleField }), serverOwned: policy.serverOwned === true, serverCreated: policy.serverCreated === true, strictFields: [...(policy.strictFields ?? [])], serverOwnedFields: [...(policy.serverOwnedFields ?? []), ...(policy.stampedFields ?? [])], stampedFields: [...(policy.stampedFields ?? [])], ...(policy.undeletedFields && { undeletedFields: [...policy.undeletedFields] }), ...(policy.undeleted && { undeleted: policy.undeleted }), ...(policy.derived && { derived: policy.derived }), ...(policy.marks && { marks: policy.marks }), ...(policy.listMarks && { listMarks: policy.listMarks }), ...(policy.openWhile && { openWhile: policy.openWhile }), ...(policy.rewrite && { rewrite: policy.rewrite }), ...(policy.takes && { takes: policy.takes }) })
+        rules.set(collection, { owner: policy.owner, reads: registeredReads(collection, policy.reads), ...(policy.refuses && { refuses: policy.refuses }), ...(policy.titleField && { titleField: policy.titleField }), serverOwned: policy.serverOwned === true, serverCreated: policy.serverCreated === true, strictFields: [...(policy.strictFields ?? [])], serverOwnedFields: [...(policy.serverOwnedFields ?? []), ...(policy.stampedFields ?? [])], stampedFields: [...(policy.stampedFields ?? [])], ...(policy.undeletedFields && { undeletedFields: [...policy.undeletedFields] }), ...(policy.undeleted && { undeleted: policy.undeleted }), ...(policy.derived && { derived: policy.derived }), ...(policy.marks && { marks: policy.marks }), ...(policy.listMarks && { listMarks: policy.listMarks }), ...(policy.words && { words: policy.words }), ...(policy.signs && { signs: policy.signs }), ...(policy.openWhile && { openWhile: policy.openWhile }), ...(policy.rewrite && { rewrite: policy.rewrite }), ...(policy.takes && { takes: policy.takes }) })
         if (policy.history) rules.get(collection)!.history = policy.history
         if (policy.written) rules.get(collection)!.written = policy.written
         if (policy.removed) rules.get(collection)!.removed = policy.removed
@@ -504,7 +511,7 @@ export const workspace: Module<WorkspaceHandle> = {
         const gate = await gateIn(tx, reader, signedIn.membershipIn)
         const current = await readOne(tx, accountId, ISSUES_COLLECTION, id)
         if (!gate || gate.membership.role === 'Guest' || !current?.data || !(await gate.filter([current])).length) throw new HttpError(404, 'not_found', 'Nothing is here.')
-        const mark = allowed && !isOutside(current.data) && await hasOutsideAttachment(current.data, async (collection, key) => (await readOne(tx, accountId, collection, key))?.data)
+        const mark = allowed && !isOutside(current.data) && await readsOutside(current.data, async (collection, key) => (await readOne(tx, accountId, collection, key))?.data)
         const by = soleOwner(gate.membership) ? accountId : storedPerson(accountId, person)
         const web = allowed ? { by, at: platform.clock.now().toISOString() } : null
         const mutationId = person === accountId ? `workspace:web:${requestId}` : `workspace:web-person:${replayKey(reader, requestId).key.slice(PERSON_KEYS.length)}`

@@ -5,6 +5,7 @@ import { canListInvitations, canSeeInvitations } from './invitationAnswers.ts'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ComponentProps, KeyboardEvent } from 'react'
 import type { Invite as InviteRecord, InviteRole, Person as PersonRecord, PersonRole, Team as TeamRecord } from '../../../../shared/index.ts'
+import { AgentMark, Byline } from '../../lib/byline/byline.tsx'
 import { feedTime } from '../../lib/feed.ts'
 import { pageLink } from '../../lib/pageLink.ts'
 import { confirmDialog, copyWithToast, DataTable, Inline, Stack, Text, Chip, EmptyState, Input, Button, IconButton, Icon, Avatar, LeganLogo, Tabs, Checkbox, Toggle, StatusIcon, statusLabel, Badge, GroupHead, IssueRow, Collapse, PrefixInput, Select, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs, findsIn } from '../../design-system/index.ts'
@@ -337,9 +338,9 @@ export function Person({ params }: { params: { id: string } }) {
               : feed.map(f => (
                 <a key={f.id} href={hrefTo('/issue/' + f.issueId)} className="skip-offscreen">
                   <Inline align="start" padding={1.5}>
-                    <Avatar id={f.who ?? undefined} size={18} />
+                    {f.agent ? <AgentMark size={18} /> : <Avatar id={f.who ?? undefined} size={18} />}
                     <Stack gap={1}>
-                      <Text>{f.text}</Text>
+                      <Text>{f.agent && <><Byline person={p.name} agent={f.agent} />: </>}{f.text}</Text>
                       <Inline wrap><Text tone="muted" size="xs">{f.issueId}</Text><Text tone="caption" size="xs">{feedTime(f)}</Text></Inline>
                     </Stack>
                   </Inline>
