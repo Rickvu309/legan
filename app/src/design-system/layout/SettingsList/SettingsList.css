@@ -67,6 +67,7 @@ a.setlist-row[href], button.setlist-row:enabled { color: inherit; }
 .setlist-card { container: settings-card / inline-size; }
 @container settings-card (max-width: 400px) {
   .setlist-row { flex-wrap: wrap; gap: var(--space-2); }
+  .setlist-icon { margin-right: 0; }
   .setlist-text { flex-basis: min(100%, 140px); }
   .setlist-icon:has(> .avatar) + .setlist-text { flex-basis: var(--space-12); }
   .setlist-control { flex-shrink: 1; max-width: 100%; flex-wrap: wrap; justify-content: flex-start; overflow-wrap: anywhere; }

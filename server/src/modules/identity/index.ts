@@ -62,28 +62,35 @@ const ownOnly = [
   /^\/api\/bot\/(?:stream|state|entries\/:entry\/files\/:id(?:\/text)?|entries\/:id\/undo|turns\/:id\/stop|notices\/:entryId\/again)$/,
 ]
 
+const isOwn = (person: AccountId, name: string | null) => name === null || name === person
+
 function checkWorkspace(c: Context<Env>, person: AccountId, factoryOpen: FactoryOpen) {
   const { name, conflict } = claimOf(c)
-  if (!conflict && (name === null || name === person)) return
+  if (!conflict && isOwn(person, name)) return
   const path = routePath(c)
   if (path === '/api/needs' && !conflict && name && factoryOpenFor(factoryOpen, name)) return
   if (ownOnly.some(pattern => pattern.test(path))) throw noWorkspace()
 }
 
+function isOpen(person: AccountId, name: string | null, place: Place | undefined, session = false): place is Place {
+  if (!place || place.role === 'Guest') return false
+  const beforeCreation = isOwn(person, name) && place.slug === null
+  const oldSession = session && name === null
+  return !!place.role || beforeCreation || oldSession
+}
+
 function readerAt(person: AccountId, { name, conflict }: ReturnType<typeof claimOf>, place: Place | undefined, session = false): Reader {
   if (conflict) throw new HttpError(400, 'invalid_request', 'Name the same workspace in the address and the header.')
   if (place?.elsewhere) throw new HttpError(409, 'workspace_needed', 'Choose a workspace and try again.')
-  const own = name === null || name === person
-  const beforeCreation = own && place?.slug === null
-  const oldSession = session && name === null
-  if (!place || name === '' || place.role === 'Guest' || (!place.role && !beforeCreation && !oldSession)) {
-    throw noWorkspace()
-  }
+  if (name === '' || !isOpen(person, name, place, session)) throw noWorkspace()
   return { workspace: name ?? person, person }
 }
 
+const placeOf = async (q: Queryable, person: AccountId, name: string | null) =>
+  (await q.query<Place>(`select ${PLACE} from identity_accounts a ${JOIN_PLACE} where a.id = $1`, [person, name])).rows[0]
+
 async function readerFor(q: Queryable, person: AccountId, claim: ReturnType<typeof claimOf>) {
-  const [place] = (await q.query<Place>(`select ${PLACE} from identity_accounts a ${JOIN_PLACE} where a.id = $1`, [person, claim.name])).rows
+  const place = await placeOf(q, person, claim.name)
   return { reader: readerAt(person, claim, place), role: place?.role }
 }
 
@@ -96,6 +103,7 @@ export type IdentityHandle = {
   agentClosed(agent: string): { reason: 'agent_not_open'; text: string }
   canBeSeen(text: string): boolean
   requireReader(c: Context<Env>): Promise<Reader>
+  opensOwn(q: Queryable, reader: Reader): Promise<boolean>
   membershipIn(tx: Tx, reader: Reader, options?: { forUpload: true }): Promise<Membership | null>
   workspaceToStore(tx: Tx, workspace: AccountId): Promise<AccountId | 'erased' | null>
   membersIn(tx: Tx, workspace: AccountId): Promise<{ person: AccountId; role: Membership['role']; sole: boolean }[]>
@@ -772,6 +780,9 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       return !(await tx.query('select 1 from identity_accounts a left join identity_workspaces w on w.account_id = a.id where a.id = $1 and w.shared_at is null', [accountId])).rowCount
     },
     requireReader,
+    async opensOwn(q, { workspace, person }) {
+      return isOpen(person, workspace, await placeOf(q, person, workspace))
+    },
     async membershipIn(tx, { workspace, person }, options) {
       const { rows } = await tx.query<Omit<Membership, 'factory'> & { granted: boolean }>(
         `select m.role, m.factory as granted, coalesce(r.revision::text, '0') as "rightsRevision", ${IS_SOLE} as sole

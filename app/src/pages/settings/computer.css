@@ -109,7 +109,6 @@
   .setlist-head-actions:has(.pc-asof) { flex-basis: 100%; min-height: 0; }
 }
 @container settings-card (max-width: 400px) {
-  :is(.pc-row, .pc-detail) .setlist-icon { margin-right: 0; }
   .setlist-row:is(.pc-row, .pc-detail) { align-items: flex-start; }
   :is(.pc-row, .pc-detail) .setlist-control { flex-basis: 100%; }
   :is(.pc-row, .pc-detail) .setlist-icon ~ .setlist-control { padding-inline-start: var(--space-10); }
