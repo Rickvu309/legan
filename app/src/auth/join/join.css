@@ -1,8 +1,3 @@
 .join-form, .join-account { overflow-wrap: anywhere; text-align: center; }
-.join-form h1 { text-wrap: balance; }
-.join-form p { text-wrap: pretty; }
-.join-form :is(.setlist-row, .fld-msg) { text-align: start; }
-.join-form .fld-msg:empty { display: none; }
-.auth-content .join-form .fld-msg { margin-inline-start: var(--space-4); }
-.join-account { margin-top: var(--space-4); }
-.join-form .join-account { margin-top: 0; padding-top: var(--space-4); border-top: 1px solid var(--separator); }
+.join-choice, .join-form .fld-msg { text-align: start; }
+.join-form .btn.join-choice { height: auto; padding: var(--space-3) var(--space-4); border-radius: var(--r-card); white-space: normal; }

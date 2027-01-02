@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
-import { Button, Field, Icon, Inline, Input, SettingsCard, SettingsRow, Stack, Text } from '../../design-system/signin.ts'
+import { Button, Field, Icon, Inline, Input, Stack, Text } from '../../design-system/signin.ts'
 import { workspaceAddress } from '../../lib/address.ts'
 import type { createAuthApi } from '../../lib/remote/auth.ts'
 import { decision } from './decision.ts'
@@ -19,7 +19,7 @@ type Props = Account & {
 }
 
 export function SignedInAs({ email, onChangeEmail, busy, only = false, onCreate }: Account & { onCreate?: Props['onCreate'] }) {
-  return <Stack gap={only ? 4 : 1} align="center" className={only ? undefined : 'join-account'}>
+  return <Stack gap={only ? 4 : 1} align="center" className="join-account" style={only ? undefined : { marginTop: 'var(--space-4)' }}>
     {email && <Text as="p" tone="muted">Signed in as <bdi>{email}</bdi></Text>}
     <Inline justify="center" gap={1} wrap>
       {onCreate && <Button kind="ghost" disabled={busy} onClick={() => onCreate('')}>Create a workspace</Button>}
@@ -145,11 +145,10 @@ export function Join({ inbox, list, answer, leave, onCreate, onExpired, email, o
           onClick={event => { if (event.detail <= 1) void respond(false) }}>{busy === 'decline' ? 'Declining…' : 'Decline'}</Button>
         {items.length > 1 && <Button kind="ghost" disabled={!!busy} onClick={() => choose()}>All invitations</Button>}
       </Inline>
-    </Stack> : items.length > 0 && <SettingsCard flush>
-      {items.map(item => <SettingsRow key={item.id} onClick={() => choose(item)}
-        label={<Text size="md" tone="heading"><bdi>{item.workspace}</bdi></Text>}
-        description={<Text tone="muted">{description(item)}</Text>} control={<Icon name="chevronRight" />} />)}
-    </SettingsCard>}
+    </Stack> : items.map(item => <Button key={item.id} className="join-choice" onClick={() => choose(item)}>
+      <Stack as="span" gap={1} fullWidth><Text size="md" tone="heading"><bdi>{item.workspace}</bdi></Text><Text weight="normal" tone="muted">{description(item)}</Text></Stack>
+      <Icon name="chevronRight" color="var(--muted)" />
+    </Button>)}
     <SignedInAs email={email} onChangeEmail={onChangeEmail} busy={!!busy} only={!items.length} onCreate={onCreate} />
   </Stack>
 }
