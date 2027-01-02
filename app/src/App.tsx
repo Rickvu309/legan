@@ -175,7 +175,7 @@ function Shown() {
 
   const area = view.hit?.route.area || 'home'
   const Component = shown && (view.hit ? componentOf(view.hit.route) : actions.NotFound || NotFound)
-  const OwnSidebar = actions.sidebars[own ?? 'settings']
+  const OwnSidebar = (own || inSettings) && actions.sidebars[own ?? 'settings']
   const Modal = shown?.modal && componentOf(shown.hit!.route)
   const content = Component
     ? <Boundary at={shown?.raw ?? raw} instead={<PageCantShow />}><Component params={view.hit?.params || {}} query={view.query} path={view.path} /></Boundary>
