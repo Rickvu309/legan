@@ -712,7 +712,7 @@ test('a saved change can be sent again by a page opened earlier', async () => {
 })
 
 test('project changes survive a rolling release', async () => {
-  const { modules } = await import('../../modules.ts')
+  const modules = 'identity workspace grants files machines runs decks documents factory subagents needs bot mcp channels'.split(' ').map(name => ({ name, migrations: new URL('../'+name+'/migrations/',import.meta.url) }))
   const db = platform.db
   await migrate(db, modules)
   const a = await testSignIn(app, platform)
