@@ -5,6 +5,7 @@ import { Specimen, Easings, DurationTokens } from '../docs/Specimens.tsx'
 import { Button } from '../components/actions/Button/Button.tsx'
 import { Chip } from '../components/data-display/Chip/Chip.tsx'
 import { Collapse } from '../components/disclosure/Collapse/Collapse.tsx'
+import { ShimmerSheen } from './Shimmer.tsx'
 import { Icon } from '../icons/Icon.tsx'
 import { useArrived } from '../hooks/useArrived.ts'
 import { flyFrom, useFlip } from '../hooks/useFlip.ts'
@@ -194,8 +195,9 @@ export const FoldClock: Story = {
     const toggle = c.getByRole('button', { name: 'Details' })
     const fold = c.getByText('Three files changed in the launch folder').closest<HTMLElement>('.collapse')!
     await userEvent.click(toggle)
-    await expectMotion(fold, { property: 'grid-template-rows', duration: '--duration-shift', easing: '--ease-out' })
-    await expectMotion(fold, { property: 'opacity', duration: '--duration-medium', easing: '--ease-out' })
+    await expectMotion(fold, { property: 'opacity', duration: '--duration-base', easing: '--ease-out' })
+    await expectMotion(fold, { property: 'transform', duration: '--duration-base', easing: '--ease-out' })
+    await expect(fold.getAnimations({ subtree: true }).map(a => (a as CSSTransition).transitionProperty).toSorted()).toEqual(['opacity', 'transform'])
     await expectMotion(toggle, { property: 'transform', duration: '--duration-shift', easing: '--ease-out' })
     await waitFor(() => expect(fold.getAnimations({ subtree: true }).filter(a => a.playState === 'running')).toEqual([]))
     toggle.focus()
@@ -253,7 +255,7 @@ function Shimmer() {
   const [paused, setPaused] = useState(false)
   return (
     <section className="mlab-proof" aria-label="Shimmer" data-sync={paused ? 'paused' : undefined}>
-      <span className="mlab-demo-text shimmer-text">Legan is thinking</span>
+      <span className="mlab-demo-text shimmer">Legan is thinking<ShimmerSheen text="Legan is thinking" /></span>
       <Button size="sm" onClick={() => setPaused(true)}>Pause updates</Button>
     </section>
   )
@@ -264,9 +266,9 @@ export const ShimmerText: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const text = c.getByText('Legan is thinking')
-    await expectMotion(text, { property: 'background-position', duration: '--shimmer-duration', easing: 'steps(54)' })
+    await expectMotion(text, { property: 'transform', duration: '--shimmer-duration', easing: 'linear' })
     await userEvent.click(c.getByRole('button', { name: 'Pause updates' }))
-    await waitFor(() => expect(text.getAnimations()).toEqual([]))
+    await waitFor(() => expect(text.getAnimations({ subtree: true })).toEqual([]))
   },
 }
 

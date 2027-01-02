@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ComponentProps, MouseEvent, ReactNode, Ref } from 'react'
-import { ActionMenu, Button, Collapse, DURATION, copyText, copyWithToast, Icon, IconButton, Select, Textarea, toast, Tooltip, sendsMessage, typesByTouch } from '../../design-system/index.ts'
+import { ActionMenu, Button, Collapse, copyText, copyWithToast, Icon, IconButton, Select, Textarea, toast, Tooltip, sendsMessage, typesByTouch } from '../../design-system/index.ts'
 import { getState, uid } from '../../lib/store.ts'
 import { cutText } from '../../lib/cutText.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
@@ -158,17 +158,11 @@ function Fold({ head, note = null, className = '', headClass = '', defaultOpen =
   const [open, setOpen] = useState(defaultOpen)
   const [shown, setShown] = useState(defaultOpen)
   const box = useRef<HTMLDivElement>(null)
-  const opened = useRef(defaultOpen)
-  const toggle = () => { opened.current = !open; setShown(true); setOpen(o => !o) }
-  useEffect(() => {
+  const toggle = () => { setShown(true); setOpen(o => !o) }
+  useLayoutEffect(() => {
     if (!closeOnMount || box.current?.closest('[data-away]')) return
-    let later: ReturnType<typeof setTimeout> | undefined
-    const frame = requestAnimationFrame(() => {
-      opened.current = false
-      setOpen(false)
-      later = setTimeout(() => { if (!opened.current) setShown(false) }, DURATION.shift)
-    })
-    return () => { cancelAnimationFrame(frame); clearTimeout(later) }
+    setOpen(false)
+    setShown(false)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div ref={box} className={'as-fold ' + className}>

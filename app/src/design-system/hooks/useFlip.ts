@@ -13,6 +13,7 @@ export interface FlipOptions extends FlipTiming {
   skipOnKey?: boolean
   insertAnimation?: boolean
   exit?: boolean
+  folds?: string
 }
 
 export interface FlyOrigin {
@@ -86,8 +87,10 @@ export function useFlip(containerRef: RefObject<HTMLElement | null>, deps: Depen
   skipOnKey = false,
   insertAnimation = false,
   exit = false,
+  folds = '',
 }: FlipOptions = {}): void {
   const prev = useRef(new Map<string, FlipItem>())
+  const folded = useRef(folds)
 
   useLayoutEffect(() => {
     const root = containerRef.current
@@ -104,7 +107,8 @@ export function useFlip(containerRef: RefObject<HTMLElement | null>, deps: Depen
       next.set(key, { el, pos: at(r.left, r.top), size: { width: r.width, height: r.height } })
     }
 
-    const canAnimate = !reduced() && !(skipOnKey && isViaKey()) && prev.current.size > 0
+    const canAnimate = folded.current === folds && !reduced() && !(skipOnKey && isViaKey()) && prev.current.size > 0
+    folded.current = folds
     if (canAnimate && typeof Element !== 'undefined' && typeof Element.prototype.animate === 'function') {
       if (exit) {
         for (const [key, old] of prev.current) {

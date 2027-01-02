@@ -105,7 +105,7 @@ function Files({ built }: { built: Built }) {
           <ul className="fac-work-rows">
             {shown.map(({ path, change, added, removed }) => (
               <li key={path}>
-                <a href={to}>
+                <a className="press-row" href={to}>
                   <Icon name="file" /><span className="fac-work-path">{path}</span>
                   <span className="fac-at-diff">{change === 'deleted' ? 'Deleted' : added === null ? 'Not text' : <><span className="sr-only">{linesOf(added, removed ?? 0)}</span><span aria-hidden="true">{signed('+', added)} {signed('−', removed ?? 0)}</span></>}</span>
                 </a>
@@ -153,7 +153,7 @@ function Pulls({ pulls }: { pulls: readonly Pull[] }) {
       <ul className="fac-work-rows">
         {shown.map(({ order, pull }) => (
           <li key={order.id}>
-            <a href={pull.url} target="_blank" rel="noreferrer">
+            <a className="press-row" href={pull.url} target="_blank" rel="noreferrer">
               <Icon name="openOut" /><span className="fac-work-name" dir="auto">{order.title}</span><span className="type-id">#{pull.number}</span><span className="fac-work-state" data-state={pull.state}>{PULL_WORDS[pull.state]}</span>
             </a>
           </li>
@@ -172,7 +172,7 @@ function Requirements({ facts: { requirements } }: { facts: HomeFacts }) {
       <ul className="fac-work-rows">
         {shown.map(one => (
           <li key={one.id}>
-            <a href={hrefTo(recordPath('requirement', one.key))}>
+            <a className="press-row" href={hrefTo(recordPath('requirement', one.key))}>
               <Icon name="docRow" /><span className="fac-work-name" dir="auto">{one.title || one.key}</span><span className="fac-work-state">{specState(one).words}</span>
             </a>
           </li>

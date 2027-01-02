@@ -8,7 +8,7 @@ export function OrderPull({ pull: { url, number, title, state } }: { pull: PullR
   const { words, tone } = pullState(state)
   return (
     <PropertySection title="Development" className="wo-group">
-      <a className="wo-pull" href={url} target="_blank" rel="noreferrer" title={title}>
+      <a className="wo-pull press-row" href={url} target="_blank" rel="noreferrer" title={title}>
         <Icon name="railReviews" />
         <span className="wo-link-words"><span className="wo-link-name">{title}</span><span className="wo-link-meta"><span className="wo-pull-repo">{nameOf(url)}</span> #{number}</span></span>
         <Tag tone={tone}>{words}</Tag>

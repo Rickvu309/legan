@@ -109,7 +109,7 @@ export function RefRow({ kind, record, mark, end, onClick }: { kind: RecordKind;
   const [title, cut] = useCut<HTMLSpanElement>()
   return (
     <Tooltip label={cut ? record.title : ''} align="start">
-      <a className="fac-ref" href={hrefTo(recordPath(kind, record.key))} onClick={onClick}>
+      <a className="fac-ref press-row" href={hrefTo(recordPath(kind, record.key))} onClick={onClick}>
         {mark}<span className="type-id fac-ref-id">{record.key}</span><span ref={title} className="fac-ref-title" dir="auto">{record.title}</span>{end && <span className="fac-ref-end">{end}</span>}
       </a>
     </Tooltip>

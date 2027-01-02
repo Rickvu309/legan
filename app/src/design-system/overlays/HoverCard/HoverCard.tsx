@@ -3,10 +3,9 @@ import { createPortal } from 'react-dom'
 import { useAnchorPosition, type PopoverAlign, type PopoverSide } from '../Popover/Popover.tsx'
 import { isViaKey, useInstant } from '../modality.ts'
 import { exitGhost, type ExitPart } from '../exit.ts'
-import { DURATION } from '../../foundations/motion.ts'
+import { DURATION, HOVER } from '../../foundations/motion.ts'
 import './HoverCard.css'
 
-const WARM = 300
 const EXIT: readonly ExitPart[] = [[null, [{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(.97)' }]]]
 
 interface CardProps extends ComponentPropsWithoutRef<'div'> {
@@ -35,7 +34,7 @@ if (typeof document !== 'undefined') {
     at = { x: e.clientX, y: e.clientY }
   }, true)
 }
-const warm = () => current !== null || performance.now() - closedAt < WARM
+const warm = () => current !== null || performance.now() - closedAt < HOVER.warm
 
 export interface HoverCardProps {
   children?: ReactNode
@@ -52,7 +51,7 @@ export interface HoverCardProps {
 
 export function HoverCard({
   children, content, side = 'bottom', align = 'start', gap = 6, width = 280,
-  openDelay = 300, closeDelay = 120, disabled = false, className = '',
+  openDelay = HOVER.open, closeDelay = 120, disabled = false, className = '',
 }: HoverCardProps) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
   const [quick, setQuick] = useState(false)

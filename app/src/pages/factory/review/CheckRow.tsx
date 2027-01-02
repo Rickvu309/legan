@@ -17,7 +17,7 @@ export function Box({ look, icon, name, command, result, under, check }: BoxProp
   const [open, setOpen] = useState(false)
   return (
     <li className="fac-rv-check" data-check={look}>
-      <Button kind="ghost" className="fac-rv-check-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <Button kind="ghost" className="fac-rv-check-head press-row" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Icon name={icon} className="fac-rv-check-mark" />
         <span className="fac-rv-check-content">
           <span className="fac-rv-check-task">

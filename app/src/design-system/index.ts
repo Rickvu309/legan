@@ -64,6 +64,7 @@ export { EmptyState, EmptyChord } from './components/feedback/EmptyState/EmptySt
 export { EmptyIllustration, EMPTY_ILLUSTRATIONS } from './components/feedback/EmptyState/EmptyIllustrations.tsx'
 export { Skeleton, SkeletonRow, SkeletonCard } from './components/feedback/Skeleton/Skeleton.tsx'
 export { Spinner } from './components/feedback/Spinner/Spinner.tsx'
+export { ShimmerSheen } from './foundations/Shimmer.tsx'
 export { Banner } from './components/feedback/Banner/Banner.tsx'
 export { Callout } from './components/feedback/Callout/Callout.tsx'
 

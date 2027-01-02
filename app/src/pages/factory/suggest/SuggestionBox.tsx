@@ -144,7 +144,7 @@ function Row({ row, busy, press }: { row: RowData; busy: boolean; press: (decisi
   const open = () => to ? navigate(to) : openDialog(close => <NewRecordDialog suggestion={suggestion} close={close} decide={decision => { close(); choose(decision) }} />)
   return (
     <li className="fac-sug-row">
-      <Button kind="ghost" className="fac-sug-open" onClick={open} title={title}>
+      <Button kind="ghost" className="fac-sug-open press-row" onClick={open} title={title}>
         <Icon name={ICON[kind]} size={14} />
         <span className="fac-sug-title">{title}</span>
         <span className="fac-sug-count">{stale === count ? <>Outdated{!key && <span className="sr-only"> {KINDS[kind].name.toLowerCase()}</span>}</> : !key ? <>New<span className="sr-only"> {KINDS[kind].name.toLowerCase()}</span></> : stale ? `${stale} of ${count} outdated` : <>{count}<span className="sr-only"> {plural.select(count) === 'one' ? 'change' : 'changes'}</span></>}</span>

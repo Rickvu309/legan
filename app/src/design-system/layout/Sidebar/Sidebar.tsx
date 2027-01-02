@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 import { IconButton } from '../../components/actions/IconButton/IconButton.tsx'
 import { useLayer } from '../../overlays/layers.ts'
 import { useExit } from '../../overlays/exit.ts'
-import { DURATION } from '../../foundations/motion.ts'
+import { DURATION, HOVER } from '../../foundations/motion.ts'
 import { useHotkey } from '../../hooks/useHotkey.ts'
 import { clampSize as clamp, loadStored as load, saveStored as save, sizeFromKey } from '../../hooks/useStoredSize.ts'
 import { SIDEBAR_ROOMY_FROM, SIDEBAR_SIZE, sidebarHiddenKey, sidebarInitial, sidebarKey } from '../../frameSizes.ts'
@@ -179,12 +179,15 @@ function ResizableSidebar({ id, label, children, initial = SIDEBAR_SIZE.initial,
 
 const place = () => location.pathname + location.hash.split('?')[0]
 
+let peekClosedAt = -Infinity
+
 function Peek({ width, label, className, size, hasRail, onClose, children }: PeekProps) {
   const compact = size === 'compact'
   const exit = useExit([[null, [{ opacity: 1 }, { opacity: 0 }]], ['.side-peek', [{ transform: 'translateX(0)' }, { transform: 'translateX(-12px)' }]]], DURATION.base) satisfies RefObject<HTMLDivElement | null>
   const notch = hasRail ? '0px' : 'env(safe-area-inset-left)'
   const ref = useRef<HTMLElement>(null)
   useLayer(ref, { modal: compact, onDismiss: onClose })
+  useEffect(() => () => { peekClosedAt = performance.now() }, [])
   const [openedAt] = useState(place)
   useEffect(() => { if (place() !== openedAt) onClose() })
   return createPortal(
@@ -207,7 +210,7 @@ export function SidebarToggle() {
   if (!side) return null
   return (
     <IconButton icon="sidebar" size={compact || side.fixed ? undefined : 'sm'} className={compact ? 'side-toggle compact' : 'side-toggle'} label={side.shown ? 'Collapse navigation sidebar' : 'Expand navigation sidebar'} keys={side.fixed ? 'Mod .' : '['} align="start"
-        onMouseEnter={() => { if (compact || side.fixed) return; clearTimeout(timer.current); timer.current = setTimeout(() => side.peek(true), 250) }}
+        onMouseEnter={() => { if (compact || side.fixed) return; clearTimeout(timer.current); timer.current = setTimeout(() => side.peek(true), performance.now() - peekClosedAt < HOVER.warm ? 0 : HOVER.open) }}
         onMouseLeave={e => { if (compact || side.fixed) return; clearTimeout(timer.current); if (!(e.relatedTarget as Element | null)?.closest?.('.side-peek')) side.peek(false) }}
         onClick={() => { clearTimeout(timer.current); if (side.shown) side.hide(); else side.show() }} />
   )
