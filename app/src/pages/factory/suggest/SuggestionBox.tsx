@@ -87,7 +87,7 @@ export function SuggestionBox({ session }: { session: string }) {
 
 export function FromAgents({ project, kind }: { project: string; kind: FactoryKind }) {
   const fresh = useNewSuggestions(project, kind)
-  const items = useMemo(() => fresh.filter(item => item.from && !item.session), [fresh])
+  const items = useMemo(() => fresh.filter(item => false), [fresh])
   const [name, ...others] = new Set(items.map(item => item.from?.agent.name))
   const by = name && !others.length ? `from ${name}` : 'from agents'
   return <Suggested items={items} where={by} by={by} isMixed={others.length > 0} />

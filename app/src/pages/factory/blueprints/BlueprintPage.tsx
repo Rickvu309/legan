@@ -93,7 +93,6 @@ function Page({ blueprint: saved, asked, isNew }: { blueprint: Blueprint; asked:
       properties={(
         <PropertySection title="Properties">
           <PropertyRow icon={<SpecMark state={state.state} />} label="State" {...(seeRevisions && { onClick: seeRevisions })}>{state.words}</PropertyRow>
-          <AuthorRow textBy={blueprint.textBy} />
           <PropertyRow icon="folder" label="Section" className="doc-only-beside">{SECTIONS.blueprint.find(one => one.id === blueprintSection(blueprint))?.label}</PropertyRow>
         </PropertySection>
       )}
