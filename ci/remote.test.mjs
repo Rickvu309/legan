@@ -196,7 +196,7 @@ test('the plan names the browser and the packages each task needs, like the ci j
   assert.deepEqual(laneArgs(checkTask({ task: 'docs', options: {} })), ['ci/run.mjs', 'docs'])
   assert.equal(planOf(checkTask({ task: 'stories', options: {} })).browser, true)
   assert.equal(planOf(checkTask({ task: 'storybook', options: {} })).browser, false)
-  assert.deepEqual(planOf(checkTask({ task: 'drive', options: { steps: ['sign-in'] } })).install, ['server'])
+  for (const task of ['drive', 'journeys', 'journey', 'factory']) assert.deepEqual(planOf({ task, options: {} }).install, ['site', 'server'])
 })
 
 test('the scratch ref is remote/<branch>/<task>, never main or the branch itself', () => {

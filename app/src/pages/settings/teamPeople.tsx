@@ -1,5 +1,5 @@
 import type { Team } from '../../../../shared/index.ts'
-import { Avatar, Button, SettingsCard, SettingsRow, SettingsSection } from '../../design-system/index.ts'
+import { Avatar, Button, SettingsCard, SettingsRow, SettingsSection, Text } from '../../design-system/index.ts'
 import { useStore, getState, patch } from '../../lib/store.ts'
 import { teamRights } from '../../lib/teamState.ts'
 import { MenuRow } from './kit.tsx'
@@ -32,8 +32,8 @@ export function TeamPeople({ team }: { team: Team }) {
           value={members.find(p => p.id === team.lead)?.name ?? 'Choose a lead'}
           items={members.map(p => ({ id: p.id, label: p.name, checked: p.id === team.lead, radio: true, onSelect: () => change(p.id, 'lead') }))} />}
         {members.map(p => (
-          <SettingsRow key={p.id} label={p.name} icon={<Avatar person={p} size={20} />}
-            description={p.id === me && rights.leaveReason ? rights.leaveReason : p.id === team.lead ? 'Team lead' : undefined}
+          <SettingsRow key={p.id} label={<Text tone="heading">{p.name}</Text>} icon={<Avatar person={p} size={32} />}
+            description={p.id === me && rights.leaveReason ? <Text tone="muted" size="xs">{rights.leaveReason}</Text> : p.id === team.lead ? 'Team lead' : undefined}
             control={rights.membership(p.id) && <Button size="sm" aria-label={p.id === me ? 'Leave team' : 'Remove ' + p.name}
               onClick={() => change(p.id, 'remove')}>{p.id === me ? 'Leave team' : 'Remove'}</Button>} />
         ))}

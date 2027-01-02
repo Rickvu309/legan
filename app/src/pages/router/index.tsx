@@ -20,6 +20,7 @@ import { JOB_GROUPINGS, JOB_WORDS } from './jobTokens.ts'
 import { jobFocus, jobsOn, type Job } from './jobs.ts'
 import { useHomeHub, useMyComputers, useMyHubUses, useMyHubs, useSharedComputers } from './mine.ts'
 import { MODELS, ROUTER, computerPath, detailsMovedTo, hubPath, usedHubPath } from './moved.ts'
+import { HomeScreen } from './hubTable/HomeScreen.tsx'
 import { OrderRows, openOrder } from './order/AtItsLimit.tsx'
 import { RouterSidebar } from './RouterSidebar.tsx'
 import { pointAt } from '../../lib/pointAt.ts'
@@ -33,7 +34,6 @@ actions.sidebars['router'] = RouterSidebar
 actions.OrderRows = OrderRows
 actions.openOrder = openOrder
 
-const HomeScreen = lazy(() => import('./hubTable/HomeScreen.tsx').then(module => ({ default: module.HomeScreen })))
 const HubScreen = lazy(() => import('./hubTable/HubScreen.tsx').then(module => ({ default: module.HubScreen })))
 const HubHead = lazy(() => import('./hubTable/HubScreen.tsx').then(module => ({ default: module.HubHead })))
 
@@ -171,12 +171,11 @@ function Home({ Parts, back }: { Parts: NonNullable<typeof actions.Computers>; b
   const hub = useHomeHub()
   const ran = useStore(s => !!s.agentRuns?.length)
   const current = thisWeek()
-  const week = useHubWeek('', current, 'jobs', useNewestEnd())
+  const week = useHubWeek('', none && !ran ? null : current, 'jobs', useNewestEnd())
   const head = hub ? <Suspense fallback={null}><HubHead id={hub.machine} /></Suspense> : !none && <Button size="sm" icon="computerAdd" onClick={() => actions.addComputer?.()}>Add computer</Button>
   return (
     <Panel title="Router" actions={<>{back && <BackTo to={back} />}{head}</>}>
-      <Suspense fallback={<div aria-busy="true" />}>
-        <HomeScreen week={week}>
+      <HomeScreen week={week}>
           {(!none || ran || shared) && (
             <SettingsPage className="s-page">
               {!none && (
@@ -194,8 +193,7 @@ function Home({ Parts, back }: { Parts: NonNullable<typeof actions.Computers>; b
               <Work current={current} now={week} />
             </SettingsPage>
           )}
-        </HomeScreen>
-      </Suspense>
+      </HomeScreen>
     </Panel>
   )
 }

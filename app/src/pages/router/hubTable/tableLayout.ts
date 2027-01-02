@@ -88,8 +88,8 @@ function smallTable({ room, hub, joined, waiting, tiles, reasons, action = 0 }: 
   const under = reasons ? UNDER_WITH_REASON : UNDER
   const accounts = rowsOf(tiles, width, { left, top: 84 }, 104, 0.74)
   const on = { x: middle, y: accounts.bottom + 192, k: 0.62 * AS_HUB[hub] }
-  const own = rowsOf(joined, width, { left, top: on.y + 170 + action }, 172, 0.5)
-  const slab = { left: left + 12, right: left + width - 12, top: on.y - 70, bottom: joined ? own.bottom + 84 : on.y + 82 + action }
+  const own = rowsOf(joined, width, { left, top: on.y + 170 + (action ? action + 14 : 0) }, 172, 0.5)
+  const slab = { left: left + 12, right: left + width - 12, top: on.y - 70, bottom: joined ? own.bottom + 84 : on.y + (action ? 98 + action : 82) }
   const others = rowsOf(waiting, width, { left, top: slab.bottom + 116 }, 154 + under - UNDER, 0.48)
   return {
     small: true, tight: false, hub: on, computers: [...own.spots, ...others.spots], drop: 38, label: width * 0.3 - 6, line: width * 0.33 - 4, hubDrop: 50, hubLabel: Math.min(width - 40, HUB_LABEL),

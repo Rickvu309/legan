@@ -41,7 +41,11 @@
   .dtable .dtable-td .dtable-more { display: inline-flex; opacity: 1; }
 }
 .dtable.stackable { container: data-table / inline-size; --table-label-width: clamp(78px, 30%, 108px); }
+.dtable-compact-sort { display: none; }
 @container data-table (max-width: 680px) {
+  .dtable-compact-sort { display: flex; margin-block-end: var(--space-1); }
+  .dtable-compact-sort + table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .dtable-compact-sort + table thead .dtable-sort { display: none; }
   .stackable .dtable-table { display: block; min-width: 0; }
   .stackable :is(thead, tbody, tr) { display: block; }
   .stackable colgroup { display: none; }

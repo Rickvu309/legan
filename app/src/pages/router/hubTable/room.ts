@@ -9,7 +9,7 @@ export function useRoom(): [RefObject<HTMLDivElement | null>, Room | null] {
     if (!box) return
     const measure = () => setRoom(before => {
       const [width, height] = [box.offsetWidth, box.offsetHeight]
-      return before?.width === width && before.height === height ? before : { width, height }
+      return !width || (before?.width === width && before.height === height) ? before : { width, height }
     })
     measure()
     const watch = new ResizeObserver(measure)

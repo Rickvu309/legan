@@ -200,7 +200,7 @@ test('the proof task takes only checked targets, and needs the server only for d
   const checked = checkTask({ task: 'proof', options: { targets: [{ story: 'pages--inbox' }, { route: '/inbox', theme: 'dark' }] } })
   assert.deepEqual(checked.problems, [])
   assert.deepEqual(planOf(checked), { browser: true, install: [], label: 'proof 2 targets' })
-  assert.deepEqual(planOf(checkTask({ task: 'proof', options: { targets: [{ steps: ['sign-in', 'shot x'] }] } })).install, ['server'])
+  assert.deepEqual(planOf(checkTask({ task: 'proof', options: { targets: [{ steps: ['sign-in', 'shot x'] }] } })).install, ['site', 'server'])
   assert.match(checkTask({ task: 'proof', options: { targets: [{ story: 'x' }] } }).problems[0], /not a Storybook story id/)
   const workflow = readFileSync(join(import.meta.dirname, '../.github/workflows/remote.yml'), 'utf8')
   assert.match(workflow, /bench, proof\]/)

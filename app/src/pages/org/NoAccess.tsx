@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Person } from '../../../../shared/index.ts'
-import { Input, Button, Icon, Avatar, toast, Panel, Crumbs } from '../../design-system/index.ts'
+import { Input, Button, Icon, Avatar, toast, Panel, Crumbs, Inline, Stack, Text, Field } from '../../design-system/index.ts'
 import { navigate } from '../../lib/router.ts'
 import { besideOthers, may } from '../../lib/rights/rights.ts'
 import { useStore, update } from '../../lib/store.ts'
@@ -37,38 +37,33 @@ export function NoAccess({ docId, docTitle = 'this document', owner, team }: { d
 
   return (
     <Panel title={<Crumbs items={crumbs} />}>
-      <div className="ocenter">
-        <div style={{ width: 'min(100%, 380px)', margin: '0 auto' }}>
-          <Icon name="orgShieldLg" style={{ color: 'var(--muted)' }} />
-          <h2 style={{ fontSize: 16, fontWeight: 600, color: 'var(--heading)', marginTop: 18, lineHeight: '20px' }}>{sent ? 'Access requested' : 'You need access'}</h2>
-          <p style={{ fontSize: 13, fontWeight: 400, color: 'var(--muted)', marginTop: 9, lineHeight: '16px' }}>
-            {sent ? 'You’ll get an email when the owner replies.' : `Ask the owner to share ${what}.`}
-          </p>
-          {(person || !isBeside) && <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 30, fontSize: 13, fontWeight: 500, color: 'var(--heading)' }}>
+      <Stack className="ocenter" gap={5} padding={5}>
+        <Stack>
+          <Icon name="orgShieldLg" color="var(--muted)" />
+          <Text as="h2" variant="section">{sent ? 'Access requested' : 'You need access'}</Text>
+          <Text as="p" tone="muted">{sent ? 'Your request is waiting for the owner’s reply.' : `Ask the owner to share ${what}.`}</Text>
+        </Stack>
+        {person && <Inline wrap justify="between">
+          <Inline>
             <Avatar person={person} size={24} />
-            <span>{person?.name}, owner</span>
-            {sent && <span style={{ marginLeft: 'auto', fontWeight: 400, color: 'var(--muted)' }}>Today at {sent.at}</span>}
-          </div>}
-          {asks && !sent && (
-            <Input style={{ marginTop: 16 }}
-              value={note} onChange={e => setNote(e.target.value)} placeholder="Add a note (optional)" aria-label="Add a note"
-              onKeyDown={e => { if (e.key === 'Enter') request() }} />
-          )}
-          <div style={{ display: 'flex', gap: 8, marginTop: sent ? 28 : 20 }}>
-            {sent ? (
-              <>
-                <Button kind="primary" onClick={() => navigate('/documents')}>Back to documents</Button>
-                <Button onClick={withdraw}>Withdraw request</Button>
-              </>
-            ) : (
-              <>
-                {asks && <Button kind="primary" onClick={request}>Request access</Button>}
-                <Button onClick={() => navigate('/issues')}>Back to issues</Button>
-              </>
-            )}
-          </div>
-        </div>
-      </div>
+            <Text tone="heading">{person.name}, owner</Text>
+          </Inline>
+          {sent && <Text tone="muted">Today at {sent.at}</Text>}
+        </Inline>}
+        {asks && !sent && <Field label="Add a note (optional)">
+          <Input value={note} onChange={e => setNote(e.target.value)} aria-label="Add a note"
+            onKeyDown={e => { if (e.key === 'Enter') request() }} />
+        </Field>}
+        <Inline wrap>
+          {sent ? <>
+            <Button kind="primary" onClick={() => navigate('/documents')}>Back to documents</Button>
+            <Button kind="ghost" onClick={withdraw}>Withdraw request</Button>
+          </> : <>
+            {asks && <Button kind="primary" onClick={request}>Request access</Button>}
+            <Button kind={asks ? 'ghost' : 'secondary'} onClick={() => navigate('/issues')}>Back to issues</Button>
+          </>}
+        </Inline>
+      </Stack>
     </Panel>
   )
 }

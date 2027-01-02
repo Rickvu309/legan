@@ -40,7 +40,7 @@ export function TeamSettings({ id }: { id: string }) {
         <SettingsCard flush>
           {rights.manage && <SettingsRow icon="sGeneral" label="General" description="Name and identifier" onClick={() => actions.editTeam?.(team)}><Val>{team.key}</Val><Go /></SettingsRow>}
           {!sharing && <SettingsRow icon="people" label="Members" href={hrefTo('/team/' + team.id)}><Val>{plural(team.members.length, 'member')}</Val><Go /></SettingsRow>}
-          {privacy && rights.manage && <SettingsRow icon="sSecurity" label="Visibility" description="Only people on a private team can open its issues and projects"
+          {privacy && rights.manage && <SettingsRow icon="sSecurity" label="Visibility" description={vis !== 'Private' && 'Only people on a private team can open its issues and projects'}
             control={<Select variant="field" align="end" value={vis} options={['Workspace', 'Private']} onChange={value => actions.teamVisibility?.(team, value)} ariaLabel="Visibility" />} />}
         </SettingsCard>
       </SettingsSection>}

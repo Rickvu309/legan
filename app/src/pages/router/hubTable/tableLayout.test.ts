@@ -134,3 +134,12 @@ test('while signing in, the hub stands on its place whatever computer it is', ()
   }
   assert.equal(hubScale('tower'), 1)
 })
+
+test('on a narrow screen a hub button stays inside the slab and clears the first row of computers', () => {
+  for (const width of WIDTHS.filter(w => w < 800)) for (const joined of [0, 1, 3]) {
+    const { hub, hubDrop, slab, computers } = tableLayout({ room: { width, height: 833 }, hub: 'tower', joined, waiting: 0, tiles: 2, news: false, reasons: false, action: 34 })
+    const buttonBottom = hub.y + hubDrop + 74
+    assert.ok(buttonBottom <= slab.bottom, `${width}, ${joined} joined: button bottom ${buttonBottom} leaves slab ${slab.bottom}`)
+    if (joined > 0) assert.ok(buttonBottom + 10 <= computers[0]!.y - 76, `${width}, ${joined} joined: button ${buttonBottom} crowds groove bus ${computers[0]!.y - 76}`)
+  }
+})

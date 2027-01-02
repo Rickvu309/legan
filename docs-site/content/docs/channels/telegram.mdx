@@ -4,7 +4,7 @@ description: Connect your own Telegram bot, send it requests, and get the result
 icon: telegram
 ---
 
-Send work to Legan from Telegram. You make your own bot, connect it to Legan, and message it like a colleague. <When open="conversation">Ask a question, and Legan answers in the chat. </When>Each request<When open="conversation"> for work</When> becomes an issue in Triage, and Legan answers in the chat with the result.
+Send work to Legan from Telegram. You make your own bot, connect it to Legan, and message it like a colleague. <When open="conversation">With Claude Code, Legan can answer questions in the chat. </When>New work goes to Triage. Legan sends the result back here.
 
 The bot is yours alone. Only the Telegram account that pressed **Start** can use it.
 
@@ -66,12 +66,12 @@ Telegram has no threads, so Legan uses these rules:
 </When>
 <When open="conversation">
 
-Your chat with the bot is [your conversation with Legan](/channels/your-conversation). Legan decides what a message is by these rules:
+Your chat with the bot is [your conversation with Legan](/channels/your-conversation). Claude Code answers questions here. [With only Codex or Grok Build](/channels/your-conversation#when-your-computer-is-off), plain messages can become work instead.
 
 | You send | What happens |
 | --- | --- |
 | A reply to a Legan message about an issue | It goes to that issue, also with a file |
-| A file, a photo or a forwarded message | A new issue. A comment you send with a forward goes to the same issue |
+| A file, a photo or a forwarded message | It goes to an issue. If you forward without instructions, Legan asks what to do |
 | A message that starts with `/new` | Always a new issue |
 | Any other message | Legan answers it, starts a new issue or adds it to one that is still open |
 | `/now` | The bot lists what needs you, what is working and what is ready to check, also when your computer is off |
@@ -92,7 +92,7 @@ When Legan starts work from your message by itself, its answer has the button **
 
 If you send `/new` on its own, the bot asks for the request, and your next message within 30 minutes starts a new issue.
 
-If Legan is still working when you add to an issue, your message is saved on the issue, and the bot tells you so. When the current work finishes, Legan starts on every message that waited, in one go.
+If Legan is still working when you add to an issue in Telegram, your message is saved on the issue, and the bot tells you so. When the current work finishes, Legan starts on every message that waited, in one go.
 
 ## Get the result
 
@@ -102,10 +102,10 @@ When the work finishes, the bot replies to your message in the same chat.
 | --- | --- |
 | The work is done | Legan's answer, then the files it made. A document or deck comes as a Word or PowerPoint file. If your message asks for a PDF, a PDF of each document comes with it. If you answered a ready-made tool's question here, the message also lists up to three points to check before you send the file. |
 | Legan needs more detail | What Legan wrote before its question, then the question. If that text is too long for one message, its start or all of it is left out. The issue has all of it. Reply to that message with your answer. |
-| The work could not finish | What went wrong. Reply to try again.<When open="conversation"> A reply that ends with a question mark, such as "Why did it stop?", gets an answer instead.</When> |
-| The work was stopped | That it stopped. Reply to start it again.<When open="conversation"> A reply that ends with a question mark gets an answer instead.</When> After `/stop`, its list says so instead. |
+| The work could not finish | What went wrong. Reply to try again.<When open="conversation"> With Claude Code ready and **Read your workspace** on, a question such as "Why did it stop?" can get an answer instead.</When> |
+| The work was stopped | That it stopped. Reply to start it again.<When open="conversation"> With Claude Code ready and **Read your workspace** on, a reply that ends with a question mark can get an answer instead.</When> After `/stop`, its list says so instead. |
 
-Every reply ends with a link that opens the issue in Legan. If the issue is still private, the reply doesn't name it, and the link only opens Legan.
+A reply about work ends with a link that opens the issue in Legan. If the issue is still private, the reply doesn't name it, and the link only opens Legan.
 
 The PDF comes when you write the word PDF yourself, in a message or a caption. The word in a forwarded or quoted message, in a file name or in a web address does not count. Legan also sends a PDF of each document that the work makes or changes, if it can make them in time. If there is no Word file, it sends one of the first deck instead. If the issue's document needs no change, the message brings its PDF without the Word or PowerPoint file, made from the document as it is now. Some decks, mostly older ones, can't be made into a PDF, and the message says so. If Legan cannot make a PDF, you still get the Word or PowerPoint file it made. With one document or deck, the message says why. With several documents, it names those without a PDF and says which you can try to download in Legan.
 
