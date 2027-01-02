@@ -65,4 +65,4 @@ export function createServed({ db }: Pick<Platform, 'db'>, grants: Pick<GrantsHa
   }
 }
 
-export const eraseServed: NonNullable<ModuleHandle['erase']> = { personal: { mcp_served: { person: 'person_id' } } }
+export const eraseServed: NonNullable<ModuleHandle['erase']> = { personal: {} }
