@@ -193,7 +193,7 @@ test('Last-Event-ID wins over the query cursor, so a reconnect neither repeats n
   const s = reader(res.body as ReadableStream<Uint8Array>)
   await s.until(() => s.events.some(e => e.event === 'ready'))
   assert.deepEqual(s.changes().map(c => c.id), ['c'])
-  assert.deepEqual(JSON.parse(s.events.find(e => e.event === 'ready')?.data ?? ''), { seq: seqs[2] })
+  assert.deepEqual(JSON.parse(s.events.find(e => e.event === 'ready')?.data ?? ''), { seq: seqs[2], beatMs: 5000 })
   await s.cancel()
 })
 
@@ -272,17 +272,17 @@ test('a stream whose address names account A gets 401 under B\'s session, and on
   await s.cancel()
 })
 
-test('a stream sends a named ping event every 15 seconds, which a browser hands to the page', async t => {
+test('a stream sends a named ping event every 5 seconds, which a browser hands to the page', async t => {
   t.mock.timers.enable({ apis: ['setInterval'] })
   const a = await testSignIn(app, platform)
   const s = reader((await app.request('/api/sync/stream?after=0', { headers: a.headers })).body as ReadableStream<Uint8Array>)
   await s.until(() => s.events.some(e => e.event === 'ready'))
-  t.mock.timers.tick(14_999)
+  t.mock.timers.tick(4_999)
   await new Promise(resolve => setImmediate(resolve))
   assert.ok(!s.events.some(e => e.event === 'ping'))
   t.mock.timers.tick(1)
   await s.until(() => s.events.some(e => e.event === 'ping'))
-  t.mock.timers.tick(15_000)
+  t.mock.timers.tick(5_000)
   await s.until(() => s.events.filter(e => e.event === 'ping').length === 2)
   assert.deepEqual(s.events.filter(e => e.event === 'ping').map(e => e.data), ['{}', '{}'])
   assert.ok(!s.events.some(e => e.comment === 'heartbeat'))
