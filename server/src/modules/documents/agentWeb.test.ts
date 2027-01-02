@@ -57,6 +57,53 @@ for (const [place, { make, address, about }] of Object.entries(PLACES)) for (con
   assert.deepEqual(await s.sends(about), ALLOWED)
 })
 
+async function answeredBy(s: Setup, about: Parameters<Setup['work']>[0]) {
+  const { id } = await s.runs.start(s.accountId, { startedBy: s.accountId, agent: 'claude', message: 'Plan', sessionId: 'chat', ...about })
+  const asks = await s.runner.claim()
+  assert.equal(asks.id, id)
+  await s.runner.end(asks, { type: 'question', text: 'Which floor?' })
+  s.minute()
+  await s.runs.answer(s.accountId, id, { startedBy: s.accountId, text: 'The third', writtenBy: { by: 'connection', agent } })
+  const goesOn = await s.runner.claim()
+  await s.runner.finish(goesOn, {})
+  s.minute()
+  return { asks: [asks.mode, asks.web], goesOn: [goesOn.mode, goesOn.web], run: goesOn.id, prompt: goesOn.prompt }
+}
+
+for (const [place, { make, address, about }] of Object.entries(PLACES)) test(`the web for ${place} ends in a thread with an answer of a connected agent, and in the chats it is carried to, until the person allows it again`, async () => {
+  const s = await setup()
+  await s.project('p-1', { outside: true })
+  await make(s)
+  const thread = { ...about, sessionId: 'chat' }
+  const other = { sessionId: 'other', projectId: 'p-1' }
+  await s.sends(other)
+  for (const one of [address, '/api/runs/chats/other/web']) assert.equal(await s.allow(one), 200)
+  s.minute()
+  const { asks, goesOn, run } = await answeredBy(s, thread)
+  assert.deepEqual([asks, goesOn], [ALLOWED, HELD])
+  for (const message of ['Go on', 'Go on again']) assert.deepEqual(await s.sends({ ...thread, message }), HELD)
+  assert.deepEqual(await s.sends(other), ALLOWED)
+  assert.deepEqual(await s.sends({ ...other, carries: [run] }), HELD)
+  for (const one of [address, '/api/runs/chats/other/web']) assert.equal(await s.allow(one), 200)
+  for (const one of [thread, other]) assert.deepEqual(await s.sends(one), ALLOWED)
+})
+
+test('an answer of a connected agent takes the web from a thread with only own text, where a chat gets it back from the person and an issue is not named for it', async () => {
+  const s = await setup()
+  await s.issue('OWN-1')
+  await s.issue('MAIL', { outside: true })
+  const chat = await answeredBy(s, {})
+  assert.deepEqual([chat.asks, chat.goesOn], [OWN, HELD])
+  assert.deepEqual(await s.sends({ sessionId: 'chat' }), HELD)
+  assert.equal(await s.allow('/api/runs/chats/chat/web'), 200)
+  assert.deepEqual(await s.sends({ sessionId: 'chat' }), ALLOWED)
+  const own = await answeredBy(s, { sessionId: 'own', issueId: 'OWN-1' })
+  assert.deepEqual([own.asks, own.goesOn], [OWN, HELD])
+  assert.doesNotMatch(own.prompt, /you can allow it on/)
+  assert.deepEqual(await s.sends({ sessionId: 'own', issueId: 'OWN-1' }), HELD)
+  assert.match((await answeredBy(s, { sessionId: 'mail', issueId: 'MAIL' })).prompt, /you can allow it on MAIL/)
+})
+
 test('the last words of an agent are dated by the server, a move is not, and nobody sets, changes or removes the date', async () => {
   const s = await setup()
   const made: Record<string, object> = { issues: { title: 'Plan' }, documents: { title: 'Plan', body: BODY }, projects: { name: 'Plan' } }

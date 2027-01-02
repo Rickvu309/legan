@@ -1,6 +1,6 @@
-import { nfc } from '../../platform/whole.ts'
+import { folded, nfc } from '../../platform/whole.ts'
 import { sentencesOf } from './sentences.ts'
-import { firstLine, folded, LINE_SIGN, NOTHING_STARTED, oneLine } from './words.ts'
+import { firstLine, LINE_SIGN, NOTHING_STARTED, oneLine } from './words.ts'
 
 const MOST_LINE_CHARS = 500
 const wordSet = (words: string): ReadonlySet<string> => new Set(words.split(' '))

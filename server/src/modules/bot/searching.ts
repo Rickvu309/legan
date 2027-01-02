@@ -2,13 +2,13 @@ import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { BotFound, BotHit } from '../../../../shared/index.ts'
 import { HttpError, takesUpTo, type AccountId, type Env, type Queryable } from '../../platform/index.ts'
-import { nfc } from '../../platform/whole.ts'
+import { folded, nfc } from '../../platform/whole.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import type { Shown } from './documentIds.ts'
 import { cursorOf, PAGE, placeOf, UNKNOWN_PLACE, type Place } from './entries.ts'
 import { SAID_NOW } from './facts.ts'
 import { resting } from './resting.ts'
-import { folded, oneLine } from './words.ts'
+import { oneLine } from './words.ts'
 
 const AROUND = { before: 80, after: 240 } as const
 const BATCH = 500

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { assertLinearWork } from '../../platform/testing/index.ts'
 import { ConvertError, exportFile, readReport, writeReport } from './convert.ts'
+import { EDITOR } from './fixtures.testkit.ts'
 import { blocksToMarkdown, markdownToBlocks } from './markdown.ts'
 import { parseDocumentBody, type Block, type DocumentBody } from './model.ts'
 
@@ -12,29 +13,6 @@ function blocks(markdown: string): DocumentBody {
 }
 
 const strip = (body: DocumentBody) => body.map(({ id: _id, by: _by, ...rest }) => rest)
-
-const EDITOR: DocumentBody = [
-  { id: 'b1', type: 'h', level: 1, text: 'Báo cáo thẩm định' },
-  { id: 'b2', type: 'h', text: 'I. Tóm tắt' },
-  { id: 'b3', type: 'h', level: 3, text: 'Chi tiết' },
-  { id: 'b4', type: 'p', text: 'Doanh thu đạt 1.250 tỷ đồng, tăng 18%.' },
-  { id: 'b5', type: 'p', text: 'Đậm, nghiêng, gạch, gạch chân, mã và liên kết.', html: '<b>Đậm</b>, <i>nghiêng</i>, <s>gạch</s>, <u>gạch chân</u>, <code>mã</code> và <a href="https://legan.app/a?b=1&amp;c=2">liên kết</a>.' },
-  { id: 'b6', type: 'p', text: 'Dòng một\nDòng hai' },
-  { id: 'b7', type: 'p', text: '' },
-  { id: 'b8', type: 'li', text: 'Ý thứ nhất' },
-  { id: 'b9', type: 'li', text: 'Ý thứ hai', html: '<b>Ý</b> thứ hai' },
-  { id: 'b10', type: 'check', done: true, text: 'Đã rà soát' },
-  { id: 'b11', type: 'check', done: false, text: '' },
-  { id: 'b12', type: 'ol', text: 'Bước một' },
-  { id: 'b13', type: 'ol', text: 'Bước hai' },
-  { id: 'b14', type: 'quote', text: 'Bảo mật, đặc quyền luật sư và khách hàng.' },
-  { id: 'b15', type: 'callout', text: 'Cần đối chiếu bản gốc.' },
-  { id: 'b16', type: 'code', text: 'const a = `x`\n  return **a**' },
-  { id: 'b17', type: 'table', text: '', rows: [['Rủi ro', 'Mức độ'], ['Mất quyền | gia hạn', 'Cao'], ['', 'Dòng 1\nDòng 2']] },
-  { id: 'b18', type: 'issue', ref: 'MKT-1' },
-  { id: 'b19', type: 'doc', ref: 'q1 brief/2026' },
-  { id: 'b20', type: 'ol', text: 'Danh sách mới' },
-]
 
 const EDITOR_MD = `# Báo cáo thẩm định
 
