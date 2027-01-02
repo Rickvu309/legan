@@ -34,6 +34,7 @@ export function makeGhost(source: HTMLElement, from: DOMRect): Ghost {
   el.style.width = `${Math.min(from.width, WIDEST)}px`
   let at: Point = { x: from.left, y: from.top }
   let flight: Animation | null = null
+  let said = { words: '', width: 0 }
   el.style.transform = px(at)
   document.body.append(el)
   const height = el.offsetHeight
@@ -51,9 +52,13 @@ export function makeGhost(source: HTMLElement, from: DOMRect): Ghost {
       el.toggleAttribute('data-note-up', at.y + height + 72 > innerHeight)
     },
     note: words => {
-      if (words) note.textContent = words
       note.hidden = !words
-      if (words) note.style.translate = `${Math.min(0, innerWidth - EDGE - note.offsetWidth - at.x)}px`
+      if (!words) return
+      if (said.words !== words) {
+        note.textContent = words
+        said = { words, width: note.offsetWidth }
+      }
+      note.style.translate = `${Math.min(0, innerWidth - EDGE - said.width - at.x)}px`
     },
     land: (target, done) => {
       note.hidden = true
