@@ -1,7 +1,7 @@
 import rules from '../../server/src/modules/identity/address.json' with { type: 'json' }
 import { safeNext, slugShaped } from '../../app/src/lib/address.ts'
 import { placesTag } from '../../app/src/lib/places/places.ts'
-import { HANDOVER, UNSENT, addressOf, elsewhere, everyAddress, homeOf, isTaskFile, isUnsent, isWorkspaceRoot, samePageAt, signInAt, notOpenYet, siteOrigin } from './addresses.js'
+import { AUTHORIZE, HANDOVER, UNSENT, addressOf, elsewhere, everyAddress, homeOf, isTaskFile, isUnsent, isWorkspaceRoot, samePageAt, signInAt, notOpenYet, siteOrigin } from './addresses.js'
 import { handleEmail } from './email.js'
 import { AN_HOUR, APP_HEADERS, IMMUTABLE, KEPT_HEADER_NAMES, LOGIN_HEADERS, appHeadersFraming, keptHeaders } from './headers.js'
 
@@ -20,7 +20,6 @@ const ANOTHER_ACCOUNT = 409
 const LOOKUP_TIMEOUT_MS = 1500
 const HANDOVER_TIMEOUT_MS = 5000
 const APP_ASSETS = '/assets/app/'
-const AUTHORIZE = '/oauth/authorize'
 const RESERVED = new Set(rules.reserved)
 const PRIVATE_PAGE = { 'cache-control': 'private, no-cache', vary: 'cookie' }
 const PUBLIC_LANDING = { 'cache-control': 'public, max-age=300, stale-while-revalidate=86400', vary: 'cookie' }

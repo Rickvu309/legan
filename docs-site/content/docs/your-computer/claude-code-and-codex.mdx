@@ -91,7 +91,9 @@ With two or more AI accounts, **Router** shows **What goes where**. Two agents o
 Open **Settings**, then **Router**, and find **What goes where**.
 </Step>
 <Step title="Choose the account">
-Pick an account next to a kind of work, such as **Documents and decks** or **Mail and Telegram**. A Telegram message that you type yourself can use Grok Build. Email and forwarded messages can't. **Default** uses the default agent and its model. With **Default**, a task with text from someone else goes to Codex if Codex is your default agent and Legan has opened such tasks to it in your workspace. If Codex or Legan on your computer is too old for it, the task waits for the update. In all other cases it goes to Claude Code. See [How the agent is limited](/your-computer/what-runs-where#how-the-agent-is-limited).
+Pick an account next to a kind of work, such as **Documents and decks** or **Mail and Telegram**. Grok Build can take a Telegram message you type yourself. It can’t take email, forwarded messages, quotes or files.
+
+**Default** uses your default agent and model. For text from someone else, it uses Claude Code unless your default is Codex. To use Codex for this work, you need Codex 0.177.3 or newer and Legan 0.2.218 or newer on macOS or Linux. If something is missing, the task waits. See [How the agent is limited](/your-computer/what-runs-where#how-the-agent-is-limited).
 </Step>
 <Step title="Choose the model">
 Once you pick an account, you can also set the model for that kind of work.
@@ -102,7 +104,7 @@ The change applies to new work. Waiting jobs and open conversations keep their a
 
 ## When an account reaches its limit
 
-You can put your accounts of one agent in an order. When the account that a job would use has reached the limit of its plan, new work goes to the first account in the order that hasn't reached its limit. If that account is signed out, or its computer is off, work waits there. Without an order, nothing moves.
+You can put your accounts for one agent in order. When an account reaches its plan limit, Legan tries the first account in that order with room left. The model you chose goes with your message. If the next account can’t use that model, the message waits. A build can’t start if the account lacks the model you chose. A message also waits if the account is signed out or its computer is off. Without an order, nothing moves.
 
 To set the order:
 
@@ -156,7 +158,7 @@ Legan starts the agent inside the task's own folder on your computer, `.legan/ta
 - **Codex** can read and change files in the task folder, run commands there with no network, and search the web. It can also read the programs installed on your computer, such as Python, but no other files of yours. It gets no connected services, plugins or MCP servers from your own Codex settings.
 - **Grok Build** can read and write files in the task folder, and search the web where Legan allows it. It can't run commands or read other files of yours.
 
-When the task came from an email, or holds anything forwarded, quoted or attached, the agent gets no web until you allow it on that issue. That lasts until something new from someone else arrives there. For a document without an issue, you allow it on the document's own page. This counts in chats that are only about this document. Your permission lasts until Legan or another person changes the document, or until you restore a version with text from someone else. Claude Code can do such a task, and so can Codex where Legan has opened this for your workspace. Grok Build can't. See [How the agent is limited](/your-computer/what-runs-where#how-the-agent-is-limited).
+When the task came from an email, or holds anything forwarded, quoted or attached, the agent gets no web until you allow it on that issue. That lasts until something new from someone else arrives there. For a document without an issue, you allow it on the document's own page. This counts in chats that are only about this document. Your permission lasts until Legan or another person changes the document, or until you restore a version with text from someone else. Claude Code and Codex can do this work. Grok Build can't. See [How the agent is limited](/your-computer/what-runs-where#how-the-agent-is-limited).
 
 Codex also follows the instructions in your own Codex settings, `~/.codex/config.toml`, and your own rules, `~/.codex/AGENTS.md`, if you have those files. It sees the names of your own skills, and it can use one that your request names. All of these can change what Codex writes. Legan can't switch the rules file off. If your Codex settings name your own model provider, Codex still uses it.
 

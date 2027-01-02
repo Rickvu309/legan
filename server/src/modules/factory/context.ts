@@ -1,5 +1,6 @@
 import type { Context, Hono } from 'hono'
 import type { AccountId, Env, Platform } from '../../platform/index.ts'
+import type { FactoryHandle } from './actions/index.ts'
 import type { Attempts, Starts } from './attempts.ts'
 import type { DocumentsHandle } from '../documents/index.ts'
 import type { FilesHandle } from '../files/index.ts'
@@ -30,5 +31,7 @@ export type Factory = {
   starts: Starts
   holds: Holds
 }
+
+export type WithActions = Factory & { actions: FactoryHandle }
 
 export type Lane = { routes(app: Hono<Env>): void; changed?(accountId: AccountId, run: RunView): Promise<void> }
