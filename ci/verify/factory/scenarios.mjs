@@ -1134,17 +1134,25 @@ const OUTSIDE = {
       narrow: () => changeAccess(page, w, agent, 'Only chosen projects'),
     })
   },
-  async race({ agent, connect, issue }) {
+  async race({ agent, connect, issue, w }) {
     const other = await connect('Osprey')
     const agents = [agent, other]
     const before = await Promise.all(agents.map(one => one.read(issue)))
     assert.deepEqual(before[0], before[1])
-    const edits = await Promise.all(agents.map((one, i) => one.call('save_issue', { id: issue, expected: before[i].rev, title: one.name })))
-    assert.equal(edits.filter(edit => edit.isError).length, 1)
-    assert.match(edits.find(edit => edit.isError).content[0].text, /Since revision .*changed: title/)
+    const page = { mutationId: requestId(), collection: 'issues', id: issue, op: 'patch', data: { title: 'Page' }, from: { title: before[0].title } }
+    const [a, b, saved, ...reads] = await Promise.all([
+      ...agents.map((one, i) => one.call('save_issue', { id: issue, expected: before[i].rev, title: one.name })),
+      w.must('POST', '/sync/mutations', { mutations: [page] }),
+      ...Array.from({length:17}, () => w.must('GET', '/sync/snapshot'))
+    ])
+    assert.equal(reads.length,17)
+    const winners = agents.filter((one,i) => ![a,b][i].isError).map(one => one.name)
+    if (saved.results[0].status === 'applied') winners.push('Page')
+    else assert.equal(saved.results[0].status,'conflict')
+    assert.equal(winners.length,1)
     const after = await agent.read(issue)
-    assert.equal(after.rev, before[0].rev + 1)
-    assert.equal(after.title, agents[edits.findIndex(edit => !edit.isError)].name)
+    assert.equal(after.rev,before[0].rev+1)
+    assert.equal(after.title,winners[0])
   },
   async offline({ w, agent }) {
     const order = await w.order('stall,good')
