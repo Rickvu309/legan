@@ -16,7 +16,7 @@ export function createCheck({ platform: { config, db }, identity, store, address
     if (!isOpen(config.mcp, grant.workspace) || !await identity.isReaderIn(tx, grant)) return null
     return grant.person !== grant.workspace && (await identity.membershipIn(tx, grant))?.factory ? { ...grant, factory: true } : grant
   }
-  const open = async (tx: Tx, row: GrantRow | null) => (row && !row.ended_at ? standing(tx, grantOf(row)) : null)
+  const open = async (tx: Tx, row: GrantRow | null) => (row ? standing(tx, grantOf(row)) : null)
   return {
     async check(token) {
       const grant = address && (await store.byAccess(token, address))

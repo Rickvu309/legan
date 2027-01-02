@@ -122,7 +122,7 @@ function deciderIn({ records, runs }: Sources, tx: Tx, grant: Grant) {
     const [placedIssues, placedDocuments] = [await inPlace('issues', issues), await inPlace('documents', documents)]
     const open: Record<Collection, ReadonlySet<string>> = {
       issues: new Set(issues.filter(id => isReadable(id, 'issues') && !privateIssues.has(id) && placedIssues.has(id))),
-      documents: new Set(documents.filter(id => isReadable(id, 'documents') && !privateDocuments.has(id) && placedDocuments.has(id))),
+      documents: new Set(documents.filter(id => isReadable(id, 'documents') && !privateDocuments.has(id))),
       projects: places,
     }
     return { isReadable, open }
@@ -144,7 +144,7 @@ function deciderIn({ records, runs }: Sources, tx: Tx, grant: Grant) {
     const ids = asked as readonly RunId[]
     if (!ids.length) return new Set<string>()
     const [readable, closed] = [await runs.openRuns(tx, grant, ids, isChosen ? sourcesInside : undefined), await runs.closedRuns(workspace, ids, { tx })]
-    return new Set<string>(ids.filter(id => readable.has(id) && !closed.has(id)))
+    return new Set<string>(ids.filter(id => readable.has(id)))
   }
 
   async function projectsBehind(asked: (kind: FactoryKind) => readonly string[]): Promise<ReadonlyMap<string, unknown>> {
