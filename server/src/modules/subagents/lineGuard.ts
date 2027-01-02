@@ -35,8 +35,7 @@ export function createLineGuard({ platform, store, records, machines, runs }: { 
     if (!row || await runs.chats.wasStopped(tx, accountId, row.mainRun, person)) return 'waits'
     const why = await whyNot(tx, { records, runs, store }, { accountId, main: row.mainSession, person })
     if (why === 'chat_closed') return 'waits'
-    const usual = await buildSettingOf(records, accountId, { tx })
-    if (why || !usual) return OFF
+    if (why) return OFF
     const ai = createAi({ platform, machines, runs, work: forBuilds(repository) })
     const facts = await ai.known(tx, accountId)
     const place = facts.places.find(one => one.source === pick.source || one.own === pick.source)
@@ -44,6 +43,8 @@ export function createLineGuard({ platform, store, records, machines, runs }: { 
     if (!pick.source) throw notYet({ ok: false, reason: 'not_ready', text: '' }, name)
     const { source, account, model, machine } = pick
     const message = (await runs.chats.ownWords(tx, accountId, person, { run: row.requestRun })).join('\n')
+    const usual = await buildSettingOf(records, accountId, { tx })
+    if (!usual) return OFF
     try {
       await ai.check(tx, accountId, { source, model: model ?? null, ...(account && { account }), ...(machine && { machine }) }, { main: { source: null, account: null, mark: {} }, usual, message, session: null }, facts)
       return null

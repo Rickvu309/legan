@@ -52,6 +52,7 @@ type Checked = { reader: Actor; scope: ActionScope }
 export type FactoryStore = {
   forAction<T>(reader: Reader, scope: Scope, read: (tx: Tx) => Promise<T>): Promise<T>
   letIn(tx: Tx, caller: Reader, settled?: boolean): Promise<void>
+  requireOpen(tx: Tx, reader: Reader, scope: Scope): Promise<void>
   onceFor<T>(reader: Actor, scope: ActionScope, key: string, make: (tx: Tx) => Promise<T>, options?: OnceOptions): Promise<T>
   onceAsked<T>(reader: Actor, scope: ActionScope, key: string, make: (tx: Tx) => Promise<T>, options?: OnceOptions): Promise<{ answer: T; isNew: boolean }>
   tell(tx: Tx, accountId: AccountId, collection: Told, ids: readonly string[]): Promise<void>
@@ -193,10 +194,14 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
       await requireFactory(records, tx, caller, [], { settled })
     },
 
+    async requireOpen(tx, reader, scope) {
+      if (!await records.isAlone(tx, reader)) await requireFactory(records, tx, reader, await projectsOf(records, tx, reader.workspace, scope))
+    },
+
     forAction(reader, scope, read) {
       return db.tx(async tx => {
         if (scope.liveAttempt) await requireAttempt(tx, reader, scope.liveAttempt, false)
-        if (!await records.isAlone(tx, reader)) await requireFactory(records, tx, reader, await projectsOf(records, tx, reader.workspace, scope))
+        await store.requireOpen(tx, reader, scope)
         return read(tx)
       })
     },

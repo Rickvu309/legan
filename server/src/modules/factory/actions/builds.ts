@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { CheckTry, WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
 import { HttpError, newId, type Tx } from '../../../platform/index.ts'
 import type { Reader } from '../../workspace/index.ts'
+import { recordScope } from '../access.ts'
 import { keyOf, type About, type ActAs, type Builder } from '../actor.ts'
 import { attemptFor, CHANGED, startInput } from '../attempts.ts'
 import { readBuild, type BuildRead } from '../buildRead.ts'
@@ -140,7 +141,7 @@ export function createBuildActions(factory: Factory, connections: Connections): 
       return { ...answer, isNew }
     },
     leaveLine: async (by, order, input) => {
-      const { answer, isNew } = await act(by, 'leave-line', order, input, id => ({ workOrders: [id] }), async (tx, id) => {
+      const { answer, isNew } = await act(by, 'left-line', order, input, id => ({ workOrders: [id] }), async (tx, id) => {
         await store.askFor(tx, by, id)
         return orders.leaveLine(tx, by, id)
       })
@@ -161,7 +162,11 @@ export function createBuildActions(factory: Factory, connections: Connections): 
       return { ...answer, isNew }
     },
     ...guarded(store, {
-      read: (tx: Tx, reader: Reader, id: string) => readBuild(factory, tx, reader, idFrom(id)),
+      async read(tx: Tx, reader: Reader, given: string) {
+        const id = idFrom(given)
+        await store.requireOpen(tx, reader, recordScope('workAttempts', id))
+        return readBuild(factory, tx, reader, id)
+      },
       ofChat: (tx: Tx, reader: Reader, chat: string) => buildsOfChat(factory, tx, reader.workspace, idFrom(chat)),
     }),
     connections(given) {

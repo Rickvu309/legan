@@ -113,7 +113,7 @@ export function buildTools({ platform: { db, clock }, runs, machines, building }
           return resultOf(chat, item)
         }
         await readable(building.usual(chat))
-        const newest = (await building.items(chat.workspace, chat.session)).filter(({ isNewest }) => isNewest)
+        const newest = await building.listed(chat.workspace, chat.session)
         const shown = inSight(newest, SHOWN)
         return checkedBuilds(shown.map(lineOf), newest.length - shown.length)
       },

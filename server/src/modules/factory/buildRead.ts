@@ -39,7 +39,8 @@ export async function readBuild({ records, runs }: Pick<Factory, 'records' | 'ru
     }
   }
   const attempt = await factIn(records, tx, accountId, 'workAttempts', id)
-  if (!attempt) throw notFound()
+  const order = attempt && await records.get(accountId, 'workOrders', attempt.order, { tx })
+  if (!attempt || !order?.data || order.deleted) throw notFound()
   const earlier = (n: number) => factIn(records, tx, accountId, 'workAttempts', attemptId(attempt.order, n))
   let before = await earlier(attempt.n - 1)
   while (before?.moving?.state === 'moved') before = await earlier(before.n - 1)

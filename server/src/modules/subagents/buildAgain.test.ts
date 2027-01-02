@@ -4,7 +4,7 @@ import { newId, type RunId } from '../../platform/index.ts'
 import { setStarter } from '../runs/testing/kept.ts'
 import { signIn, sourceOf, turn } from './testing/bench.ts'
 import { building } from './testing/builds.ts'
-import { meetAtWrite } from './testing/sideBySide.ts'
+import { beforeQuery, meetAtWrite } from './testing/sideBySide.ts'
 
 const PAID = [signIn('claude'), signIn('codex', { address: { host: 'ai.example.net', custom: false } })]
 const byDefault = (agent: 'claude' | 'codex') => ({ routes: { build: { source: sourceOf(agent) } } })
@@ -160,4 +160,15 @@ test('an order in line never starts once its chat was deleted, also before that 
   await s.free()
   await s.look()
   assert.deepEqual([await s.runOf(s.order), await s.isOut(), await s.rows()], [undefined, true, []])
+})
+
+test('a default that the person takes away while the build is written is seen before the build starts', async () => {
+  const s = await building({ accounts: PAID })
+  await s.settings({}, byDefault('codex'))
+  const order = await s.add()
+  const main = await s.chat()
+  const met = beforeQuery(s, /insert into subagents_builds/, () => s.settings({}, byDefault('claude')))
+  assert.match(await s.refuses(main, 'start_build', { order: order.key }), /may cost money for each use/)
+  assert.equal(met(), 1)
+  assert.deepEqual([await s.runOf(order), await s.rows()], [undefined, []])
 })

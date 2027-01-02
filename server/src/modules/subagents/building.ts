@@ -13,7 +13,7 @@ import type { Progress } from './fromRuns.ts'
 import { AT_ONCE, PER_REQUEST } from './limits.ts'
 import { NotStarted, refused } from './refused.ts'
 import { originOf } from './request.ts'
-import { buildSettingOf } from './setting.ts'
+import { buildSettingOf, type Setting } from './setting.ts'
 import type { Which } from './stop.ts'
 import type { StoppedBy, Store } from './store.ts'
 import { closed } from './tools.ts'
@@ -26,7 +26,7 @@ type Attempt = OfChat['builds'][number]
 type Line = OfChat['waiting'][number]
 type By = Parameters<Builds['startMany']>[0]
 export type NamedOrder = Pick<NonNullable<Awaited<ReturnType<FactoryHandle['read']['workOrder']>>>['order'], 'id' | 'key' | 'title' | 'repository' | 'project'>
-export type BuildItem = { progress: Progress; order: string; project: string; key: string; title: string; attempt: string | null; run: RunId | null; isNewest: boolean; isLive: boolean; mayReturn: boolean; computer: string | null; movesTo: string | null; dueAt?: Date | null; stoppedBy: StoppedBy | null; stoppedAt: Date | null; startedBy: AccountId; press: string; mainRun: RunId; leftBy: AccountId | null }
+export type BuildItem = { progress: Progress; order: string; project: string; key: string; title: string; attempt: string | null; run: RunId | null; isNewest: boolean; hasProject: boolean; isLive: boolean; mayReturn: boolean; computer: string | null; movesTo: string | null; dueAt?: Date | null; stoppedBy: StoppedBy | null; stoppedAt: Date | null; startedBy: AccountId; press: string; mainRun: RunId; leftBy: AccountId | null }
 
 type Deps = {
   platform: Pick<Platform, 'db' | 'clock'>
@@ -50,12 +50,12 @@ const readerOf = (accountId: AccountId) => ({ workspace: accountId, person: acco
 const asOf = <T>(db: Platform['db'], tx: Tx | undefined, work: (tx: Tx) => Promise<T>): Promise<T> => (tx ? work(tx) : db.tx(work))
 const idOf = (line: Pick<Line, 'press'>): RunId => `wait_${line.press}` as RunId
 
-function itemOf(row: BuildRow, attempt: Attempt | undefined, line: Line | undefined, runsNow: ReadonlyMap<RunId, Progress>, isNewest: boolean, isWaiting: boolean): BuildItem | null {
+function itemOf(row: BuildRow, attempt: Attempt | undefined, line: Line | undefined, runsNow: ReadonlyMap<RunId, Progress>, isNewest: boolean, isWaiting: boolean, hasProject: boolean): BuildItem | null {
   const named = attempt ?? line
   if (!named) return null
-  const { order, project, key, title } = named
+  const { order, project, key } = named
   const base = { id: '', session: `${BUILD}${order}`, person: row.startedBy, sentAt: row.at }
-  const item = { order, project, key, title, isNewest, mayReturn: false, stoppedBy: row.stoppedBy, stoppedAt: row.stoppedAt, startedBy: row.startedBy, press: row.press, mainRun: row.mainRun, leftBy: line?.leftBy ?? null, computer: attempt?.computer ?? null, movesTo: attempt?.movesTo ?? null }
+  const item = { order, project, key, title: hasProject ? named.title : '', isNewest, hasProject, mayReturn: false, stoppedBy: row.stoppedBy, stoppedAt: row.stoppedAt, startedBy: row.startedBy, press: row.press, mainRun: row.mainRun, leftBy: line?.leftBy ?? null, computer: attempt?.computer ?? null, movesTo: attempt?.movesTo ?? null }
   if (attempt) {
     const its = runsNow.get(attempt.run)
     const { state } = attempt
@@ -86,16 +86,22 @@ export function createBuilding({ platform: { db, clock }, store, records, machin
   const { chats } = runs
   const { builds } = factory
 
-  async function allowed(tx: Tx, { workspace: accountId, session, run }: BuildChat) {
+  async function requestOf(tx: Tx, { workspace: accountId, session, run }: BuildChat): Promise<RunId> {
     const main = await chats.asker(tx, accountId, run)
     if (!main?.works || main.person !== accountId || main.sessionId !== session) throw closed()
-    const usual = await buildSettingOf(records, accountId, { tx })
-    if (!store.on(accountId) || !usual) throw refused('off', OFF)
     if (!(await records.get(accountId, 'agentSessions', session, { tx }))?.data) throw closed()
     const { run: request, isWhole } = await originOf(tx, chats, accountId, run)
     if (!isWhole) throw refused('unknown_request', 'Legan can’t tell any more which message of the person this belongs to, because an earlier turn is gone. Ask the person to go on with a new message.')
-    return { usual, request }
+    return request
   }
+
+  async function usualOf(tx: Tx, accountId: AccountId): Promise<Setting & { machine?: string }> {
+    const usual = await buildSettingOf(records, accountId, { tx })
+    if (!store.on(accountId) || !usual) throw refused('off', OFF)
+    return usual
+  }
+
+  const allowed = async (tx: Tx, chat: BuildChat) => ({ request: await requestOf(tx, chat), usual: await usualOf(tx, chat.workspace) })
 
   async function items(accountId: AccountId, main: string, given?: Tx): Promise<BuildItem[]> {
     return asOf(db, given, async tx => {
@@ -107,14 +113,19 @@ export function createBuilding({ platform: { db, clock }, store, records, machin
       })
       const queued = attempts.filter(({ press }) => rows.some(row => row.press === press))
       const runsNow = new Map((await chats.progress(tx, accountId, queued.map(({ session }) => session))).map(run => [run.runId, run]))
+      const there = new Set<string>()
+      for (const id of new Set([...attempts, ...waiting, ...left].map(({ project }) => project))) if (id && (await records.get(accountId, 'projects', id, { tx }))?.data) there.add(id)
       const newest = new Map(rows.map(({ order, press }) => [order, press]))
       return rows.flatMap(row => {
         const isIts = ({ press, order }: { press: string | null; order: string }) => press === row.press && order === row.order
         const line = waiting.find(isIts)
-        return itemOf(row, attempts.findLast(isIts), line ?? left.find(isIts), runsNow, newest.get(row.order) === row.press, !!line) ?? []
+        const [attempt, its] = [attempts.findLast(isIts), line ?? left.find(isIts)]
+        return itemOf(row, attempt, its, runsNow, newest.get(row.order) === row.press, !!line, there.has((attempt ?? its)?.project ?? '')) ?? []
       })
     })
   }
+
+  const listed = async (accountId: AccountId, main: string): Promise<BuildItem[]> => (await items(accountId, main)).filter(({ key, isNewest, hasProject }) => key && isNewest && hasProject)
 
   const textOf = (accountId: AccountId, attempt: string, given?: Tx): Promise<string | null> => asOf(db, given, async tx => {
     try {
@@ -142,7 +153,7 @@ export function createBuilding({ platform: { db, clock }, store, records, machin
     return {
       note: note ?? null,
       pick: { source, ...(model && { model, ...(!chosen.modelChosen && { usualModel: true as const }) }), ...(account && { account }), ...(machine && { machine }), ...(mark.picked && { pickedAccount: true as const }) },
-      check: (tx: Tx, now: Awaited<ReturnType<typeof allowed>>['usual']) => ai.check(tx, accountId, chosen, { main: about.main, usual: now, message: about.message, session: null }),
+      check: (tx: Tx, now: Awaited<ReturnType<typeof usualOf>>) => ai.check(tx, accountId, chosen, { main: about.main, usual: now, message: about.message, session: null }),
     }
   }
 
@@ -155,13 +166,11 @@ export function createBuilding({ platform: { db, clock }, store, records, machin
 
   return {
     items,
+    listed,
     textOf,
 
     async shown(accountId: AccountId, person: AccountId, main: string): Promise<ShownBuild[]> {
-      const own = (await items(accountId, main)).filter(({ key, isNewest, startedBy }) => key && isNewest && startedBy === person)
-      const open = new Set<string>()
-      for (const id of new Set(own.map(({ project }) => project))) if ((await records.get(accountId, 'projects', id))?.data) open.add(id)
-      return inSight(own.filter(({ project }) => open.has(project)), SHOWN).map(item => {
+      return inSight((await listed(accountId, main)).filter(({ startedBy }) => startedBy === person), SHOWN).map(item => {
         const { order, attempt, isLive, progress: { state, lostAt }, stoppedBy, stoppedAt, leftBy } = item
         const line = attempt ? null : state === 'failed' ? 'refused' : isLive ? 'waits' : 'out'
         const isStopped = stoppedBy === 'with_main' && state !== 'done' && state !== 'failed'
@@ -189,16 +198,17 @@ export function createBuilding({ platform: { db, clock }, store, records, machin
     async start(chat: BuildChat, order: NamedOrder, asked: AskedAi | null, requestId: string = newId('req')) {
       const { workspace: accountId, session, project } = chat
       const ai = await chosenFor(chat, order, asked)
-      const now: { is?: Awaited<ReturnType<typeof allowed>> } = {}
+      let request: RunId | null = null
       const by: By = {
         ...readerOf(accountId), askedBy: chat.run,
-        still: heldBy(chat, async tx => void (now.is = await allowed(tx, chat))),
+        still: heldBy(chat, async tx => void (request = await requestOf(tx, chat))),
         async mayBuild(tx, { order: id, project: its, press }) {
           if (its !== project) throw new HttpError(409, 'not_here', 'That work order is in another project.')
-          if (!press || !id || !now.is) return
+          if (!press || !id || !request) return
           try {
-            await mayStart(tx, chat, press, id, now.is.request)
-            await ai?.check(tx, now.is.usual)
+            await mayStart(tx, chat, press, id, request)
+            const now = await usualOf(tx, accountId)
+            await ai?.check(tx, now)
           } catch (error) {
             throw error instanceof NotStarted ? new HttpError(409, error.answer.reason, error.answer.text) : error
           }

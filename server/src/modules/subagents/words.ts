@@ -33,7 +33,11 @@ const askSays = (what: What, run: Part['run'], isByPerson: boolean, isReview: bo
   return 'can’t answer yet, because its computer is busy or away. You can wait, or read that chat with read_chat.'
 }
 
-const says = ({ name, what, run, stoppedBy, asksPerson, hears, isAsked, isWork, isWish, isBuild, isReview, isUnread, isDeleted }: Part): string => {
+const isOutOfReach = ({ isBuild, what, hears, run }: Part): boolean => !!isBuild && (what === 'done' || what === 'failed') && (hears === 'closed' || (hears === 'words' && run.text === null && run.error === null))
+
+const says = (part: Part): string => {
+  const { name, what, run, stoppedBy, asksPerson, hears, isAsked, isWork, isWish, isBuild, isReview, isUnread, isDeleted } = part
+  if (isBuild && what === 'done' && hears === 'words' && isOutOfReach(part)) return 'is built.'
   if (isBuild) return buildSays(what, run, stoppedBy !== 'with_main')
   if (isWish || isUnread || isDeleted) return run.waits ?? ''
   if (isWork) return workSays(name, what, run, endInChat(run))
@@ -137,6 +141,7 @@ export function partsOf(parts: readonly Part[]): BroughtPart[] {
       part.hears === 'words' && part.what === 'done' && part.note,
       part.hears === 'later' && `${its} hold text from someone else, and this turn may use the web, so they are not here. Legan starts another turn with them after this one.`,
       part.hears === 'never' && `${its} hold text from someone else, and the AI of this chat can’t read such text. The person can read them in ${part.isAsked ? 'that chat' : 'the chat of that sub-agent'}.`,
+      isOutOfReach(part) && 'This chat can’t get what it brought.',
       part.hears === 'closed' && !part.isBuild && `${its} came from a document or an issue that this chat may no longer read, so they are not here.`,
       part.hears === 'other' && 'Its last turn belongs to another person, so its words are not here.',
       part.hears === 'words' && filesLine(filesOf(part).length, part.given ?? files[i]!.length, part.name),

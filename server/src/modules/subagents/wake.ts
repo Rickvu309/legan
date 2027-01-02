@@ -197,7 +197,7 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
       ...works.map(({ progress: { sessionId: asked } }) => [asked, { name: runs.search.nameOf(asked), title: '', isOwnTitle: false, from: [], isAsked: true, isWork: true, ...(works.some(one => one.waitsForOwn && one.progress.sessionId === asked) && { waitsForOwn: true }) }] as const),
       ...answered.map(({ wish: { id, asked } }) => [id, { name: runs.search.nameOf(asked), title: '', isOwnTitle: false, from: [], isAsked: true, isWish: true }] as const),
       ...deleted.map(({ session, number, title, mainRun: from }) => [session, { name: `A${number}`, title: title ?? '', isOwnTitle: true, from: [from], isDeleted: true }] as const),
-      ...built.map(({ order, key, title, run }) => [`${BUILD}${order}`, { name: key, title, isOwnTitle: false, from: run ? [run] : [], isBuild: true }] as const),
+      ...built.map(({ order, key, title, run }) => [`${BUILD}${order}`, { name: key || 'A deleted work order', title, isOwnTitle: false, from: run ? [run] : [], isBuild: true }] as const),
     ])
     const turns = all.filter(({ sessionId }) => sessionId === main)
     const order = [...names.keys()]
