@@ -1,4 +1,4 @@
-export const PUBLISHED = { invitations: true, invitationMail: false, home: true, legal: true, hub: true, notices: true, conversation: false, mailNotices: true, sources: true, dailyNote: true, mailTryAgain: true, telegramButtons: true, products: true }
+export const PUBLISHED = { invitations: true, invitationMail: false, home: true, legal: true, hub: true, notices: true, conversation: true, mailNotices: true, sources: true, dailyNote: true, mailTryAgain: true, telegramButtons: true, products: true }
 
 export const EVERYTHING = Object.fromEntries(Object.keys(PUBLISHED).map(name => [name, true]))
 
@@ -25,7 +25,7 @@ export function pagesFor(pages, published, { draft = false } = {}) {
   }
   const shown = pages
     .filter(({ when, unless }) => (!when || open(when)) && !(unless && open(unless)))
-    .map(({ file, path, html }) => ({ file, path, html: openParts(html(published)) }))
+    .map(({ file, path, html, card }) => ({ file, path, card, html: openParts(html(published)) }))
   const files = shown.map(({ file }) => file)
   const twice = files.find((file, at) => files.indexOf(file) !== at)
   if (twice) throw new Error(`Two pages want to be ${twice}`)

@@ -196,7 +196,7 @@ test('stack up --ref unpacks the commit, links packages whose lock matches and i
   t.after(() => [repo, into].forEach(d => rmSync(d, { recursive: true, force: true })))
   const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.test', ...args], { cwd: repo, encoding: 'utf8' }).trim()
   git('init', '-q')
-  for (const name of ['app', 'server']) {
+  for (const name of ['app', 'server', 'site']) {
     mkdirSync(join(repo, name))
     writeFileSync(join(repo, name, 'bun.lock'), `{"v":1,"${name}":true}`)
   }
@@ -210,10 +210,10 @@ test('stack up --ref unpacks the commit, links packages whose lock matches and i
   for (const name of ['app', 'server']) mkdirSync(join(repo, name, 'node_modules'))
   const installed = []
   const packages = prepareSource({ repo, commit: old, into: join(into, 'source'), install: dir => (installed.push(dir), { status: 0 }) })
-  assert.deepEqual(packages, { app: 'linked', server: 'installed' })
+  assert.deepEqual(packages, { app: 'linked', server: 'installed', site: 'installed' })
   assert.equal(readFileSync(join(into, 'source', 'marker.txt'), 'utf8'), 'old')
   assert.ok(lstatSync(join(into, 'source', 'app', 'node_modules')).isSymbolicLink())
-  assert.deepEqual(installed, [join(into, 'source', 'server')])
+  assert.deepEqual(installed, [join(into, 'source', 'server'), join(into, 'source', 'site')])
   assert.equal(existsSync(join(into, 'source', '.git')), false)
 })
 

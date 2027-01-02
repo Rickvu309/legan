@@ -17,6 +17,7 @@
     "deploy:lab": "bun run build:lab && node --test scripts/lab.test.mjs && 'npx' --yes wrangler@4.173.1 deploy --config lab.wrangler.jsonc"
   },
   "devDependencies": {
+    "@napi-rs/canvas": "1.2.1",
     "axe-core": "4.14.1"
   }
 }

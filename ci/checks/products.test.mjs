@@ -136,11 +136,10 @@ test('the site copy gives the full line only when its setting is on for everyone
   const from = async now => import('data:text/javascript,' + encodeURIComponent(COPIES['site/products.js'](now)))
   const { PRODUCTS, lineOf, linkOf } = await from(list())
   const bot = PRODUCTS.find(one => one.key === 'bot')
-  assert.equal(lineOf(bot), bot.line)
+  assert.equal(lineOf(bot, { BOT_THREAD: false }), bot.line)
   assert.equal(lineOf(bot, { BOT_THREAD: true }), bot.fullLine)
   assert.deepEqual(PRODUCTS.map(linkOf), ['https://office.legan.app', 'https://factory.legan.app', null, null])
   const on = list()
-  on.onForEveryone.BOT_THREAD = true
   const live = await from(on)
   assert.equal(live.lineOf(live.PRODUCTS.find(one => one.key === 'bot')), bot.fullLine)
 })
@@ -164,6 +163,7 @@ test('the choose page takes a stage and a text from the list, and one typed ther
   const { write, problems } = setup(t)
   const shortcuts = now => COPIES['app/src/choose/products.ts'](now).split('SHORTCUTS')[1]
   const now = list()
+  now.onForEveryone.BOT_THREAD = false
   Object.assign(product(now, 'bot'), { stage: 'Available', chooseLine: 'Talk with Legan.' })
   delete product(now, 'router').chooseLine
   assert.ok(shortcuts(now).includes('{"key":"bot","name":"Bot","line":"Talk with Legan.","home":"/bot","stage":"Available","minor":true}'))
