@@ -52,6 +52,54 @@ for (const [how, [work, type]] of Object.entries(ENDS)) test(`the code is kept w
   await eventually(() => !b.notes().length, 'the note to go')
 })
 
+const INSTALLS = 'touch ../started; sleep 60'
+const NOT_STARTED = {
+  'is stopped, also twice': async (b, task) => {
+    b.backend.askStop(task.id)
+    b.backend.askStop(task.id)
+    assert.equal((await b.last(task, SLOW_BUILD)).type, 'stopped')
+  },
+  'is on a runner that restarts': async b => {
+    await b.runner.close()
+    b.start()
+  },
+  'loses its lease': async (b, task) => b.backend.loseLease(task.id),
+}
+for (const [what, happens] of Object.entries(NOT_STARTED)) test(`a build that ${what} while the packages install says it has changed no file`, LIMITED, async t => {
+  const b = await bench(t, { install: INSTALLS })
+  const task = b.order(FIX)
+  await b.begun()
+  await happens(b, task)
+  assert.equal((await b.said(task)).why, 'nothing')
+  await eventually(() => !b.notes().length, 'the note to go')
+  assert.deepEqual([b.backend.unfinished.asked.filter(one => one.why).length, b.refs()], [1, []])
+})
+
+test('only a build whose agent never started says so without looking, also when it is given out again', LIMITED, async t => {
+  const b = await builder(t)
+  const { folder } = repository(b.dir, 'given')
+  const head = commit(folder, { 'half.js': 'x' }, 'built')
+  run(folder, 'update-ref', 'refs/heads/legan/wo-1-attempt-1', head)
+  const told = []
+  const api = { unfinished: async (id, facts) => { told.push(facts); return { keep: true } } }
+  const openPlace = () => assert.fail('nothing is left to save')
+  const left = createLeftovers({ home: legan(join(b.dir, 'other-home')), api, openPlace, signal: new AbortController().signal })
+  const sweep = async () => {
+    await left.sweep({ active: () => false, contextOf: async () => ({ repo: { path: folder }, secrets: [] }) })
+    return told.splice(0)
+  }
+  left.claimed({ id: 'run-1', leaseToken: 'first' }, true)
+  left.claimed({ id: 'run-1', leaseToken: 'second' }, true)
+  assert.deepEqual(await sweep(), [{ leaseToken: 'second' }, { leaseToken: 'second', why: 'nothing', there: true }])
+  const dir = join(b.dir, 'run-2')
+  mkdirSync(dir)
+  left.claimed({ id: 'run-2', leaseToken: 'first' })
+  left.begin({ id: 'run-2', leaseToken: 'first' }, dir, { branch: 'legan/wo-1-attempt-1' })
+  left.saved('run-2', head)
+  left.claimed({ id: 'run-2', leaseToken: 'second' })
+  assert.deepEqual(await sweep(), [{ leaseToken: 'first' }, { leaseToken: 'first', commit: head, finished: true }])
+})
+
 test('a build that finishes keeps no unfinished code, and one that changed nothing says so', LIMITED, async t => {
   const b = await bench(t)
   assert.equal((await b.last(b.order(FIX), SLOW_BUILD)).type, 'done')
