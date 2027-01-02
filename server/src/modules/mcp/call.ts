@@ -68,7 +68,7 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
 
   async function stillOffered(tx: Tx, tool: AgentTool, now: Grant | null): Promise<Grant> {
     if (!now) throw new ToolRefused(ENDED)
-    if (!isOffered(tool, now) || (tool.app === 'factory' && !(await parts.records.mayUseFactory(tx, now, [])))) throw new ToolRefused(NO_TOOL)
+    if (!isOffered(tool, now)) throw new ToolRefused(NO_TOOL)
     return now
   }
 

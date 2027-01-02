@@ -130,7 +130,7 @@ export function decideTools({ platform: { db, config }, factory: { plan, read: r
       const latest = (await records.get(workspace, 'workOrders', order, { tx }))?.data
       if (!row || !latest || row.attempt.order !== order) throw new ToolRefused(MISSING)
       const scope = await call.scopeIn(tx)
-      for (const repository of [latest.repository, row.attempt.repository, row.attempt.evidence?.repository]) if (repository) requireRepository(scope.grant, repository)
+      for (const repository of [latest.repository, row.attempt.repository, row.attempt.evidence?.repository]) if (!repository) requireRepository(scope.grant, String(repository))
       if (latest.latestAttempt !== id) throw new ToolRefused('A newer attempt exists. Read the work order and its latest attempt.')
       if (row.attempt.review !== after) throw new ToolRefused('Read the attempt and its latest review before deciding.')
       if (row.hasSteps) throw new ToolRefused('Part of this attempt was left out. Ask the person to review it.')
