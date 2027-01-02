@@ -340,5 +340,5 @@ test('leaving the line gives each person their own copy of the work order', asyn
   const pair = await t.bothSend<{ workOrder: WorkOrder }>(`/factory/work-orders/${order.id}/leave-line`, {}, {}, () => t.edit('workOrders', order.id, { title: 'Revised' }))
   assert.deepEqual([pair.mine.workOrder.title, pair.theirs.workOrder.title], [order.title, 'Revised'])
   await pair.repeated()
-  await t.keysAre(`leave-line:${order.id}:`)
+  await t.keysAre(`left-line:${order.id}:`)
 })

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { newId, type RunId } from '../../platform/index.ts'
+import { WRITES_BUILD } from '../factory/testing/readyOrders.ts'
 import { setStarter } from '../runs/testing/kept.ts'
 import { signIn, sourceOf, turn } from './testing/bench.ts'
 import { building } from './testing/builds.ts'
@@ -132,7 +133,7 @@ for (const which of ['the turn that asked for it', 'a later turn'] as const) tes
 test('an order that starts just before the Stop of its chat is stopped by that Stop', async () => {
   const s = await turnThatWaits()
   await s.free()
-  await meetAtWrite(s, /insert into factory_attempts/, s.look, () => s.runs.stop(s.me, s.main.id))
+  await meetAtWrite(s, WRITES_BUILD, s.look, () => s.runs.stop(s.me, s.main.id))
   await s.drain()
   const run = await s.runOf(s.order)
   assert.ok(run, 'the build was written first')

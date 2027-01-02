@@ -25,3 +25,5 @@ export async function readyOrders({ records, account, post, project, repository 
     return workOrder
   }
 }
+
+export const WRITES_BUILD = /insert into factory_attempts/
