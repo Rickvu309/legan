@@ -75,7 +75,7 @@ test('a chat may hear from one that started later', () => {
   const rows = Array.from({ length: 500 }, (_, at) => ({
     id: `run_${at}` as RunId, session_id: `ses-${at}`, without: [], behind: at < 499 ? [`run_${at + 1}`] : [], n: String(at + 1),
   }))
-  const reached = turnsBefore(rows).reaching(row => row.id === 'run_499', row => {
+  const reached = turnsBefore(rows).reaching(row => row.n === '500', row => {
     looked++
     return row.behind
   })
