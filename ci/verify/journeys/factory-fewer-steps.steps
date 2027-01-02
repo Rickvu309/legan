@@ -62,7 +62,7 @@ shot b-work-order
 type An item that sits exactly on its threshold is listed
 find button Build
 shot c-one-press-from-a-build
-press Mod+Enter
+click button Build
 wait run settled done
 server workOrders has "attempts":1
 see Ready for review
