@@ -522,7 +522,7 @@ for(const reverse of [false,true])for(const name of ['question','project'])test(
    }
    pair=[()=>a.use('answer_question',{id,text:'One'}),()=>b.use('stop_work',{id})]
  }else pair=[start,()=>s.records.mutate(s.place,'browser',[{mutationId:'remove',collection:'projects',id:'launch',op:'delete'},{mutationId:'move',collection:'issues',id:'open',op:'patch',data:{project:null}}])]
- const out=await Promise.all((reverse?pair.reverse():pair).map(fn=>fn()))
+ const out=await Promise.all((reverse?pair.toReversed():pair).map(fn=>fn()))
  if(reverse)out.reverse()
  assert.ok(out[0] && out[1] && !Array.isArray(out[0]))
  t.diagnostic('Measured: '+JSON.stringify(['WORKPAIR',name,reverse,out.map(x=>Array.isArray(x)?x.map(y=>y.status):x.content[0].text.slice(0,140)).join('|'),(await s.rows('agentRuns')).map(x=>x.data['state']).join(',')]))

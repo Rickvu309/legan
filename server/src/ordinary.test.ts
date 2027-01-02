@@ -1,3 +1,4 @@
+import { AGENTS_HOST } from './testing/standInAgents.ts'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
@@ -8,7 +9,7 @@ import { standInComputer } from './testing/standInComputer.ts'
 const report=(...args:unknown[])=>process.stdout.write('measured '+args.join(' ')+'\n')
 const jobs: [number,()=>unknown][] = []
 const start = performance.now()
-const two = await twoAccounts({ mcp: {mode:'off'}, every:(ms,job)=>jobs.push([ms,job]) })
+const two = await twoAccounts({ mcp: {mode:'off',host:AGENTS_HOST}, every:(ms,job)=>jobs.push([ms,job]) })
 report('BOOT',Math.round(performance.now()-start),jobs.map(x=>x[0]).join(','))
 const { platform, channels, first: person, fresh } = two
 

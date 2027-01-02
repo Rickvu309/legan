@@ -425,8 +425,8 @@ for(const reverse of [true,false]) for(const name of ['undo','narrow','end','rep
  if(name==='undo')await s.save()
  const write=()=>s.agent.use('save_issue',{request_id:'single',id:'ONE',expected:1,title:'Single'})
  const other={undo:()=>s.patch(s.place,'issues','ONE',{title:'Later'}),narrow:()=>s.agent.narrow({level:'read'}),end:()=>s.agent.end(),repeat:write}[name]
- const pair: Array<()=>Promise<any>>=[name==='undo'?()=>s.undo('edit'):write,other]
- const sent=await Promise.all((reverse?pair.reverse():pair).map(fn=>fn()))
+ const pair: Array<()=>Promise<any>>=[name==='undo'?()=>s.undo('edit'):write,other!]
+ const sent=await Promise.all((reverse?pair.toReversed():pair).map(fn=>fn()))
  if(reverse)sent.reverse()
  const row=await s.records.get(s.place,'issues','ONE')
  t.diagnostic('Measured: '+JSON.stringify(['EDIT',name,reverse,row?.rev,row?.data?.['title'],sent[0]?.content[0].text.slice(0,95)]))

@@ -220,7 +220,6 @@ test('workspace reads alongside signed in requests and held waits',{timeout:1200
    const batch=Array.from({length:100},(_,j)=>({mutationId:'seed'+i+'-'+j,op:'put' as const,id:'ONE-'+i+'-'+j,collection:'issues',data:{title:'Blue '+j,description:'Word '.repeat(200),status:'todo',team:null,project:null,labels:[]}}))
    assert.ok((await d.records.mutate<string>(who.accountId,'browser',batch)).every(x=>x.status==='applied'))
  }
- const mem=()=>[process.memoryUsage().heapUsed,process.memoryUsage().rss].map(x=>Math.round(x/1048576))
  const page=async()=>{
    const then=performance.now()
    const res=await d.app.request('/api/auth/workspaces',{headers:who.headers})
@@ -231,7 +230,7 @@ test('workspace reads alongside signed in requests and held waits',{timeout:1200
  const pages=async()=>{
    const times=[]
    for(let i=0;i<16;i++)times.push(await page())
-   return times.sort((a,b)=>a-b)
+   return times.toSorted((a,b)=>a-b)
  }
  const find=async()=>{
    const result=await says(d,token,'find',{words:'Blue'})
@@ -262,5 +261,6 @@ test('workspace reads alongside signed in requests and held waits',{timeout:1200
  const end=mem()
  await new Promise(done=>setTimeout(done,6000))
  const after=mem()
- t.diagnostic('Measured: '+JSON.stringify({total,before,held,during,end,after,idle,busy:times.sort((a,b)=>a-b),again:await pages()}))
+ t.diagnostic('Measured: '+JSON.stringify({total,before,held,during,end,after,idle,busy:times.toSorted((a,b)=>a-b),again:await pages()}))
 })
+const mem=()=>[process.memoryUsage().heapUsed,process.memoryUsage().rss].map(x=>Math.round(x/1048576))
