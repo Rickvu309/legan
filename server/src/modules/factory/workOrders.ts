@@ -5,6 +5,7 @@ import { HttpError, parseId, takesUpTo, type AccountId, type Platform, type Tx }
 import type { Block, Criterion, DataOf, KnownCases, OrderSource, RunState, SpecPin, SpecRevisionContent, WorkAttempt, WorkDelivery, WorkLine, WorkOrder, WorkOrderStage, WorkPins, WorkReview } from '../../../../shared/index.ts'
 import type { Reader, WorkspaceHandle } from '../workspace/index.ts'
 import { body, criteria, labels, links, longText, oneRecord, place, priority, recordId, requestId, title } from './content.ts'
+import { tellAttempt, tellLine } from './buildEnded.ts'
 import type { Factory, Lane, WithActions } from './context.ts'
 import { askForPairs, askToCompare, leavesFits, startsToWait } from './fits.ts'
 import { askToLook } from './line.ts'
@@ -160,6 +161,7 @@ function createFacts({ platform, records, store, look = askToLook }: Stores) {
       if (written) await store.put(tx, accountId, 'workAttempts', written.id, written)
       return order
     }
+    if (order.line && 'line' in patch) await tellLine(platform, tx, accountId, order.id, order.line, (patch['line'] ?? null) as WorkLine | null, change.latestAttempt ?? null, change.lineEnded)
     if ('stage' in patch || 'blockedBy' in patch) await look(platform, tx, accountId)
     if (attempt && startsToWait(order.stage, stage, own)) await askForPairs(platform, tx, accountId, attempt)
     return (await store.patch(tx, accountId, 'workOrders', order.id, { ...patch, updatedAt: platform.clock.now().toISOString() }, written ? [{ collection: 'workAttempts', id: written.id, data: written }] : [])).data as WorkOrder
@@ -210,6 +212,7 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Pic
         const order = await lock(tx, accountId, attempt.order)
         const before = await read(tx, accountId, 'workAttempts', attempt.id)
         const next = before ? { ...attempt, ...inputsOf(before), review: before.review ?? attempt.review } : attempt
+        if (before) await tellAttempt(platform, tx, accountId, before, next)
         if (attempt.id === order.latestAttempt && next.onto?.resolve && next.reason === 'no_conflicts') {
           const delivery = await read(tx, accountId, 'workDeliveries', order.latestDelivery)
           if (delivery?.pullRequest?.number === next.onto.number) {
@@ -267,6 +270,7 @@ const inputsOf = (attempt: DataOf<'workAttempts'>) => ({
   ...(attempt.answers && { answers: attempt.answers }),
   ...(attempt.startedBefore && { startedBefore: attempt.startedBefore }),
   checks: attempt.checks,
+  ...(attempt.startedBy && { startedBy: attempt.startedBy }),
   ...(attempt.onto && { onto: attempt.onto }),
   startedAt: attempt.startedAt,
 })

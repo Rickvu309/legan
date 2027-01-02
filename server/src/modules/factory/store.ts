@@ -4,7 +4,7 @@ import type { DataOf } from '../../../../shared/index.ts'
 import { earlierScope, notFound, projectsOf, requireFactory, type Scope } from './access.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import type { MutationResult, Reader, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
-import { keyOf, type Actor, type Touched } from './actor.ts'
+import { keyOf, type About, type Actor, type Builder, type Touched } from './actor.ts'
 import { recordId } from './content.ts'
 import { createSwitch, requireOn } from './switch.ts'
 
@@ -29,6 +29,10 @@ const KINDS = {
 
 const NAMES: ReadonlyMap<string, string> = new Map(Object.values(KINDS).map(({ collection, name }) => [collection, name]))
 
+const TOLD = { requirements: KINDS.requirement.name, blueprints: KINDS.blueprint.name, workOrders: KINDS.workOrder.name, workAttempts: 'attempt' } as const
+
+type Told = keyof typeof TOLD
+
 export type CollectionOf<K extends DraftKind> = (typeof KINDS)[K]['collection']
 
 type ReadCollection = DraftCollection | 'workAttempts'
@@ -42,12 +46,16 @@ export type NewDraft<C extends DraftCollection> = Omit<DataOf<C>, OwnFields>
 export type Put = { collection: string; id: string; data: Record<string, unknown> }
 
 type OnceOptions = { whileOff?: boolean }
-type Checked = { reader: Actor; scope: Scope }
+type ActionScope = Scope & { about?: About | ((tx: Tx) => Promise<About>) }
+type Checked = { reader: Actor; scope: ActionScope }
 
 export type FactoryStore = {
   forAction<T>(reader: Reader, scope: Scope, read: (tx: Tx) => Promise<T>): Promise<T>
   letIn(tx: Tx, caller: Reader, settled?: boolean): Promise<void>
-  onceFor<T>(reader: Actor, scope: Scope, key: string, make: (tx: Tx) => Promise<T>, options?: OnceOptions): Promise<T>
+  onceFor<T>(reader: Actor, scope: ActionScope, key: string, make: (tx: Tx) => Promise<T>, options?: OnceOptions): Promise<T>
+  onceAsked<T>(reader: Actor, scope: ActionScope, key: string, make: (tx: Tx) => Promise<T>, options?: OnceOptions): Promise<{ answer: T; isNew: boolean }>
+  tell(tx: Tx, accountId: AccountId, collection: Told, ids: readonly string[]): Promise<void>
+  askFor(tx: Tx, by: Builder | undefined, order: string): Promise<void>
   lock(tx: Tx, accountId: AccountId): Promise<void>
   once<T>(accountId: AccountId, key: string, make: (tx: Tx) => Promise<T>, options?: OnceOptions): Promise<T>
   hasProject(tx: Tx, accountId: AccountId, project: string): Promise<boolean>
@@ -129,7 +137,10 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
     const authorize = async (tx: Tx, first: Awaited<ReturnType<typeof remembered<T>>>) => {
       if (checked?.scope.liveAttempt) await requireAttempt(tx, checked.reader, checked.scope.liveAttempt, true)
       if (!checked || await records.isAlone(tx, checked.reader)) return null
-      const projects = await projectsOf(records, tx, accountId, checked.scope)
+      const { scope } = checked
+      const about = typeof scope.about === 'function' ? await scope.about(tx) : scope.about
+      const refs = Object.entries(about ?? {}).flatMap(([kind, ids]) => ['projects', 'chats', 'computers'].includes(kind) ? [] : ids.map(id => [kind, id] as const))
+      const projects = await projectsOf(records, tx, accountId, { ...scope, projects: [...(scope.projects ?? []), ...(about?.['projects'] ?? [])], records: [...(scope.records ?? []), ...refs] })
       const prior = first?.projects ?? (first ? await projectsOf(records, tx, accountId, earlierScope(key, first.response)) : [])
       await requireFactory(records, tx, checked.reader, [...projects, ...prior])
       if (first) await checked.scope.replay?.(tx, first.response)
@@ -140,7 +151,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
       if (first) return first.response
     }
     return db.tx(async tx => {
-      await actor.still?.(tx)
+      const about = checked?.scope.about
+      await actor.still?.(tx, typeof about === 'function' ? await about(tx) : about)
       await store.lock(tx, accountId)
       if (actor.agent) await store.letIn(tx, actor)
       const first = await remembered<T>(tx, accountId, key)
@@ -191,6 +203,29 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
 
     onceFor(reader, scope, key, make, options) {
       return once(reader.workspace, key, make, options, { reader, scope })
+    },
+
+    async onceAsked(reader, scope, key, make, options) {
+      let isNew = false
+      const answer = await store.onceFor(reader, scope, key, tx => {
+        isNew = true
+        return make(tx)
+      }, options)
+      return { answer, isNew }
+    },
+
+    async tell(tx, accountId, collection, ids) {
+      const touched = touching.get(tx)
+      if (!touched || !ids.length) return
+      for (const { id, rev } of await records.list<string>(accountId, collection, { tx, ids: [...ids], fields: ['key'] })) {
+        if (!touched.has(id)) touched.set(id, { kind: TOLD[collection], id, before: rev, after: rev })
+      }
+    },
+
+    async askFor(tx, by, id) {
+      if (!by?.mayBuild) return
+      const order = (await store.read(by.workspace, 'workOrders', id, tx))?.data
+      if (order?.repository) await by.mayBuild(tx, { order: id, project: order.project, repository: order.repository })
     },
 
     once(accountId, key, make, options) {
