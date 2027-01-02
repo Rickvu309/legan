@@ -27,8 +27,6 @@ export type Item = { id: string | null; title: string; key?: string; hidden?: tr
 
 export const lineOf = (item: Item): string => (item.id === null ? `“${safeTitle(item.title)}”` : `${item.id} ${safeTitle(item.title)}`.trim())
 
-export const folded = (text: string): string => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replaceAll('đ', 'd')
-
 export const firstWords = (text: string | null): string => shortened(oneLine(text ?? ''), 80)
 
 export function fit(text: string, most: number): string {

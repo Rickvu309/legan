@@ -3,7 +3,7 @@ import type { Context } from 'hono'
 import { z } from 'zod'
 import { pageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import { AGENT_IDS } from '../../platform/agents/agentList.ts'
-import type { Block } from '../../../../shared/index.ts'
+import type { Block, Slide } from '../../../../shared/index.ts'
 import { HttpError, newId, parseId, takesUpTo, whole, type AccountId, type Env, type MachineId, type Module, type Outbox, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import { decks } from '../decks/index.ts'
 import { files } from '../files/index.ts'
@@ -11,21 +11,22 @@ import { identity } from '../identity/index.ts'
 import { modelName } from '../machines/index.ts'
 import { runs, type RunView } from '../runs/index.ts'
 import { WORKSPACE_LIMITS, workspace, type Reader, type WorkspaceRecord } from '../workspace/index.ts'
+import { agentDocuments, type AgentDocuments } from './agentWrites.ts'
 import { SETTLED_TOPIC, createAgentWork, needsConverter, notOpened, toldOutside, type AgentOutcome } from './agent.ts'
 import { CHECKS_FILE } from './checks.ts'
 import { contentDisposition, createExporter, designOf } from './exporting.ts'
 import type { ExportedFile } from './files.ts'
-import { ConvertError, messageDeadline, readReport, writeReports } from './convert.ts'
-import { BUSY, LOST } from './files.ts'
+import { messageDeadline } from './convert.ts'
 import { CONVERT_LIMITS } from './limits.ts'
+import { blocksIn, markdownOf } from './markdownText.ts'
 import type { DocumentBody } from './model.ts'
 import { createPageCheck } from './pages.ts'
 import { createPictures } from './pictures.ts'
-import { heldPictures, holdPictures, saidPictures } from './pictureWords.ts'
 import { createProposals } from './proposals.ts'
 import { createSamples } from './samples.ts'
 import { checkTool, toolsFor } from './tools.ts'
 import { nameOf } from './templates.ts'
+import { slideWords } from './slideWords.ts'
 import { createSlideEdits, slideEditBody } from './slideEdits.ts'
 import { behindRun, keepsOrigins } from './origins.ts'
 import { JUDGE_EVERY_MS, createJudging, judgeOf } from './outside.ts'
@@ -47,12 +48,14 @@ export type DocumentsHandle = {
   toldOutside(text: string): string
   toolsFor(came: ReadonlyArray<'thread' | 'file'>): string[]
   markdown(accountId: AccountId, bodies: readonly Block[][]): Promise<string[]>
+  slideWords(slide: Slide): string
   dayFrom(read: (accountId: AccountId) => Promise<string>): void
   hasVersionPicture(reader: Reader, documentId: string, version: number, fileId: string): Promise<boolean>
   unjudged(q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<string[]>
   markedProposal(accountId: AccountId, issue: string): Promise<boolean>
   usedWeb(accountId: AccountId, ids: readonly string[], options?: { tx?: Tx }): Promise<ReadonlyMap<string, boolean | null>>
   blocks(accountId: AccountId, markdown: string, previous: Block[], until?: number): Promise<{ ok: true; body: Block[] } | { ok: false; problems: string[] }>
+  readonly forAgents: AgentDocuments
 }
 
 const MAX_SAVE_BODY = 2_000_000
@@ -96,23 +99,11 @@ function versionParam(c: Context<Env>): number {
 }
 
 const blocks: DocumentsHandle['blocks'] = async (accountId, markdown, previous, until) => {
-  const { held, back } = holdPictures(previous as DocumentBody)
-  const asked = heldPictures(markdown, held)
-  if (asked.problems.length) return { ok: false, problems: asked.problems }
-  try {
-    const read = await readReport(asked.markdown, held, null, until === undefined ? { line: 'starts', account: accountId } : { line: 'results', account: accountId, until })
-    if (!read.ok) return { ok: false, problems: read.problems.map(item => item.message) }
-    const known = new Map(previous.map(block => [block.id, block]))
-    return { ok: true, body: read.value.map(block => known.get(block.id) ?? (back(block) as Block)) }
-  } catch (error) {
-    if (error instanceof ConvertError && (error.reason === BUSY || error.reason === LOST)) return { ok: false, problems: ['Legan could not read the text just now. Try again.'] }
-    if (error instanceof ConvertError) return { ok: false, problems: ['The text is too long or too complex to read. Make it shorter or simpler.'] }
-    throw error
-  }
+  const read = await blocksIn(markdown, previous as DocumentBody, until === undefined ? { line: 'starts', account: accountId } : { line: 'results', account: accountId, until })
+  return read.ok ? { ok: true, body: read.body as Block[] } : read
 }
 
-const markdown: DocumentsHandle['markdown'] = async (accountId, bodies) =>
-  (await writeReports(bodies.map(body => holdPictures(body as DocumentBody).held), { line: 'starts', account: accountId }).catch((error: unknown) => { throw notOpened(error) })).map(saidPictures)
+const markdown: DocumentsHandle['markdown'] = (accountId, bodies) => markdownOf(accountId, bodies as readonly DocumentBody[])
 
 export const documents: Module<DocumentsHandle> = {
   name: 'documents',
@@ -213,7 +204,7 @@ export const documents: Module<DocumentsHandle> = {
     agentRuns.checkTool((accountId, tool, options) => checkTool(records, accountId, tool, options), CHECKS_FILE)
     agentRuns.keepResults(engine.hasDraft)
 
-    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null, until = messageDeadline(), format) => exportFor({ workspace: accountId, person: accountId }, documentId, { version, format, sharedOnly: true, turn: { line: 'results', account: accountId, until } }), ownDocument, messageDeadline, agentOutcome: (accountId, runId) => work.outcome(accountId, runId), resultTries: async (accountId, runId) => ((await agentRuns.get(accountId, runId as RunId)) ? platform.outbox.tries(SETTLED_TOPIC, runId) : null), needsConverter, handsText: work.handsText, toldOutside, toolsFor, markdown, hasVersionPicture, unjudged: store.versions.unjudged, markedProposal: (accountId, issue) => store.versions.webBehind(platform.db, accountId, new Map(), [issue]), usedWeb: (accountId, ids, { tx } = {}) => store.versions.usedWeb(tx ?? platform.db, accountId, ids), blocks, dayFrom: read => { dayOf = read } }
+    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null, until = messageDeadline(), format) => exportFor({ workspace: accountId, person: accountId }, documentId, { version, format, sharedOnly: true, turn: { line: 'results', account: accountId, until } }), ownDocument, messageDeadline, agentOutcome: (accountId, runId) => work.outcome(accountId, runId), resultTries: async (accountId, runId) => ((await agentRuns.get(accountId, runId as RunId)) ? platform.outbox.tries(SETTLED_TOPIC, runId) : null), needsConverter, handsText: work.handsText, toldOutside, toolsFor, markdown, slideWords, hasVersionPicture, unjudged: store.versions.unjudged, markedProposal: (accountId, issue) => store.versions.webBehind(platform.db, accountId, new Map(), [issue]), usedWeb: (accountId, ids, { tx } = {}) => store.versions.usedWeb(tx ?? platform.db, accountId, ids), blocks, forAgents: agentDocuments(store, records, platform.clock), dayFrom: read => { dayOf = read } }
 
     return {
       ...handle,
