@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { Secret } from './config.ts'
-import { createDb, DatabaseTimeout, type Queryable } from './db.ts'
+import { createDb, DatabaseTimeout, type Queryable, type Tx } from './db.ts'
 import { proxied, TEST_CONNECT_MS, testPlatform, waitFor, type TestPlatform } from './testing/index.ts'
 
 function inbox() {
@@ -210,6 +210,56 @@ for (const [when, lose] of Object.entries(losses)) {
   })
 }
 
+const names = async (q: Queryable) => (await q.query<{ name: string }>('select name from kept order by name')).rows.map(({ name }) => name)
+
+test('every transaction opened during a piece of work is looked at right before its commit, and a refusal there keeps nothing', async t => {
+  const platform = await testPlatform()
+  t.after(() => platform.close())
+  const { db } = platform
+  await db.query('create table kept (name text)')
+  const add = (name: string, after?: () => void) => db.tx(async tx => {
+    await tx.query('insert into kept values ($1)', [name])
+    if (after) tx.afterCommit(after)
+    return name
+  })
+  const seen: string[][] = []
+  let later: Promise<string> | undefined
+  const look = async (tx: Tx) => {
+    const inside = await names(tx)
+    seen.push(inside, await names(db))
+    if (inside.includes('no')) throw new Error('Not like this.')
+    await tx.query("insert into kept values ('looked at')")
+  }
+  assert.equal(await db.during(look, async () => {
+    await add('a')
+    return add('b', () => void (later = add('later')))
+  }), 'b')
+  await later
+  await add('c')
+  const kept = ['a', 'b', 'c', 'later', 'looked at', 'looked at']
+  assert.deepEqual([seen, await names(db)], [[['a'], [], ['a', 'b', 'looked at'], ['a', 'looked at']], kept])
+  let hooks = 0
+  await assert.rejects(db.during(look, () => add('no', () => void hooks++)), /Not like this/)
+  assert.deepEqual([hooks, await names(db)], [0, kept])
+})
+
+test('a listener that starts during a piece of work is no part of it, also after it lost its connection and found it again', async t => {
+  const platform = await testPlatform()
+  t.after(() => platform.close())
+  const { db } = platform
+  const looked: string[] = []
+  const box = inbox()
+  await db.during(async () => void looked.push('looked at'), () => db.listen('platform_test_wake', payload => void db.tx(async () => payload).then(box.push, () => box.push('refused'))))
+  await db.query("select pg_notify('platform_test_wake', 'first')")
+  await box.next(1)
+  await db.query("select pg_terminate_backend(pid) from pg_stat_activity where datname = current_database() and query = 'listen platform_test_wake'")
+  await box.next(2)
+  await db.query("select pg_notify('platform_test_wake', 'second')")
+  await box.next(3)
+  assert.deepEqual(box.got, ['first', null, 'second'])
+  assert.deepEqual(looked, [])
+})
+
 test('a lost client leaves the pool with one log line, and many transactions on one client add no listener', async t => {
   const platform = await testPlatform()
   t.after(() => platform.close())
@@ -313,6 +363,146 @@ test('a query that runs too long ends with an error that says so, keeps nothing,
     await tx.query('select pg_sleep(20)')
   }), kindOf('query'))
   assert.deepEqual((await db.query('select name from kept')).rows, [{ name: 'first' }])
+})
+
+test('work that has to end by a moment is cut in the database then, whether or not it opens a transaction, and what comes after it is not', async t => {
+  const { db } = await impatient(t, { queryMs: 20_000 })
+  const by = (ms: number, work: () => Promise<unknown>) => db.endingAt(performance.now() + ms, work)
+  const started = performance.now()
+  await assert.rejects(by(300, () => db.query('select pg_sleep(10)')), kindOf('query'))
+  await assert.rejects(by(300, () => db.tx(tx => tx.query('select pg_sleep(10)'), { queryMs: 15_000 })), kindOf('query'))
+  await assert.rejects(by(300, async () => { for (;;) await db.query('select pg_sleep(0.05)') }), kindOf('query'))
+  assert.ok(performance.now() - started < 5000)
+  assert.deepEqual((await db.query("select 1 from pg_stat_activity where state = 'active' and query like '%pg_sleep(10)%' and pid <> pg_backend_pid()")).rows, [])
+  await db.query('select pg_sleep(0.4)')
+})
+
+test('once its end has passed work starts no query, and a transaction that hides this keeps nothing', async t => {
+  const { platform, db } = await impatient(t, { queryMs: 20_000 })
+  await db.query('create sequence runs')
+  const late = db.endingAt(performance.now() + 100, async () => {
+    await pause(150)
+    await assert.rejects(db.query("select nextval('runs')"), kindOf('query'))
+    await assert.rejects(db.tx(tx => tx.query("select nextval('runs')")), kindOf('query'))
+  })
+  await late
+  await assert.rejects(db.endingAt(performance.now() + 500, () => db.tx(async tx => {
+    await tx.query("insert into kept values ('second')")
+    await pause(600)
+    await tx.query("select nextval('runs')").catch(() => {})
+  })), kindOf('query'))
+  assert.deepEqual((await platform.db.query('select is_called from runs')).rows, [{ is_called: false }])
+  assert.deepEqual((await platform.db.query('select name from kept')).rows, [{ name: 'first' }])
+})
+
+test('a transaction that does nothing at its end is given up then, and what it held is free', async t => {
+  const { platform, db } = await impatient(t, { queryMs: 20_000 })
+  const seen = Promise.withResolvers<Tx>()
+  const started = performance.now()
+  const gone = db.endingAt(performance.now() + 300, () => db.tx(async tx => {
+    await tx.query("update kept set name = 'other'")
+    seen.resolve(tx)
+    await new Promise(() => {})
+  }))
+  const tx = await seen.promise
+  await assert.rejects(gone, kindOf('query'))
+  assert.ok(performance.now() - started < 3000)
+  await assert.rejects(tx.query('select 1'), kindOf('query'))
+  assert.equal((await platform.db.tx(own => own.query("update kept set name = 'mine' where name = 'first'"), { lockMs: 1000 })).rowCount, 1)
+})
+
+test('a query that a transaction left behind is not asked once the transaction is over, whether it was saved or not', async t => {
+  const { platform, db } = await impatient(t, { queryMs: 20_000 })
+  for (const isSaved of [true, false]) {
+    const left: Promise<unknown>[] = []
+    const held = Promise.withResolvers<Tx>()
+    const whole = db.endingAt(performance.now() + 20_000, () => db.tx(async tx => {
+      held.resolve(tx)
+      left.push(tx.query("insert into kept values ('left')").catch((error: unknown) => error))
+      if (!isSaved) throw new Error('Not now.')
+    }))
+    await (isSaved ? whole : assert.rejects(whole, /Not now/))
+    left.push((await held.promise).query("insert into kept values ('late')").catch((error: unknown) => error))
+    for (const error of await Promise.all(left)) assert.match(String(error), /^Error: The transaction is over/)
+    assert.deepEqual((await platform.db.query('select name from kept')).rows, [{ name: 'first' }])
+  }
+})
+
+const refuse = async () => { throw new Error('Not for this one.') }
+
+test('work apart from the work that starts it has neither its end, nor its look before a save, nor its place', async t => {
+  const { platform, db } = await impatient(t, { queryMs: 20_000 })
+  const start = (work: () => Promise<unknown>) => db.during(refuse, () => db.endingAt(performance.now() - 1, work, refuse))
+  await start(() => db.apart(() => db.query("insert into kept values ('apart')")))
+  await assert.rejects(start(() => db.query("insert into kept values ('within')")), /Not for this one/)
+  assert.deepEqual((await platform.db.query('select name from kept order by name')).rows, [{ name: 'apart' }, { name: 'first' }])
+})
+
+test('work that enters before each transaction holds its place only while one is open, and one inside another takes none', async t => {
+  const { db } = await impatient(t, { queryMs: 20_000, max: 2 })
+  const said: string[] = []
+  const enter = async () => {
+    said.push('in')
+    return () => void said.push('out')
+  }
+  await db.endingAt(performance.now() + 10_000, async () => {
+    said.push('begins')
+    await db.query('select 1')
+    await db.tx(async tx => {
+      await tx.query('select 1')
+      await db.query('select 1')
+      said.push('both')
+    })
+    await assert.rejects(db.tx(async () => { throw new Error('no') }), /no/)
+    await db.endingAt(performance.now() + 1000, () => db.query('select 1'))
+    said.push('ends')
+  }, enter)
+  assert.deepEqual(said, ['begins', 'in', 'out', 'in', 'both', 'out', 'in', 'out', 'ends'])
+  await assert.rejects(db.endingAt(performance.now() + 1000, () => db.query('select 1'), async () => { throw new Error('full') }), /full/)
+})
+
+const soon = () => performance.now() + 300
+
+test('a part that has to end sooner takes its places like the rest, and never ends later than the whole', async t => {
+  const { db } = await impatient(t, { queryMs: 20_000 })
+  let places = 0
+  const enter = async () => {
+    places++
+    return () => {}
+  }
+  const slow = () => db.query('select pg_sleep(1)')
+  await db.endingAt(performance.now() + 10_000, async () => {
+    await assert.rejects(db.sooner(soon(), slow), kindOf('query'))
+    await slow()
+  }, enter)
+  assert.equal(places, 2)
+  await assert.rejects(db.endingAt(soon(), () => db.sooner(performance.now() + 10_000, slow)), kindOf('query'))
+})
+
+test('work that has to end and is looked at before it is saved has both, whichever was set first', async t => {
+  const { db } = await impatient(t, { queryMs: 20_000 })
+  let looks = 0
+  const look = async () => void looks++
+  const save = async (name: string, waitMs = 0) => {
+    await pause(waitMs)
+    await db.tx(tx => tx.query('insert into kept values ($1)', [name]))
+  }
+  await db.endingAt(soon(), () => db.during(look, () => save('one')))
+  await db.during(look, () => db.endingAt(soon(), () => save('two')))
+  assert.equal(looks, 2)
+  await assert.rejects(db.endingAt(soon(), () => db.during(look, () => save('three', 400))), kindOf('query'))
+  await assert.rejects(db.during(look, () => db.endingAt(soon(), () => save('four', 400))), kindOf('query'))
+  assert.equal(looks, 2)
+  assert.deepEqual((await db.query('select name from kept order by name')).rows, [{ name: 'first' }, { name: 'one' }, { name: 'two' }])
+})
+
+test('a listener first opened by work that has to end goes on without that end', async t => {
+  const { platform, db } = await impatient(t, {})
+  const heard = Promise.withResolvers<unknown>()
+  await db.endingAt(performance.now() + 500, () => db.listen('platform_test_wake', () => void db.query('select name from kept').then(({ rows }) => heard.resolve(rows), heard.resolve)))
+  await pause(600)
+  await platform.db.query("select pg_notify('platform_test_wake', 'now')")
+  assert.deepEqual(await heard.promise, [{ name: 'first' }])
 })
 
 test('long work names its own limits for one transaction, and they end with it', async t => {

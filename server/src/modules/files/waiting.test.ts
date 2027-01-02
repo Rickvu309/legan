@@ -80,6 +80,34 @@ async function atOnce<T>(work: Promise<T>): Promise<T> {
   return Promise.race([work, over]).finally(() => late.abort())
 }
 
+test('a reader who waits on a read that another call began gets it, also when that call hangs up', async () => {
+  const account = newId('acct')
+  const { id, status } = await putRead(server(), account, 'shared.txt', 'shared')
+  await platform.db.query("update files_files set text_status = 'pending', text_claimed_at = null, text_lines = '[]' where id = $1", [id])
+  const [begun, free] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+  releases.push(free.resolve)
+  const slow = server({
+    open: key => Readable.from((async function* () {
+      begun.resolve()
+      await free.promise
+      yield* platform.files.open(key)
+    })(), { objectMode: false }),
+  })
+  const gone = new AbortController()
+  const enter = async () => {
+    gone.signal.throwIfAborted()
+    return () => {}
+  }
+  const agent = platform.db.endingAt(performance.now() + 30_000, () => slow.text(account, id, { until: gone.signal }), enter).catch((error: unknown) => error)
+  await begun.promise
+  const page = slow.text(account, id)
+  gone.abort()
+  await agent
+  free.resolve()
+  const read = await atOnce(page)
+  assert.deepEqual([read?.status, read?.lines.length], [status, 1])
+})
+
 function counted() {
   const opened: string[] = []
   const on = server({ open: key => (opened.push(key.split('/').at(-1) ?? ''), platform.files.open(key)) })

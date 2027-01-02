@@ -287,6 +287,8 @@ export type Update = {
   summary: string
   links: UpdateLink[]
   pct?: number
+  agent?: AgentSignature
+  outside?: boolean
 }
 
 export type UpdateDraft = {
