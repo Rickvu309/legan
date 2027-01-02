@@ -264,6 +264,7 @@ export const QueuedOnAPhone: Story = phone('queued')
 
 const held = (waits: WorkHold['waits'], resetsAt?: () => string) => scene(() => ({ stage: 'queued', attempts: [attempt(1, 'queued', { hold: { id: 'hld_1', waits, resetsAt: resetsAt?.() ?? null } })], steps: { 'run-1': { claimed: null, run: { queuedCause: 'plan_limit', queuedReason: 'Waiting for the account’s limit to reset.' } } } }))
 
+const STARTS = 'Starting on Studio Mac. What the agent does shows here as it works.'
 const EVERY = 'Go on ends this wait for all builds. Another limit can still keep some waiting.'
 const heldOnAPhone = (story: string): Story => ({
   ...phone(story),
@@ -315,10 +316,10 @@ export const WaitsForGoOn: Story = {
     const one = await card(canvasElement, 1)
     await expect(one.getByText('The account’s limit was reached, and Legan doesn’t know when it ends. Select Go on to start.')).toBeVisible()
     await userEvent.click(one.getByRole('button', { name: 'Go on' }))
-    await waitFor(() => expect(one.getByText('Waiting for Studio Mac to be free.')).toBeVisible())
+    await waitFor(() => expect(one.getByText(STARTS)).toBeVisible())
     await expect(one.queryByRole('button', { name: 'Go on' })).toBeNull()
     await expect(one.queryByText(EVERY)).toBeNull()
-    await expect(one.getByRole('status')).toHaveTextContent('Waiting for a computer')
+    await expect(one.getByRole('status')).toHaveTextContent('Starting')
   },
 }
 const tomorrowAt = (hour: number, minute: number): string => {
@@ -351,7 +352,7 @@ export const GoOnRefused: Story = {
     standIn.reachable = true
     await userEvent.click(one.getByRole('button', { name: 'Go on' }))
     await waitFor(() => expect(one.queryByText(words)).toBeNull())
-    await expect(one.getByText('Waiting for Studio Mac to be free.')).toBeVisible()
+    await expect(one.getByText(STARTS)).toBeVisible()
   },
 }
 
@@ -373,7 +374,7 @@ export const RunningOnAPhone: Story = phone('running')
 const told = (labels: readonly string[]) => {
   const [session] = getState().agentSessions.filter(one => one.id === attempts()[0]!.session)
   const run = attempts()[0]!.run
-  update(s => ({ agentSessions: s.agentSessions.map(one => one.id !== session!.id ? one : { ...one, activities: [...one.activities.filter(activity => activity.type === 'prompt'), ...labels.map((label, i) => ({ id: `told-${i}`, runId: run, at: at(2, 11), type: 'action' as const, action: { tool: label.split(' ')[0]!, label, detail: '', state: 'done' as const } }))] }) }))
+  update(s => ({ agentSessions: s.agentSessions.map(one => one.id !== session!.id ? one : { ...one, runs: one.runs.map(found => ({ ...found, state: 'running' as const })), activities: [...one.activities.filter(activity => activity.type === 'prompt'), ...labels.map((label, i) => ({ id: `told-${i}`, runId: run, at: at(2, 11), type: 'action' as const, action: { tool: label.split(' ')[0]!, label, detail: '', state: 'done' as const } }))] }) }))
 }
 
 export const StartsThenBuilds: Story = {

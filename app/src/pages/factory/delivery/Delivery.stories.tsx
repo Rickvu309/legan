@@ -191,7 +191,7 @@ export const PullRequestArrives: Story = {
     await expect(await canvas.findByRole('link', { name: 'Open pull request' })).toBeVisible()
     await new Promise(done => setTimeout(done, 600))
     const after = placesAbove(canvasElement)
-    await expect([...before].filter(([name, place]) => after.get(name) !== place).map(([name, place]) => `${name}: ${place} to ${after.get(name)}`)).toEqual([])
+    await expect([...before].filter(([name, place]) => after.get(name) !== place).map(([name, place]) => `${name}: ${place} to ${after.get(name)}`).join('; ')).toBe('')
   },
 }
 
