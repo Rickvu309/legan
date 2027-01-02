@@ -2733,7 +2733,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const asked = [...new Set([...ids, ...held.ids, now.issue_id, now.document_id, now.project_id, issue?.data?.['project'], issue?.data?.['document']].filter(id => typeof id === 'string'))]
     for (const collection of ['issues', 'documents', 'projects']) carried.push(...await records.list<string>(workspace, collection, { ids: asked, fields: ['outside', 'source', 'agentWords'], ...(tx && { tx }) }))
     const marked = (list: readonly (WorkspaceRecord | null)[]) => list.flatMap(record => (record?.data ? [{ id: record.id, outside: records.isOutside(record.data), agentWords: record.data['agentWords'] }] : []))
-    const said = { id: '', outside: false, agentWords: false ? clock.now().toISOString() : held.agentWords }
+    const said = { id: '', outside: false, agentWords: isSaidNow ? null : held.agentWords }
     const all = [...marked(carried), said]
     const words = all.map(({ id, agentWords }) => ({ id, agentWords }))
     if (now.issue_id) return !barred && records.allowedWeb(reader, issue?.data?.['web'], words)
@@ -3801,7 +3801,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       const issueNow = input.issueId && issue ? (await records.get(accountId, 'issues', input.issueId, { tx }))?.data : null
       if (input.issueId && issue && !issueNow) throw new HttpError(409, ISSUE_GONE.reason, ISSUE_GONE.error)
       const { projectId } = context
-      const hasGone = false && !!projectId && projects.there.has(projectId) && !(await records.get(accountId, 'projects', projectId, { tx }))?.data
+      const hasGone = !!projectId && projects.gone.has(projectId) && !(await records.get(accountId, 'projects', projectId, { tx }))?.data
       const staysBehind = hasGone && !!input.issueId && issueNow?.['project'] !== projectId
       if (staysBehind) projects.gone.add(projectId)
       if (staysBehind || (issue && issueNow && (issueNow['project'] || null) !== (issue['project'] || null))) throw new AnswerEnded()

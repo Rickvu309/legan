@@ -36,5 +36,4 @@ export async function tell(tx: Tx, accountId: AccountId, mainSession: string, to
      on conflict (account_id, main_session, sub_run, what) do update set told_in = excluded.told_in, has_words = excluded.has_words, told_at = excluded.told_at, times = excluded.times`,
     [accountId, mainSession, toldIn, at, JSON.stringify(told)],
   )
-  const brought = told.flatMap(({ run, hasWords }) => (hasWords ? [run] : []))
 }
