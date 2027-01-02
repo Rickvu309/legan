@@ -14,6 +14,7 @@ const SIGN_IN_MS = 5000
 const MAX_OUTPUT = 4 * 1024 * 1024
 const KILL_AGAIN_MS = 100
 const GIVE_UP_MS = 5000
+const LOOK_MS = 5000
 const REPOSITORY = /^github\.com\/([a-z0-9][a-z0-9-]*\/[a-z0-9._-]+)$/i
 const COMMIT = /^[a-f0-9]{40}$/
 const SHARED_WORKFLOWS = 'This change edits the repository’s GitHub workflows. Deliver it from your own computer.'
@@ -475,11 +476,13 @@ function personEnv(line) {
   return { [`GIT_${kind}_NAME`]: match[1], [`GIT_${kind}_EMAIL`]: match[2], [`GIT_${kind}_DATE`]: `${match[3]} ${match[4]}` }
 }
 
+const leftAlone = (number, state) => new Failed('pull_request_closed', `Pull request #${number} is ${state}, so Legan left it alone.`)
+
 function checkFollow(onto, raw, branch) {
   const { number } = onto
   if (raw?.isCrossRepository === true) throw new Failed('pull_request_refused', `Pull request #${number} is from a fork, so Legan left it alone.`)
   const state = String(raw?.state).toLowerCase()
-  if (state !== 'open') throw new Failed('pull_request_closed', `Pull request #${number} is ${state}, so Legan left it alone.`)
+  if (state !== 'open') throw leftAlone(number, state)
   const target = onto.target ?? (onto.resolve && branch)
   if (target && raw.baseRefName !== target) throw new Failed('pull_request_moved', `Pull request #${number} now targets another branch. Check GitHub and build again.`)
 }
@@ -489,6 +492,19 @@ export async function checkPullTarget(onto, branch, { repo, commands = {}, signa
   if (!name) throw new Failed('not_github', 'Legan resolves conflicts on GitHub only.')
   const github = connect({ repo, name, commands, signal, timeoutMs: TIMEOUT_MS, log, secrets })
   checkFollow(onto, await github.viewPull(onto.number), branch)
+}
+
+export async function lookAtPull(onto, { repo, commands = {}, signal, log, secrets = [] }) {
+  const name = REPOSITORY.exec(repo.key)?.[1]
+  if (!name) return null
+  try {
+    const seen = await connect({ repo, name, commands, signal, timeoutMs: LOOK_MS, log, secrets }).viewPull(onto.number)
+    const state = String(seen?.state).toLowerCase()
+    return state === 'merged' || state === 'closed' ? leftAlone(onto.number, state) : null
+  } catch (error) {
+    log(`couldn't look at pull request #${onto.number}: ${error.message}`)
+    return null
+  }
 }
 
 const grewOn = number => new Failed('pull_request_moved', `Pull request #${number} got new commits, so build again on top of them.`)
