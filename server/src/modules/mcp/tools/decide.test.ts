@@ -304,3 +304,19 @@ test('a blueprint with the most requirements is approved in time, with one place
   assert.ok(sent)
   assert.equal((factOf(sent)['requirements'] as Data[]).length, 50)
 })
+
+test('the lifetime of a reading across a mode change and a sweep',async t=>{
+ const d=await desk(t)
+ await d.readAll()
+ const config=d.c.platform.config.mcp
+ const count=async()=>Number((await d.c.db.query('select count(*) as n from mcp_served')).rows[0]?.['n'])
+ const before=await count()
+ assert.ok(before>0)
+ Object.assign(config,{mode:'off'})
+ await d.served.sweep()
+ Object.assign(config,{mode:'on'})
+ const after=await count()
+ const answer=await d.approve()
+ t.diagnostic('Measured: '+JSON.stringify(['readings',before,after,answer.content[0].text]))
+ assert.equal(answer.isError,after===0?true:undefined)
+})

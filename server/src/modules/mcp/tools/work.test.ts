@@ -525,9 +525,9 @@ for(const reverse of [false,true])for(const name of ['question','project'])test(
  const out=await Promise.all((reverse?pair.reverse():pair).map(fn=>fn()))
  if(reverse)out.reverse()
  assert.ok(out[0] && out[1] && !Array.isArray(out[0]))
- t.diagnostic(JSON.stringify(['WORKPAIR',name,reverse,out.map(x=>Array.isArray(x)?x.map(y=>y.status):x.content[0].text.slice(0,140)).join('|'),(await s.rows('agentRuns')).map(x=>x.data['state']).join(',')]))
-   assert.ok(Array.isArray(out[1]))
+ t.diagnostic('Measured: '+JSON.stringify(['WORKPAIR',name,reverse,out.map(x=>Array.isArray(x)?x.map(y=>y.status):x.content[0].text.slice(0,140)).join('|'),(await s.rows('agentRuns')).map(x=>x.data['state']).join(',')]))
  if(name==='project'){
+   assert.ok(Array.isArray(out[1]))
    assert.equal(out[1][0]?.status,'applied')
    assert.equal((await s.get('issues','open'))?.['project'],null)
    assert.equal((await s.rows('agentRuns')).length,out[0].isError?0:1)

@@ -5,7 +5,7 @@ import { LINES, listening, twoAccounts } from './testing/addresses.ts'
 import saved from './testing/baseline.json' with { type: 'json' }
 import { standInComputer } from './testing/standInComputer.ts'
 
-const report=(...args:unknown[])=>process.stdout.write(args.join(' ')+'\n')
+const report=(...args:unknown[])=>process.stdout.write('measured '+args.join(' ')+'\n')
 const jobs: [number,()=>unknown][] = []
 const start = performance.now()
 const two = await twoAccounts({ mcp: {mode:'off'}, every:(ms,job)=>jobs.push([ms,job]) })

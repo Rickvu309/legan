@@ -356,3 +356,23 @@ for (const field of ['title', 'outOfScope']) {
     factOf(await d.full.use('deliver_work', { id, review }))
   })
 }
+
+test('repeated pages of a large patch during workspace snapshots',{timeout:90000},async t=>{
+ const d=await desk(t)
+ const patch=await d.upload('+line\n'.repeat(80000))
+ await d.save('patch','workAttempts',d.id,{evidence:evidence({patch})})
+ const mem=()=>[process.memoryUsage().heapUsed,process.memoryUsage().rss].map(x=>Math.round(x/1048576))
+ const before=mem()
+ const samples=[]
+ for(let n=1;n<=12;n++){
+   const reading=d.readOne(d.id,'patch.'+n+'.'+patch)
+   const at=performance.now()
+   await d.records.snapshot(d.place)
+   const ms=Math.round(performance.now()-at)
+   const length=JSON.stringify(await reading).length
+   assert.ok(length>5000)
+   samples.push([ms,length,...mem()])
+ }
+ await new Promise(done=>setTimeout(done,6000))
+ t.diagnostic('Measured: '+JSON.stringify({before,samples,after:mem()}))
+})

@@ -429,7 +429,7 @@ for(const reverse of [true,false]) for(const name of ['undo','narrow','end','rep
  const sent=await Promise.all((reverse?pair.reverse():pair).map(fn=>fn()))
  if(reverse)sent.reverse()
  const row=await s.records.get(s.place,'issues','ONE')
- t.diagnostic(JSON.stringify(['EDIT',name,reverse,row?.rev,row?.data?.['title'],sent[0]?.content[0].text.slice(0,95)]))
+ t.diagnostic('Measured: '+JSON.stringify(['EDIT',name,reverse,row?.rev,row?.data?.['title'],sent[0]?.content[0].text.slice(0,95)]))
  if(name==='undo')assert.equal(row?.data?.['title'],'Later')
  else assert.equal(row?.rev,sent[0]?.isError?1:2)
  if(name==='repeat')assert.deepEqual(sent[0],sent[1])

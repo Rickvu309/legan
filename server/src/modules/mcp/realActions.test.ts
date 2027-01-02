@@ -434,14 +434,14 @@ test('a running build and an order in line across mode changes',async t=>{
  const run=await s.claimed()
  for(const mode of ['off','list','on','off']){
    Object.assign(s.platform.config.mcp,{mode,accounts:new Set([s.person.accountId])})
-   t.diagnostic(JSON.stringify(['BUILD',mode,JSON.stringify(await s.runOf(build)),(await s.orderOf(id)).data.line?.why.kind]))
+   t.diagnostic('Measured: '+JSON.stringify(['BUILD',mode,JSON.stringify(await s.runOf(build)),(await s.orderOf(id)).data.line?.why.kind]))
    assert.equal((await s.runOf(build))?.state,'running')
  }
  await freed(s,id)
  assert.equal(await s.built(run),200)
  Object.assign(s.platform.config.mcp,{mode:'on'})
  await s.platform.outbox.drain()
- t.diagnostic(JSON.stringify(['AFTER',await s.stage(build),(await s.orderOf(id)).data.lineEnded]))
+ t.diagnostic('Measured: '+JSON.stringify(['AFTER',await s.stage(build),(await s.orderOf(id)).data.lineEnded]))
  assert.equal((await s.orderOf(id)).data.attempts,0)
 })
 
@@ -473,7 +473,7 @@ for(const reverse of [true,false]) for(const scenario of ['approve','accept','de
  }
  const sent=await Promise.all((reverse?[b,a]:[a,b]).map(fn=>fn()))
  const state=await s.factOf(scenario==='approve'?'blueprints':'workOrders',id)
- t.diagnostic(JSON.stringify(['PAIR',scenario,reverse,sent.map(r=>r.isError?r.content[0].text:'ok').join('|'),state['title'],state['stage'],state['attempts'],!!state['approved']]))
+ t.diagnostic('Measured: '+JSON.stringify(['PAIR',scenario,reverse,sent.map(r=>r.isError?r.content[0].text:'ok').join('|'),state['title'],state['stage'],state['attempts'],!!state['approved']]))
  assert.ok(sent.some(r=>!r.isError))
  assert.ok(sent.some(r=>r.isError))
 })

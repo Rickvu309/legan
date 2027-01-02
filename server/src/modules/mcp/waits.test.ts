@@ -189,13 +189,13 @@ test('mode changes with a pending wait and undo',{timeout:30000},async t=>{
    Object.assign(d.platform.config.mcp,{mode,accounts:new Set(include?[who.accountId]:[])})
    const res=await d.post(token,LIST)
    const page=await d.app.request('/api/grants/connections',{headers:who.headers})
-   t.diagnostic(JSON.stringify(['CYCLE',mode,include,res.status,page.status]))
+   t.diagnostic('Measured: '+JSON.stringify(['CYCLE',mode,include,res.status,page.status]))
    await res.text()
    assert.equal(res.status===200,mode==='on'||mode==='list'&&include)
  }
  await cycle(one,'off')
  const result=await sent
- t.diagnostic(JSON.stringify(['HELD',Math.round(performance.now()-at),result.content[0].text]))
+ t.diagnostic('Measured: '+JSON.stringify(['HELD',Math.round(performance.now()-at),result.content[0].text]))
  await listeners(one,0)
  await cycle(one,'list',false)
  await cycle(one,'list')
@@ -209,4 +209,58 @@ test('mode changes with a pending wait and undo',{timeout:30000},async t=>{
  const undone=await says(next,token,'undo',{request_id:'back',target:'edit'})
  assert.ok(!undone.isError,undone.content[0].text)
  assert.equal((await next.records.get(who.accountId,'issues','ONE'))?.data?.['title'],'Initial')
+})
+
+test('workspace reads alongside signed in requests and held waits',{timeout:120000},async t=>{
+ const d=await doorway(t)
+ const people=[]
+ for(let i=0;i<4;i++)people.push(await queued(d))
+ const {who,token}=people[0]!
+ for(let i=0;i<10;i++){
+   const batch=Array.from({length:100},(_,j)=>({mutationId:'seed'+i+'-'+j,op:'put' as const,id:'ONE-'+i+'-'+j,collection:'issues',data:{title:'Blue '+j,description:'Word '.repeat(200),status:'todo',team:null,project:null,labels:[]}}))
+   assert.ok((await d.records.mutate<string>(who.accountId,'browser',batch)).every(x=>x.status==='applied'))
+ }
+ const mem=()=>[process.memoryUsage().heapUsed,process.memoryUsage().rss].map(x=>Math.round(x/1048576))
+ const page=async()=>{
+   const then=performance.now()
+   const res=await d.app.request('/api/auth/workspaces',{headers:who.headers})
+   assert.equal(res.status,200)
+   await res.text()
+   return Math.round(performance.now()-then)
+ }
+ const pages=async()=>{
+   const times=[]
+   for(let i=0;i<16;i++)times.push(await page())
+   return times.sort((a,b)=>a-b)
+ }
+ const find=async()=>{
+   const result=await says(d,token,'find',{words:'Blue'})
+   assert.ok(!result.isError,result.content[0].text)
+   return result.structuredContent?.['total']
+ }
+ const total=await find()
+ const idle=await pages()
+ const before=mem()
+ const pending=[]
+ for(const p of people)for(const key of [p.token,(await d.connect(p.who)).token]){
+   const cursor=await cursorOf(d,key,p.id)
+   for(let j=0;j<4;j++)pending.push(asked(says(d,key,'wait',{id:p.id,cursor})))
+ }
+ await listeners(d,32)
+ const held=mem()
+ const during=[]
+ const times=[]
+ for(let i=0;i<6;i++){
+   const reads=Promise.all(Array.from({length:4},find))
+   times.push(...await pages())
+   await reads
+   during.push(mem())
+ }
+ for(const p of people)await d.runs.stop(p.who.accountId,p.id)
+ await Promise.all(pending)
+ await listeners(d,0)
+ const end=mem()
+ await new Promise(done=>setTimeout(done,6000))
+ const after=mem()
+ t.diagnostic('Measured: '+JSON.stringify({total,before,held,during,end,after,idle,busy:times.sort((a,b)=>a-b),again:await pages()}))
 })
