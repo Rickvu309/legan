@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { newId, type RunId } from '../../platform/index.ts'
+import { setStarter } from '../runs/testing/kept.ts'
 import { signIn, sourceOf, turn } from './testing/bench.ts'
 import { building } from './testing/builds.ts'
+import { meetAtWrite } from './testing/sideBySide.ts'
 
 const PAID = [signIn('claude'), signIn('codex', { address: { host: 'ai.example.net', custom: false } })]
 const byDefault = (agent: 'claude' | 'codex') => ({ routes: { build: { source: sourceOf(agent) } } })
@@ -95,4 +98,66 @@ test('an account that is turned off for builds after the order went in line is n
   const { lineEnded } = await s.orderOf(order.id)
   assert.ok(lineEnded?.kind === 'refused')
   assert.match(lineEnded.text, /is turned off for builds, so this was not built\. Press Build to build it\./)
+})
+
+async function turnThatWaits() {
+  const s = await building()
+  const blocker = await s.add()
+  const order = await s.add({ blockedBy: [blocker.id] })
+  const main = await s.chat()
+  await s.says(main, 'start_build', { order: order.key })
+  const free = () => s.post(`/factory/work-orders/${order.id}/links`, { requestId: 'free', blockedBy: [] })
+  const goesOn = async () => {
+    await s.done(main)
+    await s.drain()
+    return s.chat({ sessionId: await s.sessionOf(main), requestId: 'later', message: 'And now?' })
+  }
+  const stopped = async () => (await s.rows()).map(row => row.stopped_by)
+  const isOut = async () => !(await s.orderOf(order.id)).line
+  return { ...s, order, main, free, goesOn, stopped, isOut }
+}
+
+for (const which of ['the turn that asked for it', 'a later turn'] as const) test(`an order in line never starts once ${which} was stopped, also before that Stop was worked through`, async () => {
+  const s = await turnThatWaits()
+  const last = which === 'a later turn' ? await s.goesOn() : s.main
+  await s.runs.stop(s.me, last.id)
+  await s.report(last, [{ type: 'stopped' }])
+  assert.equal((await s.run(last.id)).state, 'stopped')
+  await s.free()
+  await s.look()
+  assert.deepEqual([await s.runOf(s.order), await s.isOut(), await s.stopped(), await s.wakes(s.main)], [undefined, true, ['with_main'], []])
+  assert.equal((await s.orderOf(s.order.id)).lineEnded ?? null, null)
+})
+
+test('an order that starts just before the Stop of its chat is stopped by that Stop', async () => {
+  const s = await turnThatWaits()
+  await s.free()
+  await meetAtWrite(s, /insert into factory_attempts/, s.look, () => s.runs.stop(s.me, s.main.id))
+  await s.drain()
+  const run = await s.runOf(s.order)
+  assert.ok(run, 'the build was written first')
+  const { state, stopRequested } = await s.run(run)
+  assert.ok(stopRequested || state === 'stopped', state)
+  assert.deepEqual([await s.stopped(), await s.wakes(s.main)], [['with_main'], []])
+})
+
+test('the Stop of another person in the same chat holds no order of this person back', async () => {
+  const s = await turnThatWaits()
+  const later = await s.goesOn()
+  await setStarter(s.platform.db, s.me, newId('acct'), { id: later.id as RunId })
+  await s.runs.stop(s.me, later.id)
+  await s.drain()
+  await s.free()
+  await s.look()
+  assert.ok(await s.runOf(s.order))
+})
+
+test('an order in line never starts once its chat was deleted, also before that was worked through', async () => {
+  const s = await turnThatWaits()
+  await s.done(s.main)
+  await s.drain()
+  await s.write('agentSessions', await s.sessionOf(s.main), null)
+  await s.free()
+  await s.look()
+  assert.deepEqual([await s.runOf(s.order), await s.isOut(), await s.rows()], [undefined, true, []])
 })

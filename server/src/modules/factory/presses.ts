@@ -57,7 +57,7 @@ const SWITCHED_OFF = new Barred({ kind: 'refused', reason: 'connections_off', te
 const mayNot = ({ name }: AgentSignature) => new Barred({ kind: 'refused', reason: NOT_ALLOWED, text: `${name} may no longer build this, so it was not built. To build it, press Build again.` })
 
 export type FromLine = { workspace: AccountId; person: AccountId; press: string; order: string; repository: string; pick: SourcePick }
-export type ChatGuard = (tx: Tx, start: FromLine) => Promise<{ reason: string; text: string } | null>
+export type ChatGuard = (tx: Tx, start: FromLine) => Promise<{ reason: string; text: string } | 'waits' | null>
 export type Connections = { act: ActAs | null; chats: ChatGuard | null }
 
 const TURNED_OFF: LineReason & { kind: 'refused' } = { kind: 'refused', reason: 'factory_off', text: 'The Factory was turned off, so the rest of this press was not built. To build this, press Build again.' }
@@ -321,6 +321,7 @@ export function createLine(factory: WithActions & { connections: Connections }):
     const { order, pick } = waiting
     const mayBuild: Builder['mayBuild'] = async (tx, { press, repository }) => {
       const no = press ? await guard(tx, { workspace: chat.workspace, person: chat.person, press, order, repository, pick }) : null
+      if (no === 'waits') throw new NoLongerFree()
       if (no) throw new Barred({ kind: 'refused', ...no })
     }
     try {

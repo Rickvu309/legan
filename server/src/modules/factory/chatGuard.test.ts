@@ -72,3 +72,13 @@ test('a no to an order of a chat takes it out of the line for good, and is told 
   assert.deepEqual([line ?? null, lineEnded], [null, { kind: 'refused', ...why }])
   assert.deepEqual(await s.ends(), [[s.ofChat, 'refused', 'costs', true]])
 })
+
+test('an order of a chat that is to wait stays in line as it was, and its chat hears nothing', async t => {
+  const s = await waiting(t)
+  s.builds.fromLine(async () => 'waits')
+  const before = (await s.orderOf(s.ofChat)).data.line
+  await s.merge()
+  await s.later()
+  assert.deepEqual(await s.attempts(), [0, 1])
+  assert.deepEqual([(await s.orderOf(s.ofChat)).data.line, await s.ends()], [before, []])
+})

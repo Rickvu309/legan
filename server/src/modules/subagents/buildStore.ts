@@ -14,8 +14,8 @@ export const buildStore = {
        from subagents_builds where account_id = $1 and main_session = $2 order by n`, [accountId, mainSession])
     return rows
   },
-  async at(q: Queryable, accountId: AccountId, press: string): Promise<{ requestRun: RunId } | null> {
-    const { rows } = await q.query<{ requestRun: RunId }>('select request_run as "requestRun" from subagents_builds where account_id = $1 and press = $2', [accountId, press])
+  async at(q: Queryable, accountId: AccountId, press: string): Promise<Pick<NewBuild, 'mainSession' | 'mainRun' | 'requestRun'> | null> {
+    const { rows } = await q.query<Pick<NewBuild, 'mainSession' | 'mainRun' | 'requestRun'>>('select main_session as "mainSession", main_run as "mainRun", request_run as "requestRun" from subagents_builds where account_id = $1 and press = $2', [accountId, press])
     return rows[0] ?? null
   },
   async ofRequest(q: Queryable, accountId: AccountId, requestRun: RunId): Promise<number> {
