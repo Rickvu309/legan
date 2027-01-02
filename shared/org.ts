@@ -1,3 +1,5 @@
+import type { AgentSignature } from './work.ts'
+
 export type HealthLabel = 'On track' | 'At risk' | 'Off track'
 
 export type PriorityId = 'none' | 'urgent' | 'high' | 'medium' | 'low'
@@ -98,6 +100,7 @@ export type ActivityNote = {
   who: string
   text: string
   time: string
+  agent?: AgentSignature
 }
 
 export type Milestone = {

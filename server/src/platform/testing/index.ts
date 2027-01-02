@@ -23,6 +23,8 @@ import { assertOneAtATime, watchTransactions } from './sideBySide.ts'
 
 export type { LockKind, LocksTaken } from './locks.ts'
 export { fixedClock, type FixedClock } from '../clock.ts'
+export { intervals } from '../every.ts'
+export { diskFileStore } from '../files.ts'
 export { memoryMail, type MemoryMail } from '../mail.ts'
 export { inThisOrder, untilWaiting } from './holding.ts'
 export { deadlocksIn, meetAtWrite } from './meeting.ts'
