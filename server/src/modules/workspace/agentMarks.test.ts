@@ -285,3 +285,20 @@ test('a person replies under a line of an agent that has no id, and under the se
   assert.equal(await s.write(agent, 'patch', 'activity', 'c-1', { value: [{ ...bare, agent }, { ...under, replies: [s.reply('r-2'), s.reply('r-3')] }] }), 'applied')
   assert.equal(await s.write(null, 'patch', 'activity', 'c-1', { value: [{ ...bare, agent }, { ...under, replies: [s.reply('r-2'), { ...s.reply('r-3'), agent }, s.reply('r-4')] }] }), 'applied')
 })
+
+test('a reference with no reissue remains current', async t => {
+  const s = await setup(t)
+  assert.deepEqual(await s.records.closedRefs(s.owner, [{ id: 'i-1', at: new Date(-1) }]), [])
+})
+
+test('the browser can still store the same label, update and project fields', async t => {
+  const s = await writers(t, { together: false })
+  const changes = s.mutations([
+    ['put', 'labels', 'l-1', { name: 'Ready', outside: false }],
+    ['put', 'updates', 'u-1', { lines: ['Ready'], outside: false }],
+    ['put', 'projects', 'p-1', { name: 'Ready', activity: [{ id: 'a-1', text: 'Ready', agent: null }] }],
+    ['put', 'updates', 'u-2', { lines: ['Ready'], agent: null }],
+  ])
+  const results = await s.records.mutate(s.owner, 'browser', changes)
+  assert.deepEqual(results.map(one => one.status === 'refused' ? one.reason : one.status), changes.map(() => 'applied'))
+})
