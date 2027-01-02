@@ -35,8 +35,8 @@ const grouped = <T extends { blocked: Blocked | null }>(all: T[], entry: (option
 
 function computerEntries(target: Target): Entries {
   const entry = ({ computer: c, blocked, warning, shared }: ComputerOption) => ({
-    id: c.id, searchText: c.name, icon: 'computer', radio: true, checked: target.choice.machine === c.id,
-    label: <Two name={c.name} line={blocked ? [shared && 'Shared.', blocked.short].filter(Boolean).join(' ') : shared ?? (c.commands === false ? CANT_CHECK : warning) ?? c.os} blocked={!!blocked} />,
+    id: c.id, searchText: c.name, icon: shared ? 'people' : 'computer', radio: true, checked: target.choice.machine === c.id,
+    label: <Two name={c.name} line={[shared, blocked ? blocked.short : c.commands === false ? CANT_CHECK : warning].filter(Boolean).join(' ') || c.os} blocked={!!blocked} />,
     ...(blocked ? { submenu: fixEntries(target, blocked, c.id), ...HOW_TO_FIX } : { onSelect: () => target.pick({ machine: c.id }) }),
   })
   return [...grouped(computerOptions(target.facts, target.repository), entry), { separator: true }, { id: 'add', label: 'Add computer…', icon: 'computerAdd', onSelect: () => target.act('add_computer') }]

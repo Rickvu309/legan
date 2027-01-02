@@ -7,7 +7,9 @@ import { pathOf, waitingParts } from './product-pages.mjs'
 
 export const OVERVIEW = 'https://docs.legan.app/how-it-works/how-the-products-fit'
 const order = ['task', 'bot', 'factory', 'router']
-const close = '<div class="detail">LEGAN<button aria-label="Close" data-close>Close ×</button></div>'
+const close = '<div class="detail">LEGAN<button aria-label="Close" data-close><svg viewBox="0 0 20 20"><path d="m4 4 12 12M4 16 16 4"/></svg></button></div>'
+
+const photoSet = photo => [1800, 2560, 3600].map((width, i) => `/${photo}${['', '-medium', '-large'][i]}.webp ${width}w`).join(', ')
 
 const linkTo = (product, published, docs = OVERVIEW) => published.products ? pathOf(product.key) : docs
 
@@ -27,7 +29,7 @@ function chapter(product, i, on, published) {
   const info = CHAPTERS[product.key]
   const read = info
     ? `<a class="read" href="${linkTo(product, published, info.docs)}">Read about ${name} <svg><use href="#ne"/></svg></a>`
-    : `<a href="https://docs.legan.app/${card.path}">Read the guide ↗</a>`
+    : `<a href="https://docs.legan.app/${card.path}">Read the guide <svg aria-hidden="true"><use href="#ne"/></svg></a>`
   const extra = product.minor
     ? `<div class="product"><h3><a href="${linkTo(product, published)}">${name}</a> <span>${stage}</span></h3>
     <p>${safe(lineOf(product, on))}${waitingParts(product, on)
@@ -39,11 +41,11 @@ function chapter(product, i, on, published) {
     note,
     intro,
     alt,
-    title: headline.join('<br>'),
+    title: headline.map(line => `<span><span>${line}</span></span>`).join(' '),
     tab: `<button class="tab" data-show="${i}" aria-pressed="${i === 0}"
-      data-photo="${card.photo}" data-src="/${card.photo}.webp" data-alt="${alt}" data-intro="${intro}"
+      data-photo="${card.photo}" data-src="/${card.photo}.webp" data-srcset="${photoSet(card.photo)}" data-alt="${alt}" data-intro="${intro}"
       data-first="${headline[0]}" data-second="${headline[1]}">${icon}<span><strong>${name}</strong><small>${label}</small></span></button>`,
-    plate: `<div class="tile" style="z-index:${4 - i};--lift:${(0.49 - i * 0.16).toFixed(2)}"><button data-select="${i}" aria-label="Show ${name}" tabindex="-1"><img loading="lazy" draggable="false" src="/layer-${card.layer}.webp" alt=""></button></div>`,
+    plate: `<div class="tile" style="z-index:${4 - i}"><button data-select="${i}" aria-label="Show ${name}" tabindex="-1"><img loading="lazy" draggable="false" src="/layer-${card.layer}.webp" srcset="/layer-${card.layer}.webp 800w, /layer-${card.layer}-large.webp 1300w" sizes="(max-width:900px) min(88vw, 38svh), min(50vw, 88svh)" alt=""></button></div>`,
     pane: `<div class="pane" id="${id}">
       <button id="s${i}" class="switch" aria-expanded="${i === 0}" aria-controls="e${i}" data-select="${i}">${icon}${name}<span class="plus"></span></button>
       <div id="e${i}" class="example" role="region" aria-labelledby="s${i}"><div><div>
@@ -51,8 +53,8 @@ function chapter(product, i, on, published) {
         <button data-dialog="product-${i}">Explore ${name}<svg><use href="#ne"/></svg></button>
       </div></div></div>
     </div>`,
-    menu: `<button class="menu-choice" data-show="${i}">${name}<span>${label}</span></button>`,
-    details: `<dialog id="product-${i}" aria-labelledby="name-${i}">${close}
+    menu: `<button class="menu-choice" data-show="${i}">${icon}${name}<span>${label}</span></button>`,
+    details: `<dialog id="product-${i}" aria-labelledby="name-${i}" class="product-panel"><div class="panorama" data-photo="${card.photo}">${close}</div>
       <h2 id="name-${i}">Legan ${name} <span>${stage}</span></h2>
       ${info ? `<p>${safe(info.line)}${note ? ' ' + note : ''}</p>` : ''}
       <p>${safe(card.details)}</p>
@@ -93,6 +95,8 @@ export function homePage({ products = PRODUCTS, steps = STEPS, on = ON_FOR_EVERY
       title: chapters[0].title,
       intro: chapters[0].intro,
       alt: chapters[0].alt,
+      photos: photoSet(copy.task.photo),
+      sizes: '(max-width:900px) max(100vw, 101svh), max(105vw, 150svh)',
       factoryQuestion: note
         ? `<details><summary>Who can use ${name}?<span class="plus"></span></summary><p>${note}</p></details>`
         : '',

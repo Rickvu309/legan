@@ -15,18 +15,27 @@ Legan ships small changes every day. This page groups the ones you can see or fe
 - If building is open for you in the Factory, a build that you sent back goes on at another of your computers from the files you reviewed. While `legan proxy on` holds on the first computer, your other computers can get the code of its builds, finished or not, besides using its accounts. To stop that, run `legan proxy off` there. See [Try again](/software-factory/build-a-work-order#try-again).
 - A build that was stopped or failed keeps what the agent had written for seven days. Select **Go on from the unfinished code** to start the next build from it, also on another of your computers, or **Start fresh** to leave it out. It never starts without that code: if the code can't come, the page says why. That also holds for a build that uses an account on another computer: when you stop it, its files come back first.
 - Work that runs can move. In a chat or a document, select **Move to another computer** and Legan goes on there from what it has written, also with another agent or model. See [Move work that already runs](/product/agent#move-work-that-already-runs). A build in the Factory moves too, with the code it has written so far. See [Move it to another computer](/software-factory/build-a-work-order#move-it-to-another-computer).
-- Write your next message while Legan still works in a chat. It waits there and starts when that work is done, also if you close the page. Until then you can edit it or remove it. See [Send a follow-up](/product/agent#send-a-follow-up).
+- Write your next message while Legan works. To let it wait, choose **Send after this** if the agent offers it. You can edit or remove a waiting message. See [Send a follow-up](/product/agent#send-a-follow-up).
+
+### January 2, 2027
+
+<When open="ownSources">
+
+- Choose [an AI address of your own](/your-computer/claude-code-and-codex#use-an-ai-address-of-your-own) in Router for Claude Code or Codex. You can also use a model on your own computer.
+
+</When>
 
 <When open="subagents">
 
-- You choose how agents use your other chats: any of them, only the ones you name with `@`, or **Ask me first**. With **Ask me first**, you see which chat an agent wants and its message, and nothing is read or sent before you say yes. See [Your other chats](/product/agent#your-other-chats).
+- Let your agent split a request among up to three [sub-agents](/product/sub-agents) at once. It can wait for a quick answer in the same turn.
+- Choose which of [your other chats](/product/agent#your-other-chats) an agent may use. **Ask me first** lets you check a request and its files before you agree. Chats you name with `@` and the agent’s own sub-agents need no question.
 - Two chats of yours can review a text together, in up to five rounds until they agree. Both show the talk under **Talks with other chats**, and you can read and stop it there. If they don't agree, you see the open points and decide.
 
 </When>
 
 <When open="messagesNow">
 
-- Send Legan a message while it works, and it reads the message at its next step. **Stop** stays beside **Send now**, and the chat shows when your message was read. Not every agent can do this yet. See [Send a follow-up](/product/agent#send-a-follow-up).
+- Use **Send now** to send a message while Claude Code or Codex works. The chat shows when the agent reads it. See [Send a message into the work](/product/agent#send-a-message-into-the-work).
 
 </When>
 

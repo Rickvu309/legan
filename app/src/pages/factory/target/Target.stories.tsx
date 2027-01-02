@@ -488,16 +488,30 @@ export const ChosenAddressRemoved: Story = {
   },
 }
 
-const TEAM_DESK = { id: 'team-desk', name: 'Team desk', status: 'online', agents: [{ id: 'claude', name: 'Claude Code', models: null }], commands: true, audience: { kind: 'team', teamName: 'Advisory' } } as unknown as Computer
+const TEAM_DESK = { id: 'team-desk', name: 'Team desk', status: 'online', agents: [{ id: 'claude', name: 'Claude Code', models: null }], commands: true, repos: [CLIENT], audience: { kind: 'team', teamName: 'Advisory' } } as unknown as Computer
 
 export const SharedComputer: Story = {
   name: 'A shared computer beside your own, with the AI it has',
   args: { scene: { computers: [STUDIO, TEAM_DESK], accounts: [HERE], sharedAddress: { ...GATEWAY, id: 'asrc_desk', machine: 'team-desk', name: 'API key', host: '', source: 'asrc_desk/1' }, order: order(null), width: 360 } },
   play: async ({ canvasElement }) => {
-    const c = within(canvasElement)
+    const c = within(await within(canvasElement).findByRole('region', { name: 'Build with' }))
     await userEvent.click(await c.findByRole('button', { name: /^(Choose computer|Computer:)/ }))
     const menu = within(await screen.findByRole('menu', { name: 'Computer' }))
-    await waitFor(() => expect(menu.getByText(/^Shared\./)).toBeVisible())
+    await waitFor(() => expect(menu.getByText('Shared. API key.')).toBeVisible())
     await waitFor(() => expect(menu.getByText('Studio Mac')).toBeVisible())
+  },
+}
+
+const LONG_DESK = 'Máy trạm của Phòng Thiết kế và Truyền thông Nguyễn Thị Phương Thảo'
+
+export const SharedUnavailable: Story = {
+  args: { scene: { computers: [STUDIO, { ...TEAM_DESK, name: LONG_DESK, pausedAt: '2027-01-01T08:00:00.000Z' }, { ...TEAM_DESK, id: 'garage', name: 'G', status: 'offline' }], accounts: [HERE], order: order(null) } },
+  play: async ({ canvasElement }) => {
+    const c = within(await within(canvasElement).findByRole('region', { name: 'Build with' }))
+    await userEvent.click(await c.findByRole('button', { name: /^(Choose computer|Computer:)/ }))
+    const menu = within(await screen.findByRole('menu', { name: 'Computer' }))
+    await expect(await menu.findByText('Shared. Paused, so it takes no new work.')).toBeVisible()
+    await waitFor(() => expect(menu.getByText('Shared. Offline.')).toBeVisible())
+    await waitFor(() => expect(menu.getByText(LONG_DESK)).toBeVisible())
   },
 }

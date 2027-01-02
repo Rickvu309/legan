@@ -355,6 +355,18 @@ async function expect(where, what, expression) {
 
 async function checkHomeSwitches(where, width, motion = 'no-preference') {
   await cdp.open(openOrigin + '/', { width, height: 900 }, [{ name: 'prefers-reduced-motion', value: motion }])
+  if (width === 1440) {
+    const drag = (type, x) => cdp.send('Input.dispatchMouseEvent', { type, x, y: 220, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 })
+    await drag('mousePressed', 1220)
+    await drag('mouseMoved', 650)
+    await expect(where, 'dragging does not reveal the next photograph', `(() => {
+      const next = document.querySelector('.scene .frame[aria-hidden] .pic')
+      return next?.dataset.photo === 'mobile' && next.parentElement.style.clipPath.startsWith('inset(')
+    })()`)
+    await drag('mouseMoved', 1220)
+    await drag('mouseReleased', 1220)
+    await expect(where, 'reversing a drag leaves the next product visible', `document.querySelector('.hero').dataset.i === '0' && document.querySelectorAll('.scene img').length === 1`)
+  }
   await cdp.press('.tab[data-show="1"]')
   await expect(where, 'the second product does not open', "document.querySelector('.hero').dataset.i === '1'")
   await cdp.key('ArrowLeft')
@@ -363,6 +375,13 @@ async function checkHomeSwitches(where, width, motion = 'no-preference') {
   await expect(where, 'the right arrow does not select the second product', `document.querySelector('.hero').dataset.i === '1' && ${hasFocus('.tab[data-show="1"]')}`)
   await cdp.press('[data-explore]')
   await expect(where, 'opens the wrong product details', shown('product-1'))
+  await expect(where, 'the product panel has no photograph', "document.querySelector('#product-1 .panorama img')?.naturalWidth > 0")
+  await expect(where, 'the selected photograph does not settle after a quick reversal', `(() => {
+    const photos = document.querySelectorAll('.scene img')
+    return photos.length === 1 && photos[0].naturalWidth > 0 &&
+      photos[0].dataset.photo === document.querySelector('.tab[aria-pressed="true"]').dataset.photo
+  })()`)
+  if (await cdp.evaluate("document.querySelector('.hero').scrollTop !== 0")) fail(where, 'the photograph scrolls inside the hero')
   await cdp.key('Escape')
   await cdp.press('.actions [data-tour]')
   await expect(where, 'the tour does not reach the selected product', "document.querySelector('#s1').getAttribute('aria-expanded') === 'true'")

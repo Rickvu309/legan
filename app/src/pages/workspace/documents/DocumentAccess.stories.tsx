@@ -99,5 +99,36 @@ export const AccessFromProject: Story = {
   play: async ({ canvasElement }) => {
     const share = await opensShare(canvasElement)
     await expect(await share.findByText('From project Portal')).toBeVisible()
+    await expect(share.getByText('Can edit')).toBeVisible()
+  },
+}
+
+const LONG_PROJECT = 'Thiết kế và phát triển cổng thông tin cho khách hàng tại Thành phố Hồ Chí Minh'
+const LONG_EMAIL = 'nguyen.thi.phuong.thao@international-advisory.example.com'
+
+export const LongProject: Story = {
+  ...page('/document/doc-run-1', { setup: () => {
+    inPortal()
+    update(s => ({
+      projects: s.projects.map(p => p.id === 'portal' ? { ...p, name: LONG_PROJECT } : p),
+      people: s.people.map(p => p.id === s.session.me ? { ...p, name: 'Nguyễn Thị Phương Thảo Đặng Ngọc Hân' } : p),
+    }))
+  } }),
+  play: async ({ canvasElement }) => {
+    const share = await opensShare(canvasElement)
+    await expect(await share.findByText(`From project ${LONG_PROJECT}`)).toBeVisible()
+    await expect(share.getByText('Can edit')).toBeVisible()
+  },
+}
+
+export const SearchByEmail: Story = {
+  ...page('/document/doc-run-1', { setup: () => {
+    addServerDocuments()
+    update(s => ({ people: s.people.map(p => p.id === 'ln' ? { ...p, name: 'H', email: LONG_EMAIL } : p) }))
+  } }),
+  play: async ({ canvasElement }) => {
+    const share = await opensShare(canvasElement)
+    await userEvent.type(share.getByRole('combobox'), 'nguyen.thi')
+    await expect(await share.findByRole('option', { name: /nguyen.thi.phuong.thao/ })).toHaveTextContent(LONG_EMAIL)
   },
 }
