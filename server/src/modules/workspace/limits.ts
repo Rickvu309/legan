@@ -23,7 +23,7 @@ export const LIMITS: {
   answeredInFull: 100,
   answerBytes: 100_000_000,
   changesPerRead: 1000,
-  heartbeatMs: 15_000,
+  heartbeatMs: 5_000,
 }
 
 function digit(text: string, at: number): boolean {

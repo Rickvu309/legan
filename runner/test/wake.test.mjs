@@ -50,7 +50,7 @@ test('after a wake the next poll comes at once, also when the runner was waiting
   const { config, start } = await setup(t)
   let slept = 0
   const seen = watched(config, ['fail'])
-  const { lines } = start({ api: seen.api, pollRetryMs: [HOUR], wakeCheckMs: 50, clock: () => Date.now() + slept })
+  const { lines } = start({ api: seen.api, gapRetryMs: [HOUR], wakeCheckMs: 50, clock: () => Date.now() + slept })
   await eventually(() => lines.some(l => l.endsWith('Trying again.')), 'the failed poll')
   await sleep(300)
   assert.equal(seen.polls.length, 1)
@@ -61,7 +61,7 @@ test('after a wake the next poll comes at once, also when the runner was waiting
 test('a poll the server failed at once still waits before the next one', async t => {
   const { config, start } = await setup(t)
   const seen = watched(config, ['fail'])
-  const { lines } = start({ api: seen.api, pollRetryMs: [HOUR] })
+  const { lines } = start({ api: seen.api, gapRetryMs: [HOUR] })
   await eventually(() => lines.some(l => l.endsWith('Trying again.')), 'the failed poll')
   await sleep(1000)
   assert.equal(seen.polls.length, 1)

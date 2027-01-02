@@ -1,4 +1,5 @@
-const MAX_BACKOFF = 30_000
+import { reconnectDelay } from './reconnect.ts'
+
 const OVERDUE_MS = 500
 
 export interface RunEvent {
@@ -32,6 +33,7 @@ export interface FollowOptions {
   runId: string
   onEvents?: (events: RunEvent[]) => void
   sleep?: (ms: number) => Promise<unknown>
+  random?: () => number
   onError?: (error: unknown) => void
 }
 
@@ -45,7 +47,7 @@ export interface Follower {
   idle(): Promise<void>
 }
 
-export function followRun({ api, runId, onEvents = () => {}, sleep, onError = () => {} }: FollowOptions): Follower {
+export function followRun({ api, runId, onEvents = () => {}, sleep, random, onError = () => {} }: FollowOptions): Follower {
   const wait = sleep ?? ((ms: number) => new Promise(resolve => setTimeout(resolve, ms)))
   const events: RunEvent[] = []
   let have = 0
@@ -57,10 +59,17 @@ export function followRun({ api, runId, onEvents = () => {}, sleep, onError = ()
   let tailing = false
   let controller: AbortController | null = null
   let caughtUp = false
+  let rouse = () => {}
 
   function cut() {
     controller?.abort()
     controller = null
+    rouse()
+  }
+
+  function rest(): Promise<unknown> {
+    const roused = new Promise<void>(resolve => { rouse = resolve })
+    return Promise.race([wait(reconnectDelay(failures++, random)), roused])
   }
 
   async function hurry(): Promise<void> {
@@ -101,13 +110,13 @@ export function followRun({ api, runId, onEvents = () => {}, sleep, onError = ()
             return
           }
           onError(error)
-          await wait(Math.min(MAX_BACKOFF, 500 * 2 ** failures++))
+          await rest()
           continue
         }
         if (asked.signal.aborted) continue
         if (!page || typeof page !== 'object') {
           onError(new Error('The events page was empty.'))
-          await wait(Math.min(MAX_BACKOFF, 500 * 2 ** failures++))
+          await rest()
           continue
         }
         failures = 0
@@ -140,6 +149,8 @@ export function followRun({ api, runId, onEvents = () => {}, sleep, onError = ()
     resume() {
       if (!held) return
       held = false
+      failures = 0
+      rouse()
       if (events.length) onEvents([...events])
       void pull()
     },

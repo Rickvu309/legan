@@ -25,7 +25,7 @@
   "GET /runs/tokens": "51a51568d4f597c1",
   "GET /sync/project-history": "3554de6709f9acfa",
   "GET /sync/snapshot": "ada5908d3841df7e",
-  "GET /sync/stream": "44cb2725e9e219b9",
+  "GET /sync/stream": "853d8dabafec9041",
   "POST /auth/workspace": "faf4b94f7b09814d",
   "POST /documents/draft/save": "759fbf9d5767a3e2",
   "POST /sync/mutations": "371d9d3814537616"

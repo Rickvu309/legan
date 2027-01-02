@@ -74,7 +74,7 @@ export function changeStream(
             }
             if (!ready) {
               ready = true
-              send(`event: ready\ndata: ${JSON.stringify({ seq: visible })}\n\n`)
+              send(`event: ready\ndata: ${JSON.stringify({ seq: visible, beatMs: LIMITS.heartbeatMs })}\n\n`)
             }
           } while (again)
         } catch (error) {

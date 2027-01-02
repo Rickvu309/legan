@@ -1812,7 +1812,7 @@ test('a stream that stays open but silent for 45 seconds leaves live and reconne
   clock.advance(40_000)
   assert.equal(client.status, 'live')
   assert.equal(server.EventSource.opened.at(-1), first)
-  clock.advance(5_000)
+  clock.advance(6_000)
   assert.equal(client.status, 'connecting')
   assert.equal(first.closed, true)
   await waitFor(() => client.status === 'live')
@@ -6852,6 +6852,7 @@ for (const { after, ping } of [
   { after: 'one ping', ping: async (source: Source) => source.emit('ping', {}) },
   { after: 'two pings with a new connection between them', ping: async (source: Source, again: Again) => { source.emit('ping', {}); (await again()).emit('ping', {}) } },
   { after: 'two pings before the live update has caught up', ping: async (_source: Source, again: Again) => { const next = await again(false); for (let i = 0; i < 2; i++) next.emit('ping', {}) } },
+  { after: 'three pings of a server that pings every 5 seconds', ping: async (source: Source) => { source.emit('ready', { seq: 0, beatMs: 5000 }); for (let i = 0; i < 3; i++) source.emit('ping', {}) } },
 ]) {
   test(`after ${after} a paragraph brought back with undo is still kept as a version when another tab had deleted it`, async () => {
     const server = strictDocs()

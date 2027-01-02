@@ -372,7 +372,7 @@ test('a follower retries a failed page from where it stopped', async () => {
   const server = eventServer({ value: 4 }, { failFirst: 2, pageSize: 10 })
   const waits: number[] = []
   const errors: unknown[] = []
-  const follower = followRun({ api: server.api, runId: 'run_1', sleep: async ms => { waits.push(ms) }, onError: e => errors.push((e as ApiError).code) })
+  const follower = followRun({ api: server.api, runId: 'run_1', sleep: async ms => { waits.push(ms) }, random: () => 0.5, onError: e => errors.push((e as ApiError).code) })
   follower.update({ events: 4 })
   await follower.idle()
   assert.deepEqual(server.asked, [0, 0, 0])

@@ -6,6 +6,7 @@ import { accessOf } from '../access/access.ts'
 import { overtaken } from './access.ts'
 import { ALONGSIDE, ASKED, ASKED_ON_PAGE, DERIVED, FOLDS, JOINED, MIRRORS, NEVER_ASKED, ORDER, STRICT, SYNCED, TOGETHER, VALUES } from './keys.ts'
 import type { TakenOut } from './takenOut.ts'
+import { reconnectDelay } from './reconnect.ts'
 import type { Change, Data, ServerRecord } from './records.ts'
 import { isData, waitingAs } from './stored.ts'
 import { assemble, backfill, changes, keyOf, project, rk, same } from './records.ts'
@@ -72,6 +73,7 @@ export type ClientOptions = {
   every?: (fn: () => void, ms: number) => () => void
   online?: (fn: () => void) => () => void
   visible?: (fn: () => void) => () => void
+  acted?: (fn: () => void) => () => void
   later?: (fn: () => void, ms: number) => () => void
 }
 
@@ -151,7 +153,11 @@ const OWN_LIMIT = 2000
 const CACHE_DELAY = 1500
 const MAX_TIMER = 2 ** 31 - 1
 const SILENT_MS = 45_000
-const WATCH_MS = 5_000
+const BEAT_SLACK_MS = 2000
+const CAUGHT_UP_MS = 15_000
+const WATCH_MS = 2000
+const ACT_GAP_MS = 1000
+const SESSION_WITHIN_MS = 5000
 
 function everyInterval(fn: () => void, ms: number): () => void {
   const timer = setInterval(fn, ms)
@@ -173,13 +179,22 @@ function onOnline(fn: () => void) {
   return () => page?.removeEventListener?.('online', fn)
 }
 
+function onActed(fn: () => void) {
+  const page = globalThis.window
+  const acts = ['pointerdown', 'keydown']
+  for (const act of acts) page?.addEventListener?.(act, fn, { capture: true, passive: true })
+  return () => { for (const act of acts) page?.removeEventListener?.(act, fn, { capture: true }) }
+}
+
 export function retryWait(online = onOnline) {
   const listeners = new Set<() => void>()
+  const now = () => {
+    for (const off of listeners) off()
+    listeners.clear()
+  }
   return {
-    stop() {
-      for (const off of listeners) off()
-      listeners.clear()
-    },
+    now,
+    stop: now,
     async until(timer: Timer) {
       let off!: () => void
       const connected = new Promise<void>(resolve => {
@@ -200,7 +215,7 @@ export function retryWait(online = onOnline) {
   }
 }
 
-export function createClient({ store, fetch, EventSource, base = '/api', defaults = () => ({}), shownWithout = {}, staysHere = () => false, takenOut = null, sleep, random = Math.random, log = () => {}, snapshot = null, cache = null, draftOwner, shared = false, onShared, before = null, now = Date.now, every = everyInterval, visible = onVisible, online, later = laterTimer }: ClientOptions) {
+export function createClient({ store, fetch, EventSource, base = '/api', defaults = () => ({}), shownWithout = {}, staysHere = () => false, takenOut = null, sleep, random = Math.random, log = () => {}, snapshot = null, cache = null, draftOwner, shared = false, onShared, before = null, now = Date.now, every = everyInterval, visible = onVisible, online, acted = onActed, later = laterTimer }: ClientOptions) {
   const server = new Map<string, ServerRecord>()
   const pending: PendingEntry[] = []
   const pendingByRk = new Map<string, PendingEntry[]>()
@@ -242,6 +257,9 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   let source: StreamSource | null = null
   let streaming = false
   let heardAt = 0
+  let silentMs = SILENT_MS
+  let settlePings = 1
+  let actedAt = 0
   let unwatch: (() => void) | null = null
   let streamFailures = 0
   let reconnectNow: (() => void) | null = null
@@ -1307,7 +1325,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       setStatus('offline')
       if (stopped || signedOut) break
       resting = batch
-      await waitForRetry(backoff(attempt))
+      await waitForRetry(res?.status === 429 ? backoff(attempt) : reconnectDelay(attempt, random))
       resting = null
       if (!batch.length) {
         sending = false
@@ -1615,20 +1633,24 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     }
     es.addEventListener('ping', () => {
       heard()
-      if (source === es && streaming) for (const [k, entry] of [...undone]) if (++entry.pings > 1) caughtUp(k)
+      if (source === es && streaming) for (const [k, entry] of [...undone]) if (++entry.pings > settlePings) caughtUp(k)
     })
     es.addEventListener('change', event => {
       if (source !== es) return
       heard()
       apply(JSON.parse(event.data) as StreamChange<Cursor>)
     })
-    es.addEventListener('ready', () => {
+    es.addEventListener('ready', event => {
       if (source !== es) return
       heard()
+      const { beatMs } = JSON.parse(event.data) as { beatMs?: number }
+      silentMs = beatMs ? 2 * beatMs + BEAT_SLACK_MS : SILENT_MS
+      settlePings = beatMs ? Math.ceil(CAUGHT_UP_MS / beatMs) : 1
       copyChecked()
       streaming = true
       streamFailures = 0
       if (transport !== 'offline') setStatus('live')
+      retry.now()
     })
     es.addEventListener('resync', () => {
       if (source !== es) return
@@ -1650,17 +1672,25 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   }
 
   function watch() {
-    if (source && now() - heardAt >= SILENT_MS) dropStream(source)
+    if (!source || now() - heardAt < silentMs) return
+    silentMs = Math.min(SILENT_MS, silentMs * 2)
+    dropStream(source)
+  }
+
+  function tryNow() {
+    watch()
+    reconnectNow?.()
+    retry.now()
   }
 
   async function reconnect(): Promise<void> {
     if (stopped || signedOut) return
     setStatus('connecting')
-    const delay = backoff(streamFailures++)
+    const delay = reconnectDelay(streamFailures++, random)
     const shown = new Promise<void>(resolve => { reconnectNow = resolve })
     if (streamFailures % 4 === 0) {
       try {
-        const res = await fetch(`${base}/auth/session`, { credentials: 'same-origin' })
+        const res = await fetch(`${base}/auth/session`, { credentials: 'same-origin', signal: AbortSignal.timeout(SESSION_WITHIN_MS) })
         if (res.status === 401) return setStatus('signed-out')
       } catch {}
     }
@@ -1689,13 +1719,16 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     unsubscribe = store.subscribe(onStoreChange)
     scheduleDerived()
     const stopEvery = every(watch, WATCH_MS)
-    const stopVisible = visible(() => {
-      watch()
-      reconnectNow?.()
+    const stopVisible = visible(tryNow)
+    const stopActed = acted(() => {
+      if (now() - actedAt < ACT_GAP_MS) return
+      actedAt = now()
+      tryNow()
     })
     unwatch = () => {
       stopEvery()
       stopVisible()
+      stopActed()
     }
   }
 
