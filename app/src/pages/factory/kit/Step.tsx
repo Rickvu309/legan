@@ -1,11 +1,17 @@
 import type { AgentStep } from '../../../../../shared/index.ts'
 import { ActivityItem } from '../../../design-system/index.ts'
 import { AGENT_ICON, AgentMark, byline } from '../../../lib/byline/byline.tsx'
-import { useDisplayPeople, useNamed, useTime } from '../../../lib/presentation.ts'
+import { useDisplayPeople, useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
 import { whenText } from './clock.ts'
 import type { StepEvent } from './steps.ts'
 import './step.css'
+
+export function useNamed() {
+  const people = useDisplayPeople()
+  const { me, account } = useStore(s => s.session)
+  return (id: string) => people.find(one => one.id === (id === account ? me : id))
+}
 
 export function useNameOf(): (id: string) => string {
   const named = useNamed()

@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Blueprint, Requirement, SpecVersion, TextAuthor } from '../../../../../shared/index.ts'
 import { byline } from '../../../lib/byline/byline.tsx'
-import { useNamed } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
 import { factoryApi } from '../api.ts'
 import { whenText } from '../kit/clock.ts'
 import { markOf } from '../kit/spec.ts'
+import { useNamed } from '../kit/Step.tsx'
 
 const EMPTY: SpecVersion[] = []
 

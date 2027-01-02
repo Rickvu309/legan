@@ -10,12 +10,6 @@ export function useDisplayPeople(): Person[] {
   return useMemo(() => first ? people.map(p => ({ ...p, name: p.first || p.name.split(' ')[0]! })) : people, [people, first])
 }
 
-export function useNamed(): (id: string) => Person | undefined {
-  const people = useDisplayPeople()
-  const { me, account } = useStore(s => s.session)
-  return id => people.find(one => one.id === (id === account ? me : id))
-}
-
 const original: TextShape = text => text
 const time24: TextShape = text => text?.replace(/\b(\d{1,2}):(\d\d)\s?([AP])M\b/g, (_, hour, minute, period) => {
   const h = Number(hour) % 12 + (period === 'P' ? 12 : 0)

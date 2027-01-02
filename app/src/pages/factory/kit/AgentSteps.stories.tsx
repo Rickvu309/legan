@@ -204,6 +204,13 @@ export const OrderRows: Story = {
   name: 'A work order names the agent that started an attempt, reviewed it and delivered it',
   play: async () => {
     await seesRows(document, ORDER_ROWS())
+  },
+}
+
+export const OwnRow: Story = {
+  ...OrderRows,
+  name: 'A row names the owner by the id of their account',
+  play: async () => {
     update(s => ({ session: { ...s.session, account: 'account-of-the-owner' }, workDeliveries: s.workDeliveries!.map(one => ({ ...one, startedBy: long('account-of-the-owner') })) }))
     await seesRows(document, [{ says: `Delivery started by ${LONG_AGENT} for ${nameHere(getState().session.me)}` }])
   },
