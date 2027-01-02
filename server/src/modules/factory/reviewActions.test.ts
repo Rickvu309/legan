@@ -601,7 +601,7 @@ test('a decision about a suggestion is refused after a disconnect, with the Fact
   assert.deepEqual(page.map(([said]) => said), ['stale', 'blocked'])
   assert.deepEqual((await s.actions.accept(s.agentOf(), ask)).map(({ outcome: said, message }) => [said, message]), page)
   await assert.rejects(s.actions.undo(s.agentOf(), { requestId: 'undo', decision: 'none' }), MISSING)
-  assert.deepEqual(s.abouts, [{ factorySuggestions: ['one', 'gone'], requirements: [s.requirementId] }, { factorySuggestions: ['none'] }])
+  assert.deepEqual(s.abouts, [{ factorySuggestions: ['one', 'gone'], requirements: [s.requirementId], projects: ['portal'] }, { factorySuggestions: ['none'], projects: [] }])
   await s.turn(s.person, false)
   await assert.rejects(s.actions.reject(s.agentOf(), { ...ask, requestId: 'off' }), { status: 403, code: 'factory_off' })
   await s.end()

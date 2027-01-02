@@ -47,7 +47,7 @@ export type NewDraft<C extends DraftCollection> = Omit<DataOf<C>, OwnFields>
 export type Put = { collection: string; id: string; data: Record<string, unknown> }
 
 type OnceOptions = { whileOff?: boolean }
-type ActionScope = Scope & { about?: About | ((tx: Tx) => Promise<About>) }
+type ActionScope = Scope & { beforeLock?(tx: Tx): Promise<void>; about?: About | ((tx: Tx) => Promise<About>) }
 type Checked = { reader: Actor; scope: ActionScope }
 
 export type FactoryStore = {
@@ -169,6 +169,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
     return db.tx(async tx => {
       const about = checked?.scope.about
       await actor.still?.(tx, typeof about === 'function' ? await about(tx) : about)
+      if (checked?.scope.beforeLock) {
+        if (actor.agent) await store.letIn(tx, actor)
+        await authorize(tx, null)
+        await checked.scope.beforeLock(tx)
+      }
       await store.lock(tx, accountId)
       if (actor.agent) await store.letIn(tx, actor)
       const first = await remembered<T>(tx, accountId, key)

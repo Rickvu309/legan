@@ -3,7 +3,7 @@ import type { GuidanceNote, SpecProposal, WorkDelivery, WorkReview } from '../..
 import type { Tx } from '../../../platform/index.ts'
 import { keyOf, type About, type Actor, type Builder } from '../actor.ts'
 import type { Factory } from '../context.ts'
-import { createDeliverySteps, deliverBody, deliveryInput } from '../deliveries.ts'
+import { createDeliverySteps, deliverBody, deliveryInput, type Prepared } from '../deliveries.ts'
 import { factIn } from '../feedback.ts'
 import { acceptInput, answerInput, changesInput, COLLECTION, createReviewSteps, proposalInput } from '../reviews.ts'
 import { idFrom } from '../store.ts'
@@ -79,19 +79,13 @@ export function createReviewActions(factory: Factory): ReviewActions {
       const id = idFrom(given)
       const { requestId, options } = deliverBody.parse(input)
       const about = aboutAttempt(by, id)
-      const scope = { about, records: [['workAttempts', id]] as const }
-      const ready = await store.forAction(by, scope, tx => deliveries.prepareToDeliver(tx, by, id, options?.target)).catch(async (error: unknown) => {
-        if (by.agent) {
-          await factory.platform.db.tx(async tx => {
-            await by.still(tx, await about(tx))
-            await store.letIn(tx, by)
-            const order = await orderOf(tx, by, id)
-            if (order) await store.askFor(tx, by, order)
-          })
-        }
-        throw error
-      })
-      return store.onceFor(by, scope, `delivery:${id}:${records.replayKey(by, requestId)}`, tx => deliveries.deliver(tx, by, ready, options))
+      let ready: Prepared
+      const beforeLock = async (tx: Tx) => {
+        const order = await orderOf(tx, by, id)
+        if (order) await store.askFor(tx, by, order)
+        ready = await deliveries.prepareToDeliver(tx, by, id, options?.target)
+      }
+      return store.onceFor(by, { about, beforeLock }, `delivery:${id}:${records.replayKey(by, requestId)}`, tx => deliveries.deliver(tx, by, ready, options))
     },
     async checkPullRequest(by, given, input) {
       const id = idFrom(given)
