@@ -94,12 +94,15 @@ async function writeRuns(tx: Tx, reader: Reader, allowed: readonly Mutation[]) {
   return runs.flatMap(run => inRuns(run, previous))
 }
 
-export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, people: People, reader: Reader, sent: readonly Mutation[], onDeleted: Parameters<typeof applyMutations>[7], files: readonly LinkedFiles[], sources: Parameters<typeof gateIn>[3], detach?: Parameters<WorkspaceHandle['onProjectsDeleted']>[0], whenShared?: () => readonly Mutation[], page?: PageAgents, agent?: Agent): Promise<MutationResult[]> {
+export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, people: People, reader: Reader, sent: readonly Mutation[], onDeleted: Parameters<typeof applyMutations>[7], files: readonly LinkedFiles[], sources: Parameters<typeof gateIn>[3], detach?: Parameters<WorkspaceHandle['onProjectsDeleted']>[0], whenShared?: () => readonly Mutation[], page?: PageAgents, agent?: Agent, restoring = false): Promise<MutationResult[]> {
   checkBatch('browser', sent, rules, null)
   const { workspace } = reader
   await lockAccount(tx, workspace)
   const membership = await people.membershipIn(tx, reader)
   const policies = new Map(rules)
+  if (restoring) for (const [collection, policy] of rules) {
+    if (policy.undeletedFields?.includes('web')) policies.set(collection, { ...policy, undeletedFields: policy.undeletedFields.filter(field => field !== 'web') })
+  }
   const apply = async (mutations: readonly Mutation[], by?: Parameters<typeof applyMutations>[8]) => {
     const results = await applyMutations(tx, clock, policies, people, workspace, 'browser', mutations, onDeleted, by, page, agent)
     await noteLinked(tx, workspace, files, results)
@@ -112,7 +115,7 @@ export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, P
   tx = withWritePlaces(transaction, workspace)
   for (const collection of [ISSUES_COLLECTION, DOCUMENTS]) {
     const policy = rules.get(collection)
-    if (policy) policies.set(collection, { ...policy, rewrite: webAfterEdit(reader, policy) })
+    if (policy && !restoring) policies.set(collection, { ...policy, rewrite: webAfterEdit(reader, policy) })
   }
   const role = membership?.role
   const mayWriteProjectRecord = (collection: string) => PROJECT_PLACED.includes(collection) && (collection === 'updates' ? role !== 'Guest' : membership?.factory)

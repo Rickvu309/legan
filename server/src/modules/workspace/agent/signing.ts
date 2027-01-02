@@ -26,6 +26,27 @@ const ownPart = (item: Data): Data => Object.fromEntries(Object.entries(item).fi
 
 const keyOf = (item: Data): string => JSON.stringify(item['id'] === undefined ? ownPart(item) : [item['id']], inOneOrder)
 
+function signedItems(next: readonly unknown[], before: unknown, text: string, agent?: Agent): unknown[] | null {
+  const earlier = Map.groupBy(itemsOf(before).filter(isData), keyOf)
+  const earlierOf = (item: Data): Data | null => {
+    const same = earlier.get(keyOf(item)) ?? []
+    return (same.length > 1 ? same.shift() : same[0]) ?? null
+  }
+  const items: unknown[] = []
+  for (const item of next) {
+    const one = isData(item) ? signed(item, earlierOf(item), text, agent) : item
+    if (one === null && item !== null) return null
+    items.push(one)
+  }
+  return items
+}
+
+export function signedIn(list: string, next: Data, before: Data | null, text: string, agent?: Agent): Record<string, unknown> | null {
+  if (!Array.isArray(next[list]) || isDeepStrictEqual(next[list], before?.[list])) return next
+  const items = signedItems(next[list], before?.[list], text, agent)
+  return items && { ...next, [list]: items }
+}
+
 export function signed(next: Data, before: Data | null, text: string, agent?: Agent): Record<string, unknown> | null {
   if (!agent && !isSigned(next) && !(before && isSigned(before))) return next
   const { agent: sent, ...rest } = next
@@ -40,17 +61,8 @@ export function signed(next: Data, before: Data | null, text: string, agent?: Ag
   }
   for (const list of LISTS) {
     if (!Array.isArray(next[list]) || isDeepStrictEqual(next[list], before?.[list])) continue
-    const earlier = Map.groupBy(itemsOf(before?.[list]).filter(isData), keyOf)
-    const earlierOf = (item: Data): Data | null => {
-      const same = earlier.get(keyOf(item)) ?? []
-      return (same.length > 1 ? same.shift() : same[0]) ?? null
-    }
-    const items: unknown[] = []
-    for (const item of next[list]) {
-      const one = isData(item) ? signed(item, earlierOf(item), text, agent) : item
-      if (one === null && item !== null) return null
-      items.push(one)
-    }
+    const items = signedItems(next[list], before?.[list], text, agent)
+    if (!items) return null
     result[list] = items
   }
   return result
@@ -65,5 +77,7 @@ export const wordsSaid = (line: Data): Data => Object.fromEntries(saidIn(line, '
 
 const isEmpty = (value: unknown): boolean => value === undefined || value === null || (typeof value === 'string' ? !value.trim() : Array.isArray(value) && !value.length)
 
+const contentsOf = (value: unknown): unknown => (Array.isArray(value) ? value.map((item: unknown) => (isData(item) ? { ...item, id: null } : item)) : value)
+
 export const wroteWords = (next: Data, before: Data | null): boolean =>
-  Object.entries(next).some(([field, value]) => !isEmpty(value) && !isDeepStrictEqual(value, before?.[field]))
+  Object.entries(next).some(([field, value]) => !isEmpty(value) && !isDeepStrictEqual(contentsOf(value), contentsOf(before?.[field])))

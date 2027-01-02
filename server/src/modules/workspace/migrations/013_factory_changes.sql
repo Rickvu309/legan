@@ -1,0 +1,1 @@
+create index workspace_changes_factory on workspace_changes (account_id, collection, id, seq desc) where collection in ('requirements', 'blueprints', 'workOrders', 'workAttempts', 'workReviews', 'workDeliveries', 'agentSessions');

@@ -1079,7 +1079,7 @@ test('a check before work starts also counts deleted documents', async () => {
   const refs = ['memo', 'other', 'unknown-id'].map((id, index) => ({ id, at: platform.clock.now(), index }))
   const changes = [put('documents', 'memo', { title: 'Memo' }), put('documents', 'other', { title: 'Other' }), del('documents', 'memo')]
   assert.deepEqual(statuses(await ws.mutate(a, 'browser', changes)), ['applied', 'applied', 'applied'])
-  assert.deepEqual(await ws.closedRefs(a, refs), [])
+  assert.deepEqual(await ws.closedRefs(a, [...refs, { id: 'other', at: new Date(-1), index: 4 }]), [])
   const all = { includeDeletedDocuments: 'ifAllDeleted' as const }
   assert.deepEqual(await ws.closedRefs(a, refs, all), [])
   const unknown = { id: ws.unknownOrigin, at: platform.clock.now(), index: 3 }
@@ -1116,6 +1116,18 @@ test('what was made under a used number belongs to the issue that had the number
   assert.deepEqual(await ws.closedRefs(other, refs), [])
   await step(put('issues', 'SHUT-1', { title: 'Pay', importedPrivate: true }), put('issues', 'GONE-1', { title: 'Pay', importedPrivate: true }), del('issues', 'GONE-1'))
   assert.deepEqual((await ws.closedRefs(a, ['SHUT-1', 'GONE-1', 'NONE-1', 'old', 'new'].map(id => ({ id, at: now() })))).map(({ id, gone, again }) => [id, gone, again]), [['SHUT-1', false, false], ['GONE-1', true, false], ['old', false, false]])
+})
+
+test('a number that was used three times belongs to the last issue, and what is older than that one is closed', async () => {
+  const a = account()
+  const refs = []
+  for (const [n, importedPrivate] of [true, true, false].entries()) {
+    const steps = [...(n ? [del('issues', 'USED-1')] : []), put('issues', 'USED-1', { title: `Issue ${n}`, importedPrivate })]
+    assert.deepEqual(statuses(await ws.mutate(a, 'browser', steps)), steps.map(() => 'applied'))
+    refs.push({ id: 'USED-1', at: platform.clock.now() })
+    platform.clock.advance(1000)
+  }
+  assert.deepEqual((await ws.closedRefs(a, refs)).map(({ at, again }) => [at, again]), refs.slice(0, 2).map(({ at }) => [at, true]))
 })
 
 test('a document follows the documents it was made from, and an issue that holds it when it names no place itself', async () => {

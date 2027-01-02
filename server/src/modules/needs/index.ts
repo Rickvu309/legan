@@ -10,7 +10,7 @@ import { pageErrors } from './pageError.ts'
 import { officeNeeds, readKnown, sharedIssueNotice, waitsForComputer, zoneIn } from './office.ts'
 
 export type NeedsHandle = {
-  list(accountId: AccountId, zone?: string | null): Promise<Need[]>
+  list(accountId: AccountId, zone?: string | null, reader?: Reader): Promise<Need[]>
   sharedIssueNotice(accountId: AccountId, runId: RunId): Promise<Need | undefined>
   zone(accountId: AccountId, options?: { tx?: Tx }): Promise<string | null>
 }
