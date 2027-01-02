@@ -799,9 +799,10 @@ jobs:
           sudo loginctl disable-linger "$USER"
           sudo systemd-run --unit=legan-check-login --uid="$USER" --property=PAMName=login sleep infinity
           uid=$(id -u)
-          for _ in $(seq 1 40); do [ -S "/run/user/$uid/bus" ] && break; sleep 0.5; done
-          if [ ! -S "/run/user/$uid/bus" ]; then
-            echo "::error::The login session gave no session bus at /run/user/$uid/bus within 20 seconds, so the install check can't start."
+          signed_in() { [ -S "/run/user/$uid/bus" ] && loginctl show-user "$uid" --property=State --value 2>/dev/null | grep -qxE "active|online"; }
+          for _ in $(seq 1 40); do signed_in && break; sleep 0.5; done
+          if ! signed_in; then
+            echo "::error::The login session gave no session bus at /run/user/$uid/bus, or logind did not know it, within 20 seconds, so the install check can't start."
             sudo systemctl status --no-pager --full legan-check-login.service "user@$uid.service" || true
             sudo journalctl --no-pager -n 40 -u legan-check-login.service -u "user@$uid.service" -u systemd-logind.service || true
             loginctl list-sessions --no-pager || true
