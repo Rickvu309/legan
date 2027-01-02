@@ -147,7 +147,6 @@ export function createSuggestActions(factory: Factory): SuggestActions {
     async record(actor, input) {
       const asked = recordInput.parse(input)
       return store.onceFor(actor, { about: { projects: [asked.project] } }, `suggest-record:${records.replayKey(actor, asked.requestId)}`, async tx => {
-        await records.mutate(actor.workspace, ORIGIN, [], { tx })
         const place = placeOf(actor, asked.project)
         const record = await recordOf(tx, actor, place, asked)
         await refuseCopied(tx, place, record, asked.why)
