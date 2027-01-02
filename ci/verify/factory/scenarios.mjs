@@ -1191,12 +1191,27 @@ const OUTSIDE = {
     assert.equal(await w.stage(order), 'ready')
   },
   async restart({ w, agent }) {
-    const id = await w.order('good')
-    const expectWaits = await pendingWaits(agent, id)
-    const restarted = await w.server('/server/restart', { downMs: 100 })
-    assert.equal(restarted.exitCode, 0)
-    await expectWaits('Legan is restarting. Call again in a minute.')
-    assert.equal((await agent.use('wait', { id })).status, 'ready')
+    const question = await startedBy(agent, await w.order('ask,fail,bad'))
+    await reached(agent, question, 'waiting_input')
+    await agent.use('save_document', { title: 'Stock notes', text: 'Shelf', request_id: 'notes' })
+    const first = await w.order('stall')
+    const second = await w.order('good')
+    const order = await agent.read(second)
+    await agent.use('set_order', { id: second, revision: order.rev, action: 'link', blocked_by: [first] })
+    const result = await agent.use('start_work', buildWith([first, second]))
+    assert.deepEqual(result.waiting, [second])
+    await reached(agent, result.started[0], 'running')
+    const expectWaits = await pendingWaits(agent, result.started[0])
+    for (const [index, mode] of ['off', 'list', 'on', 'off', 'on'].entries()) {
+      const restarted = await w.server('/server/restart', { downMs: 100, mode })
+      assert.equal(restarted.exitCode, 0)
+      if (!index) await expectWaits('Legan is restarting. Call again in a minute.')
+      assert.equal((await w.attempt(first)).state, 'running')
+      assert.equal(await w.attempt(second), null)
+      if (mode !== 'off') assert.equal((await agent.use('wait', { id: question })).status, 'waiting_input')
+    }
+    assert.equal((await agent.use('undo', { target: 'notes' })).changed, 1)
+    await agent.use('answer_question', { kind: 'work_order', id: question, text: 'Leave it out.' })
   },
   async failed({ w, agent, page }) {
     const order = await w.order('ask,fail,bad')

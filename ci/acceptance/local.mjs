@@ -153,7 +153,8 @@ export function serverProcess({ root: codeRoot = root, work, databaseUrl, port, 
   return {
     url,
     mailLog,
-    async start({ grokBuild } = {}) {
+    async start({ grokBuild, mode } = {}) {
+      if (mode) Object.assign(env, { MCP: mode, MCP_ACCOUNTS: env.FACTORY_BUILDERS })
       if (grokBuild) {
         env.GROK_BUILD = grokBuild
         env.GROK_BUILD_OPENS = new Date(0).toISOString()

@@ -332,13 +332,13 @@ async function main() {
     },
     'POST /agent/finish': () => tellAgents('agent-finish'),
     'POST /agent/reads': () => tellAgents('agent-reads'),
-    'POST /server/restart': async ({ downMs = 3000 }) => {
+    'POST /server/restart': async ({ downMs = 3000, mode }) => {
       let t = Date.now()
       const exitCode = await server.stop('SIGTERM')
       const stopMs = Date.now() - t
       await sleep(Math.min(Number(downMs) || 0, 30_000))
       t = Date.now()
-      await server.start()
+      await server.start({ mode })
       return { exitCode, stopMs, startMs: Date.now() - t }
     },
     'POST /server/stop': async () => ({ exitCode: await server.stop('SIGTERM') }),
