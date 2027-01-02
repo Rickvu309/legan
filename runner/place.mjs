@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { accessSync, constants, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { devNull } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { capture } from './checks.mjs'
 import { namesOf } from './facts.mjs'
 import { validFolder } from './files.mjs'
@@ -100,19 +100,73 @@ export async function claimFolder(job, { id, home, repo, blocked, contained, sig
 }
 
 const TIDY = `chmod -R u+rwX . ; rm -rf .git/${AGENT_HOME} && git clean -ffdqX`
+export const TIDY_ENTRY = /^tidy-/
+export const TIDYING_MARK = '.tidying'
+const BEFORE = /-before(?:-\d+)?$/
+const tidying = new Set()
+
+function background(dir, work) {
+  const letGo = holdFolder(dir)
+  const done = Promise.resolve().then(work).catch(() => {}).finally(() => {
+    tidying.delete(done)
+    letGo()
+  })
+  tidying.add(done)
+}
+
+function sweepAside(dir, names) {
+  if (!names.length) return
+  const trash = mkdtempSync(join(dirname(dir), 'tidy-'))
+  let moved = 0
+  try {
+    for (const name of names) {
+      renameSync(join(dir, name), join(trash, name))
+      moved++
+    }
+  } catch (error) {
+    if (!moved) rmSync(trash, { recursive: true, force: true })
+    else background(trash, () => removeTree(trash))
+    throw error
+  }
+  background(trash, () => removeTree(trash))
+}
 
 async function tidy(dir, contained, saved) {
   const [code, own, temp, ownHome] = ['code', 'git', 'tmp', 'home'].map(name => join(dir, name))
-  try {
+  const copiesOf = () => readdirSync(dir).filter(name => /^(?:aside-.*|keeping|kept|tmp|home)$/.test(name) || (saved && name === 'code'))
+  const cleanCode = async () => {
     if (!saved && [code, own, temp, ownHome].every(isFolder)) {
       const env = { GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_DIR: own, GIT_WORK_TREE: code }
       await capture(contained(TIDY, { folder: code, temp, ownHome, writes: [own], env }), { timeout: TIDY_MS, signal: new AbortController().signal })
     }
+  }
+  if (!saved && BEFORE.test(basename(dir))) {
+    accessSync(dir, constants.W_OK)
+    const needsCode = [code, own, temp, ownHome].every(isFolder)
+    if (!needsCode) {
+      sweepAside(dir, copiesOf())
+      return
+    }
+    const mark = join(dir, TIDYING_MARK)
+    writeFileSync(mark, '', { mode: 0o600 })
+    background(dir, async () => {
+      try {
+        await cleanCode()
+      } finally {
+        try { sweepAside(dir, copiesOf()) } catch {}
+        rmSync(mark, { force: true })
+      }
+    })
+    return
+  }
+  try {
+    await cleanCode()
   } finally {
-    const copies = readdirSync(dir).filter(name => /^(?:aside-.*|keeping|kept|tmp|home)$/.test(name) || (saved && name === 'code'))
-    for (const name of copies) await removeTree(join(dir, name))
+    sweepAside(dir, copiesOf())
   }
 }
+
+export const waitTidying = () => Promise.all(tidying)
 
 export function keptFor(kept, dir, { commit, install }) {
   try {
