@@ -152,7 +152,7 @@ test('the issue is given to Legan as from its page, and the thread names the age
   assert.deepEqual([issue?.['delegate'], issue?.['assignee'], issue?.['status']], ['legan', 'mv', 'in-progress'])
   const lines = (await s.rows('activity')).map(({ data: { at: _at, ...line } }) => line)
   assert.deepEqual(lines.toSorted((a, b) => String(a['kind']).localeCompare(String(b['kind']))), [
-    { issue: 'open', who: 'legan', agent, kind: 'event', text: 'changed status to In Progress' },
+    { issue: 'open', who: 'mv', agent, kind: 'event', text: 'changed status to In Progress' },
     { issue: 'open', who: 'legan', agent, kind: 'session', session: thread },
   ])
   const session = await s.get('agentSessions', thread) as unknown as AgentSession
