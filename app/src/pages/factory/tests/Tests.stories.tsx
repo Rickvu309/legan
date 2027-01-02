@@ -615,6 +615,21 @@ export const ReopenAndRecord: Story = {
 
 export const NotRecordedOnAPhone: Story = { ...phone('not-recorded') }
 
+const LOST: TestResult = { ...WAITED, id: 'lost', project: 'gone', run: 'trn-gone', case: 'tcs-gone', recordedAt: '2027-01-11T04:55:00.000Z' }
+
+export const NotRecordedRunGone: Story = {
+  ...page(RUNS, { setup: () => saveDraft(unsentKey(LOST), JSON.stringify({ result: LOST, refused: { code: 'not_found', message: 'Nothing is here.' } })) }),
+  name: 'A result whose run can’t be opened any more stays in the list of test runs, with its words, until it is discarded',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('Not recorded: you can’t open its test run any more')).toBeVisible()
+    await expect(canvas.getByText(LOST.tested.title, { selector: '.tst-lost p' })).toBeVisible()
+    await expect(canvas.getByText(LOST.note)).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: 'Discard' }))
+    await waitFor(() => expect(canvas.queryByText(/^Not recorded/)).toBeNull())
+  },
+}
+
 export const UndoStaysInTheHistory: Story = {
   ...page('/test-run/TR-2?case=TC-2'),
   name: 'Undo brings the earlier failure back, and the history shows all of it',
