@@ -8,7 +8,10 @@ const BROWSER_LANES = [...APP_BASE_LANES, 'cli']
 export const LANES = [...BROWSER_LANES, 'server', 'runner', 'site', 'docs', 'image', 'journeys', 'factory']
 export const OPT_IN_LANES = ['install', 'windows']
 const ALL_LANES = [...LANES, ...OPT_IN_LANES]
-export const SERVER_PARTS = 8
+export const SERVER_PARTS = 12
+const serverScript = name => 'server/scripts/' + name
+export const SERVER_TIMES = serverScript('seconds.json')
+const serverTestScripts = [serverScript('parts.mjs'), SERVER_TIMES, serverScript('test.mjs')]
 export const PAGES_STORIES = '^(pages|checks)-|--docs$'
 
 const appEverything = { lanes: [...BROWSER_LANES, 'site', 'journeys'], stories: 'all' }
@@ -73,7 +76,7 @@ const ROWS = [
     selects: { lanes: ['static', 'server', 'runner', 'image', 'journeys', 'factory'], stories: null },
   },
   { name: 'factory server', match: p => /^server\/src\/modules\/(factory|runs|machines)\//.test(p), selects: { lanes: ['server', 'runner', 'image', 'journeys', 'factory'], stories: null } },
-  { name: 'the parts of the server tests', match: p => ['parts.mjs', 'seconds.json', 'test.mjs'].some(f => p === 'server/scripts/' + f), selects: { lanes: ['static', 'server', 'runner', 'image', 'journeys'], stories: null } },
+  { name: 'the parts of the server tests', match: p => serverTestScripts.includes(p), selects: { lanes: ['static', 'server', 'runner', 'image', 'journeys'], stories: null } },
   { name: 'the records of connected agents, whose times the Privacy page states', match: p => /^server\/src\/modules\/mcp\/(log|served|tools\/undo)\.ts$/.test(p), selects: { lanes: ['server', 'runner', 'site', 'image', 'journeys'], stories: null } },
   { name: 'addresses the server accepts', match: p => p === 'server/src/platform/config.ts', selects: { lanes: ['server', 'runner', 'site', 'image', 'journeys'], stories: null } },
   { name: 'server', match: p => p.startsWith('server/'), selects: { lanes: ['server', 'runner', 'image', 'journeys'], stories: null } },

@@ -302,7 +302,7 @@ test('only the page session signals an invitation the person can open now', asyn
   assert.deepEqual(await session(), before)
   assert.equal(queries.mock.callCount(), 1)
   assert.equal(transactions.mock.callCount(), 0)
-  assert.equal(queries.mock.calls[0]?.arguments[0], `select a.id, a.email, m.role, w.slug, w.name, ($2::text is null and exists (
+  assert.equal(queries.mock.calls[0]?.arguments[0], `select a.id, a.email, m.role, m.factory, w.slug, w.name, ($2::text is null and exists (
   select 1 from identity_members other where other.person_id = a.id and other.account_id <> a.id
 )) as elsewhere, s.expires_at, s.extended_at, coalesce(s.signed_in_at, s.created_at) as signed_in_at, s.signed_in_origin, s.family_mark, (w.account_id is null or (m.role = 'Owner' and m.person_id = m.account_id
   and exists (select 1 from identity_workspaces w where w.account_id = m.account_id and w.shared_at is null)

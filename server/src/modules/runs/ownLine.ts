@@ -1,11 +1,13 @@
-import type { AgentId, NotNow, SourcePick, WaitingAnswer, WaitingItem, WaitingText } from '../../../../shared/index.ts'
+import type { AgentId, AgentSession, NotNow, SourcePick, WaitingAnswer, WaitingItem, WaitingText } from '../../../../shared/index.ts'
 import { HttpError, newId, type AccountId, type FileId, type MachineId, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import { backUntold, handTo, leftInside, noList, whyNotNow } from './insideTurn.ts'
+import { backUntold, handTo, leftInside, noList, whyNotNow, type CostsOf } from './insideTurn.ts'
+import type { StartGivesLess } from './judged.ts'
 import { quoteSpans, withoutQuotes } from './outsideText.ts'
 import type { Also, QuoteSource, RunView } from './store.ts'
 import { nextChange, refusalTime, REVISION, stillShown, stoppedSince, TARGET_CLOSED, type Seen } from './waitingSend.ts'
 import type { GoesOn, Hold, WaitingState } from './waiting.ts'
+import { tellRun } from './wake.ts'
 
 export const IN_ORDER = 'from_session is not null, coalesce(place, n)'
 export const WAITS = "state in ('waiting', 'own_waiting')"
@@ -45,20 +47,22 @@ type Deps = {
   hasLeft(tx: Tx, accountId: AccountId, person: AccountId): Promise<boolean>
   member(tx: Tx, accountId: AccountId, person: AccountId): Promise<void>
   hasChat(tx: Tx, accountId: AccountId, session: string): Promise<boolean>
+  factorySession(tx: Tx, reader: { workspace: AccountId; person: AccountId }, session: string, project?: string | null, factory?: boolean): Promise<void>
   mayOpen(accountId: AccountId, person: AccountId, session: string): Promise<boolean>
   issuesBehind(tx: Tx, accountId: AccountId, sent: Sent): Promise<string[]>
   targetClosed(tx: Tx, accountId: AccountId, words: Words): Promise<boolean>
   closed(tx: Tx, accountId: AccountId, words: Words): Promise<boolean>
-  costs(q: Queryable, accountId: AccountId, source: string | null): Promise<boolean | null>
+  costs: CostsOf
   resolves(accountId: AccountId, person: AccountId, session: string, sent: Sent): Promise<boolean | null>
   named(accountId: AccountId, files: readonly { fileId: FileId }[]): Promise<{ fileId: FileId; name?: string; size?: number }[]>
+  startGivesLess: StartGivesLess
   wake(tx: Tx, accountId: AccountId): Promise<unknown>
   tellRefused(tx: Tx, accountId: AccountId, session: string, message: { id: string; says: string }): Promise<void>
 }
 
 type Waiting = Words & Pick<Row, 'id' | 'session'>
 
-export type ShowLine = (tx: Tx, accountId: AccountId, session: string) => Promise<void>
+export type ShowLine = (tx: Tx, accountId: AccountId, session: string, onlyFromMain?: boolean) => Promise<void>
 
 export type OwnLine = {
   known(accountId: AccountId, person: AccountId, requestId: string): Promise<WaitingAnswer | null>
@@ -120,23 +124,47 @@ export async function pauseOwn(tx: Tx, { clock }: Pick<Platform, 'clock'>, accou
   return !!rowCount
 }
 
+export async function holdForStop(tx: Tx, accountId: AccountId, session: string, at: Date): Promise<void> {
+  await tx.query(
+    `update runs_waiting set handed_at = greatest(handed_at, let_go_at), let_go_at = least(let_go_at, $3::timestamptz - interval '1 microsecond')
+     where account_id = $1 and session_id = $2 and from_session is null and state = 'handed'`, [accountId, session, at])
+}
+
 export async function pauseBeforeStop(tx: Tx, { clock }: Pick<Platform, 'clock'>, accountId: AccountId, session: string): Promise<boolean> {
   const { rowCount } = await tx.query(
     `update runs_waiting one set paused_at = ${nextChange('$3')}, reason = 'stopped', starts_after = null where account_id = $1 and session_id = $2 and from_session is null and state = 'own_waiting' and paused_at is null
        and exists (select 1 from runs_runs where account_id = $1 and session_id = $2 and turn is null and stop_requested_at > one.let_go_at
-         and reason is distinct from 'source_closed' and coalesce(moving->>'state', 'canceled') = 'canceled')`, [accountId, session, clock.now()])
+         and reason is distinct from 'source_closed' and reason is distinct from 'factory_access_lost' and coalesce(moving->>'state', 'canceled') = 'canceled')`, [accountId, session, clock.now()])
   return !!rowCount
 }
 
-export const lineIn = (records: Pick<WorkspaceHandle, 'get' | 'mutate'>, { clock }: Pick<Platform, 'clock'>): ShowLine => async (tx, accountId, session) => {
-  if (!(await records.get(accountId, 'agentSessions', session, { tx }))?.data) return
-  await records.mutate(accountId, 'server:runs', [{ mutationId: `runs:line:${newId('line', clock.now().getTime())}`, collection: 'agentSessions', id: session, op: 'patch', data: { line: await ownItems(tx, accountId, session) } }], { tx })
+type FromMain = NonNullable<AgentSession['fromMain']>
+
+async function waitFromMain(q: Queryable, accountId: AccountId, session: string, main: unknown): Promise<FromMain | null> {
+  if (typeof main !== 'string') return null
+  const { rows: [count] } = await q.query<FromMain>(
+    `select count(*) filter (where state = 'waiting')::int as later, count(*) filter (where state = 'handed')::int as next from runs_waiting
+     where account_id = $1 and session_id = $2 and from_session = $3 and written_by->>'by' = 'agent' and leaves_at is null and state in ('waiting', 'handed')`, [accountId, session, main])
+  return count && count.later + count.next > 0 ? count : null
 }
 
-export async function forgetPerson(tx: Tx, { clock }: Pick<Platform, 'clock'>, show: ShowLine, accountId: AccountId, person: AccountId): Promise<void> {
+export const lineIn = (records: Pick<WorkspaceHandle, 'get' | 'mutate'>, { clock }: Pick<Platform, 'clock'>): ShowLine => async (tx, accountId, session, onlyFromMain = false) => {
+  const data = (await records.get(accountId, 'agentSessions', session, { tx }))?.data
+  if (!data) return
+  const shown = (data['fromMain'] ?? null) as FromMain | null
+  const fromMain = await waitFromMain(tx, accountId, session, data['parent'])
+  const isShown = shown?.later === fromMain?.later && shown?.next === fromMain?.next
+  if (onlyFromMain && isShown) return
+  await records.mutate(accountId, 'server:runs', [{ mutationId: `runs:line:${newId('line', clock.now().getTime())}`, collection: 'agentSessions', id: session, op: 'patch', data: { ...(!onlyFromMain && { line: await ownItems(tx, accountId, session) }), ...(!isShown && { fromMain }) } }], { tx })
+}
+
+export async function forgetPerson(tx: Tx, { clock }: Pick<Platform, 'clock'>, show: ShowLine, accountId: AccountId, person: AccountId, withFactory = false): Promise<void> {
   const { rows } = await tx.query<{ session: string }>(
-    `update runs_waiting set message = '', sent = null, said = null, reason = case when state = 'stopped' then reason else 'starter_left' end, state = 'stopped', ended_at = coalesce(ended_at, $3)
-     where account_id = $1 and person_id = $2 and from_session is null and (state in ('own_waiting', 'refused', 'stopped') or ${IN_TURN}) returning session_id as session`, [accountId, person, clock.now()])
+    `update runs_waiting w set message = '', sent = null, said = null, reason = case when state = 'stopped' then reason
+       when $4 and exists (select 1 from runs_runs r where r.account_id = w.account_id and r.session_id = w.session_id
+         and r.started_by = w.person_id and r.factory is not null) then 'factory_access_lost' else 'starter_left' end,
+       state = 'stopped', ended_at = coalesce(ended_at, $3)
+     where account_id = $1 and person_id = $2 and from_session is null and (state in ('own_waiting', 'refused', 'stopped') or ${IN_TURN}) returning session_id as session`, [accountId, person, clock.now(), withFactory])
   for (const session of new Set(rows.map(row => row.session))) await show(tx, accountId, session)
 }
 
@@ -163,16 +191,22 @@ async function replaces(tx: Tx, accountId: AccountId, person: AccountId, session
   return rows.length > 0
 }
 
+const STAYS = "state = 'handed' and exists (select 1 from runs_runs r where r.id = runs_waiting.run_id and r.messages_stay)"
+const staysWithAgent = () => new HttpError(409, 'already_given', 'Legan’s agent already has this message, so it can’t be taken back.')
 const alreadyGiven = () => new HttpError(409, 'already_given', 'Legan’s agent already has this message, so it can’t be changed. Take it back first, or write a new one.')
 
 async function mustBeNewest(tx: Tx, accountId: AccountId, { person, session, requestId, insteadOf }: Placed): Promise<void> {
   if (await replaces(tx, accountId, person, session, [requestId], [requestId])) throw new HttpError(409, 'taken_back', 'You took this message back.')
   if (await replaces(tx, accountId, person, session, insteadOf, [requestId, ...insteadOf])) throw new HttpError(409, 'edited_elsewhere', 'You already changed this message in another window. This text wasn’t sent.')
-  const { rows } = await tx.query("select 1 from runs_waiting where account_id = $1 and session_id = $2 and person_id = $3 and from_session is null and request_key = any($4) and state in ('handed', 'read') limit 1", [accountId, session, person, insteadOf])
+  const { rows } = await tx.query<{ stays: boolean }>(`select ${STAYS} as stays from runs_waiting where account_id = $1 and session_id = $2 and person_id = $3 and from_session is null and request_key = any($4) and state in ('handed', 'read')`, [accountId, session, person, insteadOf])
+  if (rows.some(row => row.stays)) throw staysWithAgent()
   if (rows.length) throw alreadyGiven()
 }
 
-export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, show, hasLeft, member, hasChat, mayOpen, issuesBehind, targetClosed, closed, costs, resolves, named, wake, tellRefused }: Deps): OwnLine {
+export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, show, hasLeft, member, hasChat, mayOpen, factorySession, issuesBehind, targetClosed, closed, costs, resolves, named, startGivesLess, wake, tellRefused }: Deps): OwnLine {
+  const checkFactory = (tx: Tx, accountId: AccountId, row: Row) =>
+    factorySession(tx, { workspace: accountId, person: row.person }, row.session, row.sent?.projectId, !!row.sent?.factory)
+
   const isClosed = async (tx: Tx, accountId: AccountId, words: Words) => quoteSpans(words.message, true).length > 0 && await closed(tx, accountId, words)
 
   const says = async (tx: Tx, accountId: AccountId, words: Words, { code, message }: Refusal): Promise<Refusal> =>
@@ -224,7 +258,7 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
   }
 
   async function tryNow(tx: Tx, accountId: AccountId, row: Row, run: RunId): Promise<void> {
-    const why = await whyNotNow(tx, config.messagesNow, accountId, run, row.message, row.sent, source => costs(tx, accountId, source))
+    const why = await whyNotNow(tx, config.messagesNow, accountId, run, row.message, row.sent, source => costs(tx, accountId, source)) ?? (await startGivesLess(tx, accountId, run) ? 'agent' : null)
     if (why) return void await tx.query('update runs_waiting set not_now = $3 where account_id = $1 and id = $2', [accountId, row.id, why])
     await handTo(tx, { clock }, accountId, row.id, run)
     await wake(tx, accountId)
@@ -237,6 +271,7 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
       const row = await byKey(db, accountId, requestId)
       if (!row) return null
       if (row.person !== person) throw notFound()
+      await db.tx(tx => checkFactory(tx, accountId, row))
       return answerOf(row)
     },
 
@@ -259,9 +294,13 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
       return db.tx(async tx => {
         await member(tx, accountId, person)
         const last = await hold(tx, accountId, session)
+        await factorySession(tx, { workspace: accountId, person }, session, sent.projectId, !!sent.factory)
         const known = await byKey(tx, accountId, requestId)
         if (known && known.person !== person) throw notFound()
-        if (known) return answerOf(known)
+        if (known) {
+          await checkFactory(tx, accountId, known)
+          return answerOf(known)
+        }
         const paused = await stoppedSince(tx, accountId, session, placed.duringRun)
         if (!last || last.person !== person || last.work || (!paused && last.state === 'waiting_input') || !await hasChat(tx, accountId, session) || await runOf(tx, accountId, person, [requestId])) return null
         if (insteadOf.length && await runOf(tx, accountId, person, insteadOf)) throw new HttpError(409, 'start_arrived', 'Legan already has this message. This chat shows it in a moment.')
@@ -274,6 +313,7 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
           [newId('wait', clock.now().getTime()), accountId, session, person, requestId, message, JSON.stringify({ ...sent, costs: costsNow, ...(quoteSpans(message, true).length > 0 && { issues: await issuesBehind(tx, accountId, sent) }) }), place, clock.now(), insteadOf, paused ? clock.now() : null, paused ? 'stopped' : null])
         if (!row) throw notFound()
         if (now && !paused) await tryNow(tx, accountId, row, last.id)
+        await tellRun(tx, last.id)
         await goesOn(tx, accountId, session, last, true)
         return changed(tx, accountId, row)
       })
@@ -281,6 +321,7 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
 
     async send(accountId, person, id, seen) {
       const before = await own(db, accountId, person, id)
+      await db.tx(tx => checkFactory(tx, accountId, before))
       const now = before.sent ? await resolves(accountId, person, before.session, before.sent).then(paid => ({ paid, no: null }), (error: unknown) => {
         if (!(error instanceof HttpError) || error.status >= 500) throw error
         return { paid: null, no: error }
@@ -289,6 +330,7 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
         await member(tx, accountId, person)
         const last = await hold(tx, accountId, before.session)
         const row = await own(tx, accountId, person, id)
+        await checkFactory(tx, accountId, row)
         if (unlisted(row) || !stillShown(answerOf(row), seen)) return changed(tx, accountId, row)
         if (row.reason === 'costs_now' && !seen) {
           await tx.query(`update runs_waiting set said = $3, ${refusalTime('$4')} where account_id = $1 and id = $2`, [accountId, id, RELOAD_FOR_PRICE, clock.now()])
@@ -305,6 +347,7 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
         const sent = { ...row.sent, costs: now.paid ?? row.sent?.costs }
         await tx.query(`update runs_waiting set state = 'own_waiting', paused_at = null, reason = null, said = null, ended_at = null, let_go_at = ${nextChange('$4')}, run_id = null, handed_at = null, told_at = null, taken_at = null, leaves_at = null, not_now = null, sent = $3 where account_id = $1 and id = $2`, [accountId, id, JSON.stringify(sent), at])
         await goesOn(tx, accountId, row.session, last, true)
+        if (last) await tellRun(tx, last.id)
         return changed(tx, accountId, row)
       })
     },
@@ -315,6 +358,7 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
         await member(tx, accountId, person)
         const last = await hold(tx, accountId, session)
         const row = await own(tx, accountId, person, id)
+        await checkFactory(tx, accountId, row)
         if (unlisted(row) || !stillShown(answerOf(row), seen) || (row.paused && !seen)) return changed(tx, accountId, row)
         if (row.state !== 'waiting' || !last) return answerOf(row)
         await tryNow(tx, accountId, row, last.id)
@@ -329,6 +373,8 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
         await member(tx, accountId, person)
         await hold(tx, accountId, session)
         const row = await own(tx, accountId, person, id)
+        await checkFactory(tx, accountId, row)
+        if (row.state === 'handed' && (await tx.query(`select 1 from runs_waiting where id = $1 and ${STAYS}`, [id])).rowCount) throw staysWithAgent()
         const { rowCount } = await tx.query("update runs_waiting set state = 'stopped', reason = 'taken_back', ended_at = $3, starts_after = null, run_id = null where account_id = $1 and id = $2 and (state in ('own_waiting', 'refused', 'unclear') or (state = 'handed' and told_at is null)) and reason is distinct from 'chat_deleted'", [accountId, id, clock.now()])
         if (!rowCount && (row.state === 'handed' || row.state === 'read')) {
           if (!row.leaving) await tx.query('update runs_waiting set leaves_at = $3 where account_id = $1 and id = $2', [accountId, id, clock.now()])
@@ -352,6 +398,7 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
       const row = await own(db, accountId, person, id)
       if (!await mayOpen(accountId, person, row.session)) throw notFound()
       return withNames(accountId, await db.tx(async tx => {
+        await checkFactory(tx, accountId, row)
         if (unlisted(row)) {
           await hold(tx, accountId, row.session)
           await show(tx, accountId, row.session)
@@ -376,7 +423,7 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
     },
 
     async tidy() {
-      const { rowCount } = await db.query("update runs_waiting set message = '', sent = null, said = null where from_session is null and sent is not null and state = 'stopped' and ended_at < $1", [new Date(clock.now().getTime() - KEPT_MS)])
+      const { rowCount } = await db.query("update runs_waiting set message = '', sent = null, said = null where id in (select id from runs_waiting where from_session is null and sent is not null and state = 'stopped' and ended_at < $1 for update skip locked)", [new Date(clock.now().getTime() - KEPT_MS)])
       let erased = rowCount ?? 0
       const { rows: writers } = await db.query<{ accountId: AccountId; person: AccountId; session: string }>(
         `select account_id as "accountId", person_id as person, min(session_id) as session from runs_waiting where from_session is null and sent is not null group by account_id, person_id`)

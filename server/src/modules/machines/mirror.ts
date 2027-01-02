@@ -1,18 +1,18 @@
 import { isDeepStrictEqual } from 'node:util'
-import type { Computer as SharedComputer, SameComputer, ComputerAgent as PageAgent, MachineGitHub, MachineProxy, MachineRepository } from '../../../../shared/index.ts'
+import type { Computer as SharedComputer, ComputerSharing, SameComputer, ComputerAgent as PageAgent, MachineGitHub, MachineProxy, MachineRepository } from '../../../../shared/index.ts'
 import type { AccountId, MachineId, Platform, Tx } from '../../platform/index.ts'
 import { listed } from '../../platform/agents/agentList.ts'
 import { gapAt, holdsFor } from '../../platform/holders/holders.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { freshness, OFFLINE_AFTER_MS, OLD_AFTER_MS } from './freshness.ts'
-import { isBehind, stillNotTaken, updateCommand } from './install.ts'
+import { FEEDBACK_FROM, ISSUES_FROM, PULL_OPTIONS_FROM, isBehind, stillNotTaken, updateCommand } from './install.ts'
 import { holdLater } from './parts.ts'
 
 export const COLLECTION = 'computers'
 
-export type ComputerAgent = Omit<PageAgent, 'version'> & { version: string | null; forks?: true; takesMessages?: true }
+export type ComputerAgent = Omit<PageAgent, 'version'> & { version: string | null; forks?: true; takesMessages?: true; messagesStay?: true }
 
-export type Shown = Required<Omit<SharedComputer, 'id' | 'notTaken' | 'updateCommand' | 'sameAs' | 'agents'>> & { agents: ComputerAgent[] } & Pick<SharedComputer, 'notTaken' | 'updateCommand' | 'sameAs'>
+export type Shown = Required<Omit<SharedComputer, keyof ComputerSharing | 'id' | 'pullOptions' | 'readsGithub' | 'readsIssues' | 'notTaken' | 'updateCommand' | 'sameAs' | 'agents'>> & { agents: ComputerAgent[] } & Pick<SharedComputer, 'pullOptions' | 'readsGithub' | 'readsIssues' | 'notTaken' | 'updateCommand' | 'sameAs'>
 
 export type ComputerRow = {
   name: string
@@ -20,6 +20,7 @@ export type ComputerRow = {
   agents: ComputerAgent[]
   repos: MachineRepository[] | null
   commands: boolean | null
+  shared_linux?: boolean | null
   proxy: MachineProxy | null
   github: MachineGitHub | null
   last_seen_at: Date | null
@@ -30,11 +31,11 @@ export type ComputerRow = {
   at_once: number
 }
 
-export const COMPUTER_COLUMNS = 'name, os, agents, repos, commands, proxy, github, last_seen_at, looked_at, runner_version, not_taken, paused_at, at_once'
+export const COMPUTER_COLUMNS = 'name, os, agents, repos, commands, proxy, github, last_seen_at, looked_at, runner_version, not_taken, paused_at, at_once, shared_linux'
 
 export const isInstalled = ({ version, problem }: ComputerAgent): boolean => version !== null || problem !== 'missing'
 
-export const forPages = (agents: readonly ComputerAgent[]): PageAgent[] => agents.map(({ version, forks: _forks, takesMessages: _takesMessages, ...agent }) => ({ ...agent, version: version ?? '' }))
+export const forPages = (agents: readonly ComputerAgent[]): PageAgent[] => agents.map(({ version, forks: _forks, takesMessages: _takesMessages, messagesStay: _messagesStay, ...agent }) => ({ ...agent, version: version ?? '' }))
 
 export function shownComputer(row: ComputerRow, now: Date, siteOrigin: string): Shown {
   const seen = row.last_seen_at
@@ -54,6 +55,9 @@ export function shownComputer(row: ComputerRow, now: Date, siteOrigin: string): 
     proxy: row.proxy,
     github: row.github,
     runnerVersion: row.runner_version,
+    ...(!isBehind(row.runner_version, PULL_OPTIONS_FROM) && { pullOptions: true }),
+    ...(!isBehind(row.runner_version, FEEDBACK_FROM) && { readsGithub: true }),
+    ...(!isBehind(row.runner_version, ISSUES_FROM) && { readsIssues: true }),
     updateAvailable,
     ...(notTaken && { notTaken }),
     ...(updateAvailable && (!notTaken || notTaken.why === 'needs_command') && { updateCommand: updateCommand(siteOrigin, row.os) }),
@@ -61,11 +65,11 @@ export function shownComputer(row: ComputerRow, now: Date, siteOrigin: string): 
 }
 
 const SHOWN: Record<keyof Shown, true> = {
-  name: true, os: true, status: true, detailsOld: true, lastSeenAt: true, lookedAt: true, pausedAt: true, atOnce: true, agents: true, repos: true, commands: true, proxy: true, github: true, runnerVersion: true, updateAvailable: true, notTaken: true, updateCommand: true, sameAs: true,
+  name: true, os: true, status: true, detailsOld: true, lastSeenAt: true, lookedAt: true, pausedAt: true, atOnce: true, agents: true, repos: true, commands: true, proxy: true, github: true, runnerVersion: true, pullOptions: true, readsGithub: true, readsIssues: true, updateAvailable: true, notTaken: true, updateCommand: true, sameAs: true,
 }
 export const SHOWN_FIELDS: readonly string[] = Object.keys(SHOWN)
 
-type Row = ComputerRow & { owner: AccountId; account_id: AccountId; same_as: MachineId | null; revoked_at: Date | null; shown: Shown | null; shown_rev: number }
+type Row = ComputerRow & { owner: AccountId; account_id: AccountId; audience: string; audience_request: string | null; same_as: MachineId | null; revoked_at: Date | null; shown: Shown | null; shown_rev: number }
 
 const same = (a: Shown | null, b: Shown | null) => {
   if (!a || !b) return a === b
@@ -74,7 +78,7 @@ const same = (a: Shown | null, b: Shown | null) => {
 }
 
 export type Mirror = {
-  reconcile(tx: Tx, machineId: MachineId): Promise<void>
+  reconcile(tx: Tx, machineId: MachineId, audienceChanged?: boolean): Promise<void>
   sweep(): Promise<number>
 }
 
@@ -93,9 +97,9 @@ export function createMirror(platform: Platform, workspace: WorkspaceHandle): Mi
     return { id: earlier, lastSeenAt: found.last_seen_at.toISOString(), holds: found.holds, hub: found.hub }
   }
 
-  async function reconcile(tx: Tx, machineId: MachineId): Promise<void> {
+  async function reconcile(tx: Tx, machineId: MachineId, audienceChanged = false): Promise<void> {
     const { rows } = await tx.query<Row>(
-      `select account_id, coalesce(owner_id, account_id) as owner, same_as, revoked_at, shown, shown_rev, ${COMPUTER_COLUMNS} from machines_computers where id = $1 for no key update`,
+      `select account_id, coalesce(owner_id, account_id) as owner, audience, audience_request, same_as, revoked_at, shown, shown_rev, ${COMPUTER_COLUMNS} from machines_computers where id = $1 for no key update`,
       [machineId],
     )
     const row = rows[0]
@@ -104,15 +108,17 @@ export function createMirror(platform: Platform, workspace: WorkspaceHandle): Mi
     const holds = holdsFor(platform.config, row.account_id)
     const isOpen = ({ id, version }: PageAgent) => !!listed(id)?.outsideFrom && holds(id) && !gapAt(id, { os: row.os, runnerVersion: row.runner_version, version })
     const next = row.revoked_at ? null : { ...shownComputer(row, clock.now(), platform.config.siteOrigin), agents: forPages(row.agents).map(agent => ({ ...agent, ...(isOpen(agent) && { outside: true as const }) })), ...(asked && { sameAs: asked }) }
-    if (same(row.shown, next)) return
+    if (!audienceChanged && same(row.shown, next)) return
     const isTurning = row.shown?.status !== next?.status
     if (isTurning) await holdLater(tx, machineId)
     const rev = row.shown_rev + 1
     const mutationId = `machines:${machineId}:${rev}`
+    const personal = row.audience === 'person' && row.audience_request === null
+    const data = next && (personal ? next : { ...next, sharedComputer: true })
     const [result] = await workspace.mutate(
       row.account_id,
       'server:machines',
-      [next ? { mutationId, collection: COLLECTION, id: machineId, op: 'put', person: row.owner, data: next } : { mutationId, collection: COLLECTION, id: machineId, op: 'delete' }],
+      [data ? { mutationId, collection: COLLECTION, id: machineId, op: 'put', person: personal ? row.owner : null, data } : { mutationId, collection: COLLECTION, id: machineId, op: 'delete' }],
       { tx },
     )
     if (result && result.status !== 'applied' && result.status !== 'duplicate' && !(result.status === 'refused' && !next)) {

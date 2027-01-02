@@ -1,3 +1,4 @@
+import { factoryMember } from './twoPeople.ts'
 import type { Blueprint, SourcePick, WorkOrder, WorkAttempt } from '../../../../../shared/index.ts'
 import type { MachineId } from '../../../platform/index.ts'
 import { testPlatform, type TestPlatform, type TestPlatformOptions } from '../../../platform/testing/index.ts'
@@ -11,6 +12,7 @@ import { setupPresses } from './presses.ts'
 type Data = Record<string, unknown>
 
 export type Built = {
+  member(person: TestSignIn['accountId']): Promise<{ desk: Built['desk']; close(): Promise<number> }>
   person: TestSignIn
   records: WorkspaceHandle
   platform: TestPlatform
@@ -38,12 +40,19 @@ export type Built = {
 }
 
 export async function builtFrom(options: Pick<TestPlatformOptions, 'mcp' | 'every' | 'limitHold'>): Promise<Built> {
-  const { id: firstOrder, call, claimed, attemptOf, turn, mayBuild, person, records, blueprint, desk, pick, add, post, sync, record, orderOf, marks, runs, inTx, platform: first } = await setupPresses(options.limitHold ? { limitHold: options.limitHold } : {})
+  const s = await setupPresses(options.limitHold ? { limitHold: options.limitHold } : {})
+  const { id: firstOrder, call, claimed, attemptOf, turn, mayBuild, person, records, blueprint, desk, pick, add, post, sync, record, orderOf, marks, runs, inTx, platform: first } = s
   const platform = await testPlatform({ ...options, database: first.database, start: first.clock.now() })
   platform.mayBuild(person.accountId)
   return {
     person, records, platform: { ...platform, files: first.files }, blueprint, desk, pick, sync, orderOf, marks,
     id: firstOrder, add, claimed, attemptOf, post, turn, mayBuild,
+    async member(who) {
+      await factoryMember(s, who)
+      platform.config.factoryMembersFor = new Set([person.accountId])
+      const memberDesk = await s.computer(person, 'Laptop', undefined, who)
+      return { desk: memberDesk, close: async () => (await call(person, 'PATCH', '/members/' + who, { factory: false })).status }
+    },
     async atOnce(n) {
       const answer = await call(person, 'PUT', `/machines/${desk.machineId}/at-once`, { atOnce: n })
       if (answer.status !== 200) throw new Error('The computer limit could not be set.')

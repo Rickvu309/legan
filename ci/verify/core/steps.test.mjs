@@ -20,6 +20,7 @@ const EXAMPLES = {
   'kept-page held|answers': ['kept-page held', { verb: 'kept-page', held: true }],
   'see-later <text>': ['see-later Can be used', { verb: 'see-later', text: 'Can be used' }],
   'see-after <earlier> = <words>': ['see-after Why did it stop? = stopped', { verb: 'see-after', earlier: 'Why did it stop?', text: 'stopped' }],
+  'see-within <seconds> <text>': ['see-within 15 Oat milk', { verb: 'see-within', seconds: 15, text: 'Oat milk' }],
   'see-once <text>': ['see-once Oat milk', { verb: 'see-once', text: 'Oat milk' }],
   'still-open': ['still-open', { verb: 'still-open' }],
   [`address ${AT}`]: ['address task', { verb: 'address', at: 'task' }],
@@ -41,6 +42,7 @@ const EXAMPLES = {
   'same-computer': ['same-computer', { verb: 'same-computer' }],
   'agent-finish': ['agent-finish', { verb: 'agent-finish' }],
   'agent-reads': ['agent-reads', { verb: 'agent-reads' }],
+  'delete-chat': ['delete-chat', { verb: 'delete-chat' }],
   'clock +<n>m|h|d': ['clock +2d', { verb: 'clock', ms: 172_800_000 }],
   'click <role> <name>': ['click button More destinations', { verb: 'click', role: 'button', name: 'More destinations' }],
   'fill <role> <name> = <text>': ['fill textbox Workspace name = Verify Coffee', { verb: 'fill', role: 'textbox', name: 'Workspace name', text: 'Verify Coffee' }],
@@ -76,6 +78,7 @@ const EXAMPLES = {
   'subagents-on': ['subagents-on', { verb: 'subagents-on' }],
   'grok-on': ['grok-on', { verb: 'grok-on' }],
   'messages-now-on': ['messages-now-on', { verb: 'messages-now-on' }],
+  'shared-on': ['shared-on', { verb: 'shared-on' }],
   woken: ['woken', { verb: 'woken' }],
   'every-pair-talks': ['every-pair-talks', { verb: 'every-pair-talks' }],
   'silence-over': ['silence-over', { verb: 'silence-over' }],
@@ -253,7 +256,8 @@ test('the steps say which stack they need', () => {
   assert.deepEqual(needs('subagents-on', 'sign-in'), { twoAddresses: false, invitations: false, switches: ['subagents'] })
   assert.deepEqual(needs('grok-on', 'subagents-on').switches, ['subagents', 'grok'])
   assert.deepEqual(needs('messages-now-on').switches, ['messages-now'])
+  assert.deepEqual(needs('shared-on').switches, ['addresses'])
   assert.deepEqual(needs('sign-in', 'snapshot-unchanged'), { twoAddresses: true, invitations: false })
-  assert.deepEqual(journeyNames().filter(name => needs(...forAgent(readSteps(stepsFile(name)), false)).invitations), ['invitations'])
+  assert.deepEqual(journeyNames().filter(name => needs(...forAgent(readSteps(stepsFile(name)), false)).invitations), ['factory-member', 'invitations', 'share-a-computer'])
   assert.throws(() => parseStep('server-refuses workspace'), /reads as server-refuses \{link\}/)
 })

@@ -220,3 +220,67 @@ test('only the person who started a chat allows the web there, and not for work 
   assert.equal(await s.write(null, 'patch', 'agentSessions', 'chat', { outside: null }), 'server_owned')
   assert.equal((await s.data('agentSessions', 'chat'))['web'], undefined)
 })
+
+for (const way of ['quote', 'takeover', 'work'] as const) test(`${way} counts later words of an agent in the source project when the computer takes the turn`, async () => {
+  const s = await setup()
+  await s.project('origin')
+  const { run } = await s.work({ projectId: 'origin' }, {})
+  const chat = { sessionId: 'receiving' }
+  const via = way === 'quote' ? { quote: [{ run: run.id, document: null }], message: 'Read\n\n> **Words**' }
+    : way === 'work' ? { writtenBy: { by: 'agent' as const, run: run.id } } : { carries: [run.id] }
+  await s.issue('MAIL', { outside: true })
+  assert.deepEqual(await s.sends({ ...chat, ...via, sources: ['MAIL'] }), HELD)
+  assert.equal(await s.allow('/api/runs/chats/receiving/web'), 200)
+  const waiting = await s.runs.start(s.accountId, { startedBy: s.accountId, agent: 'claude', message: 'Continue', ...chat })
+  assert.equal(waiting.web, true)
+  s.minute()
+  assert.equal(await s.write(agent, 'patch', 'projects', 'origin', { summary: 'New words' }), 'applied')
+  assert.deepEqual(await s.runner.poll(), [])
+  const spec = await s.runner.claim()
+  assert.deepEqual([spec.id, spec.mode, spec.web], [waiting.id, ...HELD])
+  await s.runner.finish(spec, {})
+  assert.deepEqual(await s.sends(chat), HELD)
+})
+
+test('a file copied from a document keeps the date of its agent words in the chat decision', async () => {
+  const s = await setup()
+  await s.newDocument(s.browser, 'brief', { title: 'Brief', body: BODY })
+  const file = await s.files.put(s.accountId, { name: 'brief.md', body: new TextEncoder().encode('Brief'), source: 'export' })
+  await s.issue('MAIL', { outside: true })
+  const chat = { sessionId: 'files' }
+  assert.deepEqual(await s.sends({ ...chat, sources: ['MAIL'], inputs: [{ fileId: file.id, path: 'inputs/brief.md', document: 'brief' }] }), HELD)
+  assert.equal(await s.allow('/api/runs/chats/files/web'), 200)
+  s.minute()
+  assert.equal(await s.write(agent, 'patch', 'documents', 'brief', { title: 'Changed' }), 'applied')
+  assert.deepEqual(await s.sends(chat), HELD)
+})
+
+for (const again of [false, true]) test(`an agent edit during the ${again ? 'second' : 'first'} handoff ends the web permission before work starts`, async t => {
+  const s = await setup()
+  await s.project('plan', { outside: true })
+  const chat = { sessionId: 'handoff', projectId: 'plan' }
+  await s.sends(chat)
+  assert.equal(await s.allow('/api/runs/chats/handoff/web'), 200)
+  const waiting = await s.runs.start(s.accountId, { startedBy: s.accountId, agent: 'claude', message: 'Read', ...chat })
+  assert.equal(waiting.web, true)
+  if (again) {
+    assert.equal((await s.runner.claim()).web, true)
+    s.clock.advance(20_000)
+  }
+  let edited = false
+  const { list } = s.records
+  t.mock.method(s.records, 'list', async (...args: Parameters<typeof list>) => {
+    const result = await list(...args)
+    if (!edited && args[1] === 'projects' && args[2]?.fields?.includes('agentWords')) {
+      edited = true
+      s.minute()
+      assert.equal(await s.write(agent, 'patch', 'projects', 'plan', { summary: 'Edited' }), 'applied')
+    }
+    return result
+  })
+  assert.deepEqual(await s.runner.poll(), [])
+  assert.ok(edited)
+  assert.deepEqual(await s.runner.poll(), [])
+  const spec = await s.runner.claim()
+  assert.deepEqual([spec.id, spec.mode, spec.web], [waiting.id, ...HELD])
+})

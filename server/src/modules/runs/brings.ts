@@ -2,22 +2,32 @@ import { HttpError, type AccountId, type Queryable, type RunId, type Tx } from '
 import type { RunFile } from './context.ts'
 import { cleaned, outsideBlock } from './outsideText.ts'
 import type { notHeldBy } from './reach.ts'
+import type { Writer } from './carried.ts'
+import type { RunRow } from './store.ts'
+import type { WaitingMessage } from './waiting.ts'
 
 export type BringHow = 'keep_the_web' | 'all' | 'what_it_may_read'
 export type BringTo = { accountId: AccountId; sessionId: string; person: AccountId; documentId: string | null; repeats: RunId | null }
 export type BroughtPart = { says: string; words: string | null; isAsked?: true }
-export type Brought = { rows: { run: RunId; what: string; hasWords: boolean; times?: number }[]; carries: RunId[]; files: RunFile[]; parts: BroughtPart[]; before: BroughtPart[]; notes: string[]; heldBack: boolean }
+export type Brought = { rows: { run: RunId; what: string; hasWords: boolean; times?: number; from?: readonly RunId[]; lines?: readonly string[] }[]; carries: RunId[]; files: RunFile[]; parts: BroughtPart[]; before: BroughtPart[]; notes: string[]; heldBack: boolean }
+export type BeforeIt = Pick<RunRow, 'state' | 'reason' | 'stop_requested_at'>
 export type Brings = {
-  rules(sessionId: string): string
+  answered?(tx: Tx, accountId: AccountId, sessionId: string): Promise<void>
+  rules(sessionId: string, writer: Writer, before: BeforeIt | undefined): string
   ready(to: BringTo, how: BringHow, tx?: Tx): Promise<Brought | null>
   hold(tx: Tx, to: BringTo): Promise<void>
   told(tx: Tx, to: BringTo, run: RunId, rows: Brought['rows']): Promise<void>
   again(to: BringTo, run: RunId): Promise<Pick<Brought, 'parts' | 'before' | 'carries' | 'notes'> & { withheld: RunId[] } | null>
   broughtTo(q: Queryable, accountId: AccountId, sessionId: string, run: RunId): Promise<RunId[]>
   wordsIn(q: Queryable, accountId: AccountId, turns: readonly RunId[]): Promise<{ run: RunId; behind: RunId }[]>
+  deletedIn(tx: Tx, accountId: AccountId, sessionId: string, run: RunId): Promise<RunId[]>
   leftOut(tx: Tx, accountId: AccountId, sessionId: string, run: RunId, gone: readonly string[]): Promise<void>
+  unreadAfter(sessionId: string, ended: BeforeIt): string | null
   concerns(q: Queryable, accountId: AccountId, sessionId: string): Promise<'main' | 'subagent' | null>
-  mayGoOn(q: Queryable, accountId: AccountId, sessionId: string, person: AccountId): Promise<boolean>
+  atTake(tx: Tx, accountId: AccountId, sessionId: string, writer: RunId): Promise<'goes' | 'stays' | 'back'>
+  isSubagent(q: Queryable, accountId: AccountId, sessionId: string): Promise<boolean>
+  mayGoOn(tx: Tx, accountId: AccountId, sessionId: string, person: AccountId): Promise<boolean>
+  mayRead(tx: Tx, accountId: AccountId, message: WaitingMessage, turn: { id: RunId; model: string | null }): Promise<void>
   looks(about: SubagentsLook): Promise<void>
 }
 

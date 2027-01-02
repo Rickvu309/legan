@@ -81,7 +81,7 @@ export function readiness(computer: Partial<Pick<Computer, 'agents' | 'os' | 'st
 }
 
 export function State({ tone, children }: { tone: Tone; children: ReactNode }) {
-  return <span className="pc-state"><Badge dot tone={tone} />{children}</span>
+  return <span className="pc-state" data-tone={tone}><Badge dot tone={tone} /><span>{children}</span></span>
 }
 
 export type DetailProps = { computer: Computer }

@@ -15,7 +15,7 @@ export const waitingKinds: Kinds = ({ records, needs, runs }: Pick<Parts, 'recor
     app: 'office',
     async find(asked, { workspace, person }) {
       if (asked.kind !== 'waiting') return async () => []
-      const all = await needs.list(workspace, null, person)
+      const all = await needs.list(workspace, null, { workspace, person })
       return async (scope, tx) => {
         const chatsClosed = await runs.search.onlyNamed(tx, workspace)
         const projects = await openProjects(tx, scope)

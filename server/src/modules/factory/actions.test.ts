@@ -169,7 +169,6 @@ test('a call from code is let in exactly when the page would be, and anyone else
   const p = await planned(s)
   const marks = await s.marks(s.who, p.blueprint.id)
   await s.settle()
-  const kept = await s.kept()
   const members = membersFor(db, home)
   await members.allowSeveral()
   const reads = guarded(s.store, { title: async (_tx: Tx, _caller: Caller, id: string) => `read ${id}` })
@@ -185,7 +184,12 @@ test('a call from code is let in exactly when the page would be, and anyone else
   }
   const pageStatus = async (who: TestSignIn, requestId: string) =>
     (await s.request('/api/factory/requirements', { method: 'POST', headers: { ...who.headers, 'x-legan-workspace': home }, body: JSON.stringify(spec(requestId)) })).status
-  for (const role of ['Owner', 'Admin', 'Member', 'Guest', null] as const) {
+  const owner = await s.person('second-owner@example.test')
+  await members.join(owner.accountId, 'Owner')
+  assert.equal(await pageStatus(owner, 'page-second'), 200)
+  await s.plan.createRequirement(s.agentOf('second', 'Client', owner.accountId), spec('second'))
+  const kept = await s.kept()
+  for (const role of ['Admin', 'Member', 'Guest', null] as const) {
     const other = await s.person(`other-${role ?? 'stranger'}@example.test`)
     if (role) await members.join(other.accountId, role)
     assert.equal(await pageStatus(other, `page-${role}`), 404, String(role))
@@ -204,13 +208,58 @@ test('a call from code is let in exactly when the page would be, and anyone else
   }
 })
 
+test('a Member needs the Factory and the project through both the page and a connection, including while a step waits', async t => {
+  const s = await connected(t)
+  const home = s.who.accountId
+  const { db, config } = s.platform
+  config.invitesOpenFor = new Set([home])
+  config.factoryMembersFor = new Set([home])
+  await s.settle()
+  const who = await s.person('member@example.test')
+  const members = membersFor(db, home)
+  await members.allowSeveral()
+  await members.join(who.accountId, 'Member')
+  const member = { ...who, headers: { ...who.headers, 'x-legan-workspace': home } }
+  const agent = s.agentOf('member', 'Client', who.accountId)
+  const page = async () => (await s.call(member, 'POST', '/factory/requirements', spec('page'))).status
+  const step = (id: string) => s.plan.createRequirement(agent, spec(id))
+  const denied = async () => {
+    assert.equal(await page(), 404)
+    await assert.rejects(step('kept'), MISSING)
+  }
+  await denied()
+  assert.equal((await s.call(s.who, 'PATCH', '/members/' + who.accountId, { factory: true })).status, 200)
+  await denied()
+  assert.equal((await s.sync(s.who, { mutationId: 'team', collection: 'teams', id: 'studio', op: 'put', data: { name: 'Studio', access: 'open', members: [home] } }))?.status, 'applied')
+  assert.equal((await s.sync(s.who, { mutationId: 'share', collection: 'projects', id: 'portal', op: 'patch', data: { team: 'studio' } }))?.status, 'applied')
+  assert.equal((await s.call(s.who, 'PATCH', '/members/' + who.accountId, { factory: false })).status, 200)
+  await denied()
+  assert.equal((await s.call(s.who, 'PATCH', '/members/' + who.accountId, { factory: true })).status, 200)
+  assert.equal(await page(), 200)
+  const made = await step('kept')
+  assert.equal((await step('kept')).id, made.id)
+  const kept = await s.kept()
+  let asked: Promise<unknown> | undefined
+  await db.tx(async tx => {
+    await LOCKS.workspace(tx, home)
+    asked = step('waiting')
+    asked.catch(() => {})
+    await untilWaiting(s.platform, 1)
+    await membersFor(tx, home).leave(who.accountId)
+  })
+  assert.ok(asked)
+  await assert.rejects(asked, MISSING)
+  await denied()
+  assert.equal(await s.kept(), kept)
+})
+
 test('a store that was given no rule lets no caller from code in, and pages go on', async t => {
   const s = await connected(t)
   const bare = createStore(s.platform, s.records)
   await assert.rejects(s.platform.db.tx(tx => bare.letIn(tx, s.page)), MISSING)
-  await assert.rejects(bare.once(s.agent, 'bare', async () => 'made', { about: { projects: ['portal'] } }), MISSING)
+  await assert.rejects(bare.onceFor(s.agent, {}, 'bare', async () => 'made'), MISSING)
   assert.equal(await s.kept(), '0')
-  assert.equal(await bare.once(s.page, 'bare', async () => 'made', { about: { projects: ['portal'] } }), 'made')
+  assert.equal(await bare.onceFor(s.page, {}, 'bare', async () => 'made'), 'made')
 })
 
 test('a connection that ended hears so before anyone looks at the role', async t => {

@@ -1,6 +1,7 @@
 sign-in
 subagents-on
 grok-on
+messages-now-on
 go /router
 drawn
 click button Add computer
@@ -22,7 +23,7 @@ drawn
 click switch Let agents start sub-agents
 find switch ~Codex,
 find switch ~Grok Build,
-see Sub-agents can use it after you choose it once yourself.
+see Use it in a chat first or set it as a default in Router.
 go /router
 drawn
 click button Sub-agents: Let the agent choose

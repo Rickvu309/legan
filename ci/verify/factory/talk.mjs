@@ -1,20 +1,23 @@
-export const ASKERS = ['asks', 'reviews', 'insists', 'stopped', 'queues']
+export const ASKERS = ['asks', 'files', 'reviews', 'insists', 'stopped', 'queues']
 
 export function talkStep(prompt) {
   const asked = / wrote the question, not the person and not Legan\.[^\n]*\n(The question|The text to review, or what changed):\n/.exec(prompt)?.[1]
   if (asked) return asked === 'The question' ? 'answers' : 'checks'
   if (/^chat-[^\n]* has answered your question\.[^\n]* Its answer:/m.test(prompt)) return 'goes_on'
   if (/^About the chats that you asked\. Legan wrote these lines/m.test(prompt)) return 'hears'
-  return /\[stand-in:talk:(keeps|asks|reviews|insists|stopped|queues)\\?\]/.exec(prompt)?.[1] ?? null
+  return /\[stand-in:talk:(keeps|asks|files|reviews|insists|stopped|queues)\\?\]/.exec(prompt)?.[1] ?? null
 }
 
 export async function talk(step, { prompt, use, remembered }) {
   if (step === 'keeps') return 'I keep both in mind.'
   if (step === 'goes_on') return `Later: ${/^The \w+ is in box \d+\.$/m.exec(prompt.slice(prompt.indexOf(' Its answer:')))?.[0]}`
   if (step === 'answers') {
+    const files = [...prompt.matchAll(/^The file “([^”]+)”:\n(?:[^<\n][^\n]*\n)?<<<[^\n]*\n([^\n]+)/gm)]
+    if (files.length) return files.map(([, name, line]) => `${name} begins with “${line}”.`).join(' ')
     const [, goods, shop, isSlow] = /^Where is the (\w+) in the shop (\w+)\?( Take 47 seconds\.)?$/m.exec(prompt.slice(prompt.lastIndexOf('\nThe question:\n'))) ?? []
     if (isSlow) await new Promise(done => setTimeout(done, 47_000))
-    const told = new RegExp(`Remember the shop ${shop}: .*`).exec(remembered)?.[0] ?? ''
+    const saved = prompt.includes('\nThe conversation:\n') ? prompt.slice(prompt.indexOf('\nThe conversation:\n')) : ''
+    const told = new RegExp(`Remember the shop ${shop}: .*`).exec(remembered || saved)?.[0] ?? ''
     const place = new RegExp(`the ${goods} is in (box \\d+)`).exec(told)?.[1]
     return place ? `The ${goods} is in ${place}.` : 'Nobody told me that in this conversation.'
   }
@@ -30,14 +33,21 @@ export async function talk(step, { prompt, use, remembered }) {
   }
   if (step === 'hears') return `I heard: ${/^chat-[a-z0-9]+ [^\n]+/m.exec(prompt.slice(prompt.lastIndexOf('About the chats that you asked.')))?.[0] ?? 'nothing'}`
   const shop = /about the shop (\w+)/.exec(prompt)[1]
-  const words = step === 'asks' ? `Remember the shop ${shop}` : `An offer for the shop ${shop} needs`
+  const isTold = step === 'asks' || step === 'files'
+  const words = isTold ? `Remember the shop ${shop}` : `An offer for the shop ${shop} needs`
   const found = await use('find_chats', { words })
-  const name = /\b(chat-[a-z0-9]{1,8}) ·/.exec(found.split('\n\n').find(chat => chat.includes(step === 'asks' ? `${words}:` : words)))?.[1]
+  const name = /\b(chat-[a-z0-9]{1,8}) ·/.exec(found.split('\n\n').find(chat => chat.includes(isTold ? `${words}:` : words)))?.[1]
   if (!name) throw new Error(`find_chats has no chat with “${words}”`)
   if (/ It needs long for its answer\.$/m.test(prompt)) {
     const said = await use('message_chat', { messages: [{ chat: name, message: `Where is the tea in the shop ${shop}? Take 47 seconds.`, kind: 'ask' }] })
     if (!said.startsWith(`${name} has the question, but no answer yet.`)) throw new Error(said)
     return 'I go on when the answer is there.'
+  }
+  if (step === 'files') {
+    const files = / with the files (\S+) and (\S+)\.$/m.exec(prompt).slice(1)
+    const said = await use('message_chat', { messages: [{ chat: name, message: 'How does each of these files begin?', kind: 'ask', files }] })
+    if (!said.startsWith(`${name} answered.`)) throw new Error(said)
+    return `From that chat: ${said.slice(said.indexOf('\n\n')).trim()}`
   }
   if (step !== 'asks') {
     const send = (message, kind = 'review') => use('message_chat', { messages: [{ chat: name, message, kind }] })

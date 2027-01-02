@@ -72,6 +72,16 @@ for (const [what, end] of Object.entries(ends)) {
   })
 }
 
+test('a message to a sub-agent whose answer an earlier server kept only as a note: the same id gets the whole answer with that note', async () => {
+  const { s, main, sub } = await family()
+  const first = await call(s, main, 'message_chat', NEXT)
+  for (const [note, said] of [['It runs with another model.', first.replace('has its next task.', 'has its next task. It runs with another model.')], ['', first]] as const) {
+    await s.platform.db.query('update subagents_runs set calls = (select jsonb_object_agg(key, $1::text) from jsonb_each(calls)) where calls <> $2', [note, '{}'])
+    assert.equal(await call(s, main, 'message_chat', NEXT), said)
+  }
+  assert.deepEqual([await count(s, sub.session), await sent(s)], [1, 1])
+})
+
 test('work taken back in between: the same id says what it said and sends nothing, and the same id of the taking back takes nothing that came later', async () => {
   const { s, main } = await workplace()
   const busy = await asker(s, { sessionId: TO, message: 'Go' })
@@ -248,7 +258,7 @@ test('the tools that act say that their id may come again, and a tool says so on
   assert.deepEqual(tools.filter(({ _meta: meta }) => meta?.['legan/repeats'] === 'same-id').map(({ name }) => name).toSorted(), ['message_chat', 'start_subagent', 'stop_subagent'])
   assert.deepEqual(tools.filter(({ annotations }) => !annotations.readOnlyHint).map(({ name }) => name).toSorted(), ['message_chat', 'start_subagent', 'stop_subagent', 'suggest_move'])
   assert.ok(tools.every(({ annotations }) => !('idempotentHint' in annotations)))
-  assert.deepEqual(tools.flatMap(({ name, _meta: meta }) => (meta?.['legan/files'] ? [[name, meta['legan/files']]] : [])), [['start_subagent', 'subagents']])
+  assert.deepEqual(tools.flatMap(({ name, _meta: meta }) => (meta?.['legan/files'] ? [[name, meta['legan/files']]] : [])).toSorted(), [['message_chat', 'messages'], ['start_subagent', 'subagents']])
   const plain = tool('send', 'Send it', { reads: false, input: z.strictObject({}), use: async () => 'sent' })
   assert.ok(!JSON.stringify(await answerTools(JSON.stringify({ id: 1, method: 'tools/list' }), [plain])).includes('repeats'))
 })
@@ -257,9 +267,9 @@ test('a runner that says it sent the files is believed, and any other word or no
   const s = await office()
   const main = await asker(s, { inputs: [await s.file('plan.md')] })
   const start = (key: string, more?: Record<string, string>) => call(s, main, 'start_subagent', { subagents: [{ key, title: key, task: TASK, files: ['plan.md'] }] }, null, more)
-  assert.match(await start('one'), /plan\.md.* went along as it was when this turn began/)
-  assert.match(await start('two', { 'legan-files': 'yes' }), /went along as it was/)
-  assert.doesNotMatch(await start('three', { 'legan-files': 'sent' }), /went along as it was/)
+  assert.match(await start('one'), /plan\.md.* went along as Legan last had it\. If you changed it a moment ago, that change may be missing/)
+  assert.match(await start('two', { 'legan-files': 'yes' }), /went along/)
+  assert.doesNotMatch(await start('three', { 'legan-files': 'sent' }), /went along/)
 })
 
 test('without an id everything goes as before', async () => {

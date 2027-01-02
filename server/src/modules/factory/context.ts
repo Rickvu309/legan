@@ -16,7 +16,6 @@ import type { Orders } from './workOrders.ts'
 
 export type Factory = {
   platform: Platform
-  requireAccount(c: Context<Env>): Promise<AccountId>
   requireReader(c: Context<Env>): Promise<Reader>
   records: WorkspaceHandle
   files: FilesHandle

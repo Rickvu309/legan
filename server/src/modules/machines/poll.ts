@@ -33,7 +33,8 @@ const agentSchema = z.object({
   models: z.array(modelName).max(50).optional().catch(undefined),
   forks: z.boolean().optional().catch(undefined),
   takesMessages: z.boolean().optional().catch(undefined),
-}).refine(({ version, problem }) => version !== null || NEEDS_NO_VERSION.has(problem), 'A version is needed.').transform(({ models, settings, forks, takesMessages, ...agent }) => ({ ...agent, ...(settings && { settings }), ...(models?.length && { models }), ...(forks && { forks: true as const }), ...(takesMessages && { takesMessages: true as const }) }))
+  messagesStay: z.boolean().optional().catch(undefined),
+}).refine(({ version, problem }) => version !== null || NEEDS_NO_VERSION.has(problem), 'A version is needed.').transform(({ models, settings, forks, takesMessages, messagesStay, ...agent }) => ({ ...agent, ...(settings && { settings }), ...(models?.length && { models }), ...(forks && { forks: true as const }), ...(takesMessages && { takesMessages: true as const, ...(messagesStay && { messagesStay: true as const }) }) }))
 
 const repoKey = z.string().max(200).regex(/^[a-z0-9][a-z0-9.-]*(:\d{1,5})?(\/[\w~-][\w.~-]*)+$/i)
 
@@ -79,9 +80,14 @@ const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/
 
 const gitHubSchema: z.ZodType<MachineGitHub | null> = z.object({ host: z.literal('github.com'), state: z.enum(['signed_in', 'signed_out', 'no_cli']) }).nullable().catch(null)
 
+const senderSchema = z.object({ process: z.string().regex(/^[\w-]{1,64}$/), number: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER) })
+
 const silenceSchema = z.object({ why: z.enum(['asleep', 'restarted', 'not_running', 'no_internet']), agoMs: z.number().min(0) })
 
 export const pollBody = (loopback: boolean) => z.object({
+  sender: senderSchema.optional().catch(undefined),
+  sharedComputer: z.literal(true).optional().catch(undefined),
+  sharedLinux: z.boolean().optional().catch(undefined),
   agents: z.array(agentSchema).max(10),
   agentsHeld: z.array(agentId).max(10).optional().catch(undefined),
   looked: z.object({ mark: z.number().int().min(0), agoMs: z.number().int().min(0).max(LONGEST_LOOK_MS) }).optional().catch(undefined).transform(value => value ?? null),

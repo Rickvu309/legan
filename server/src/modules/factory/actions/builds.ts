@@ -3,10 +3,10 @@ import type { CheckTry, WorkAttempt, WorkOrder } from '../../../../../shared/ind
 import { HttpError, newId, type Tx } from '../../../platform/index.ts'
 import type { Reader } from '../../workspace/index.ts'
 import { keyOf, type About, type ActAs, type Builder } from '../actor.ts'
-import { CHANGED, startInput } from '../attempts.ts'
+import { attemptFor, CHANGED, startInput } from '../attempts.ts'
 import { readBuild, type BuildRead } from '../buildRead.ts'
 import { buildsOfChat, stopChatBuilds, type ChatBuilds } from '../chatBuilds.ts'
-import { requestId } from '../content.ts'
+import { recordId, requestId } from '../content.ts'
 import type { Factory } from '../context.ts'
 import { factIn } from '../feedback.ts'
 import { createJoined } from '../joined.ts'
@@ -56,17 +56,18 @@ export function createBuildActions(factory: Factory, connections: Connections): 
   const act = <T>(by: Builder, name: string, given: string, input: Action, aboutOf: (id: string, tx: Tx) => About | Promise<About>, make: (tx: Tx, id: string) => Promise<T>, options = { whileOff: true }) => {
     const id = idFrom(given)
     const { requestId: request } = actionInput.parse(input)
-    return store.onceAsked(by, `${name}:${id}:${records.replayKey(by, request)}`, tx => make(tx, id), { ...options, about: async tx => aboutOf(id, tx) })
+    return store.onceAsked(by, { about: async tx => aboutOf(id, tx) }, `${name}:${id}:${records.replayKey(by, request)}`, tx => make(tx, id), options)
   }
 
   return {
     start: async (by, given, input) => {
       const id = idFrom(given)
       const asked = startInput.parse(input)
+      await store.forAction(by, { records: [['workOrders', id]] }, async () => undefined)
       const key = `attempt:${id}:${records.replayKey(by, asked.requestId)}`
       const begin = async () => {
         const prepared = await starts.prepare(by.workspace, id, asked)
-        return store.onceAsked(by, key, tx => starts.start(tx, by.workspace, by.person, id, asked, prepared, { by }), { about: { workOrders: [id] } })
+        return store.onceAsked(by, { about: { workOrders: [id] } }, key, tx => starts.start(tx, by.workspace, by.person, id, asked, prepared, { by }))
       }
       const { answer: attempt, isNew } = await together(by, key, () => begin().catch((error: unknown) => {
         if (error instanceof HttpError && error.code === CHANGED) return begin()
@@ -76,11 +77,12 @@ export function createBuildActions(factory: Factory, connections: Connections): 
     },
     startMany: async (by, input) => {
       const asked = pressInput.parse(input)
+      await store.forAction(by, { projects: [asked.project], records: asked.orders.map(id => ['workOrders', id]) }, async () => undefined)
       const pick = runs.readPick(asked.pick)
       const key = `order-press:${records.replayKey(by, asked.requestId)}`
       const { answer, isNew } = await together(by, key, async () => {
         const prepared = await prepareAll(by.workspace, asked)
-        return store.onceAsked(by, key, tx => press(tx, by.workspace, by.person, asked, pick, prepared, by), { about: { projects: [asked.project], workOrders: asked.orders } })
+        return store.onceAsked(by, { about: { projects: [asked.project], workOrders: asked.orders } }, key, tx => press(tx, by.workspace, by.person, asked, pick, prepared, by))
       })
       return { press: answer, isNew }
     },
@@ -88,13 +90,29 @@ export function createBuildActions(factory: Factory, connections: Connections): 
       const id = idFrom(given)
       const asked = checksInput.parse(input)
       const request = records.replayKey(by, asked.requestId)
-      const { answer: attempt, isNew } = await store.onceAsked(by, `press:${id}:${request}`, tx => runChecksIn(factory, tx, by, id, { ...asked, requestId: request }), { about: { workAttempts: [id] } })
+      const { answer: attempt, isNew } = await store.onceAsked(by, { about: { workAttempts: [id] } }, `press:${id}:${request}`, async tx => attemptFor(runs, tx, by, await runChecksIn(factory, tx, by, id, { ...asked, requestId: request })))
       return { attempt, isNew }
     },
     tryChecks: async (by, input) => {
       const asked = tryInput.parse(input)
       const request = records.replayKey(by, asked.requestId)
-      const { answer: tried, isNew } = await store.onceAsked(by, `try:${request}`, tx => tryChecksIn(factory, tx, by, { ...asked, requestId: request }), { about: { computers: [asked.machine] } })
+      const { machines } = factory
+      const requireComputer = async (tx: Tx, id: string) => {
+        const { machine } = await machines.followed(tx, by.workspace, by.person, { machine: id })
+        if (!await machines.usableComputer(tx, by.workspace, by.person, machine)) throw new HttpError(409, machines.removed.reason, machines.removed.text)
+      }
+      const { answer: tried, isNew } = await store.onceAsked(by, {
+        about: { computers: [asked.machine] },
+        async resolve(tx) {
+          await requireComputer(tx, asked.machine)
+          return []
+        },
+        async replay(tx, response) {
+          const prior = z.object({ machine: recordId }).safeParse(response)
+          if (!prior.success) throw notFound()
+          if (prior.data.machine !== asked.machine) await requireComputer(tx, prior.data.machine)
+        },
+      }, `try:${request}`, tx => tryChecksIn(factory, tx, by, { ...asked, requestId: request }))
       return { tried, isNew }
     },
     stop: async (by, given, input) => {
@@ -135,14 +153,14 @@ export function createBuildActions(factory: Factory, connections: Connections): 
       }, async (tx, id) => {
         const held = by.mayBuild || by.agent ? await holds.behind(tx, by.workspace, id) : []
         for (const { order, project, repository } of held) await by.mayBuild?.(tx, { order, project, repository })
-        await holds.goOn(tx, by.workspace, id)
+        await holds.goOn(tx, by, id)
         await store.tell(tx, by.workspace, 'workOrders', held.filter(one => one.state === 'queued').map(one => one.order))
         return { hold: id }
       }, { whileOff: false })
       return { ...answer, isNew }
     },
     ...guarded(store, {
-      read: (tx: Tx, reader: Reader, id: string) => readBuild(factory, tx, reader.workspace, idFrom(id)),
+      read: (tx: Tx, reader: Reader, id: string) => readBuild(factory, tx, reader, idFrom(id)),
       ofChat: (tx: Tx, reader: Reader, chat: string) => buildsOfChat(factory, tx, reader.workspace, idFrom(chat)),
     }),
     connections(given) {

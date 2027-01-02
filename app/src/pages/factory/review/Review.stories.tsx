@@ -376,7 +376,15 @@ export const Keys: Story = {
     await userEvent.keyboard('{Control>}{Enter}{/Control}')
     const note = await decision.findByRole('textbox', { name: 'What should change?' })
     await waitFor(() => expect(note).toHaveFocus())
-    await userEvent.keyboard('Chỉ gửi một lần.{Control>}{Enter}{/Control}')
+    await userEvent.keyboard('Chỉ gửi một lần.')
+    const body = canvasElement.querySelector<HTMLElement>('.fac-rv-body')!
+    const root = within(canvasElement).getByRole('region', { name: 'Decision' }).closest('.fac-rv-root')
+    body.style.width = '390px'
+    await waitFor(() => expect(root).toHaveAttribute('data-side', 'judge'))
+    await expect(note).toHaveFocus()
+    await expect(note).toHaveValue('Chỉ gửi một lần.')
+    body.style.removeProperty('width')
+    await userEvent.keyboard('{Control>}{Enter}{/Control}')
     await waitFor(() => expect(getState().workReviews?.at(-1)?.note).toBe('Chỉ gửi một lần.'))
     await expect(getState().workReviews?.at(-1)?.criteria).toEqual([{ id: 'c1', verdict: 'unmet', note: 'Gửi hai lần.' }, { id: 'c2', verdict: 'met' }])
   },
@@ -650,3 +658,41 @@ export const LongChangeReason: Story = {
     await expect(remove.getBoundingClientRect().right).toBeLessThanOrEqual(canvasElement.clientWidth)
   },
 }
+
+function resolutionStory(empty: boolean, missing = false): Story {
+  return {
+    ...story(() => {
+      const resolution = { versions: 'versions', sides: [empty ? 'target' as const : 'both' as const], empty, target: 'main' }
+      const route = showReview({ attempts: [attempt(1, { onto: { number: 128, head: 'b'.repeat(40), resolve: true, target: 'main' }, evidence: evidence({ conflicts: ['server/schedule.ts'], resolution, checks: PASSED, files: empty ? [] : [{ path: 'server/schedule.ts', change: 'modified', added: 1, removed: 1 }], patch: 'resolution-patch' }) })] })
+      const target = 'schedule(reminder, zone)'
+      const result = empty ? target : 'schedule(reminder, delay, zone)'
+      storedTexts.put('versions', missing ? null : JSON.stringify([{ pull: 'schedule(reminder, delay)', target, result }]))
+      storedTexts.put('resolution-patch', empty ? '' : `diff --git a/server/schedule.ts b/server/schedule.ts
+--- a/server/schedule.ts
++++ b/server/schedule.ts
+@@ -1 +1 @@
+-${target}
++${result}
+`)
+      return route
+    }),
+    play: async ({ canvasElement }) => {
+      const { c } = await parts(canvasElement)
+      if (missing) await waitFor(() => expect(c.getByText('The review is incomplete. The conflict versions couldn’t be loaded.')).toBeVisible())
+      if (empty) await waitFor(() => expect(c.getByText('The pull request would change nothing')).toBeVisible())
+      await userEvent.click(await c.findByRole('button', { name: 'Compare the versions' }))
+      await waitFor(() => expect(c.getByText('Files that had conflicts')).toBeVisible())
+      if (missing) {
+        await waitFor(() => expect(c.getByText(/Couldn’t read the versions/)).toBeVisible())
+        return
+      }
+      await userEvent.click(await c.findByRole('button', { name: 'server/schedule.ts' }))
+      await waitFor(() => expect(c.getByText('schedule(reminder, delay)')).toBeVisible())
+      await waitFor(() => expect(c.getByText(empty ? /The result keeps main/ : 'schedule(reminder, delay, zone)', { selector: empty ? 'p' : 'pre' })).toBeVisible())
+    },
+  }
+}
+
+export const ResolvedConflicts: Story = resolutionStory(false)
+export const KeepsMain: Story = resolutionStory(true)
+export const MissingVersions: Story = resolutionStory(false, true)

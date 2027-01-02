@@ -63,6 +63,7 @@
       "{workspaceRoot}/server/src/modules/documents/testing/deckCopy.json",
       "{workspaceRoot}/server/src/modules/runs/index.ts",
       "{workspaceRoot}/server/src/modules/runs/issueInputs.json",
+      "{workspaceRoot}/server/src/modules/workspace/documentAccess.json",
       "{workspaceRoot}/server/src/modules/runs/states.ts",
       "{workspaceRoot}/server/src/modules/channels/index.ts",
       "{workspaceRoot}/server/src/modules/documents/docxText.ts",
@@ -93,7 +94,8 @@
       "{workspaceRoot}/site/worker/index.js",
       "{workspaceRoot}/site/worker/addresses.js",
       "{workspaceRoot}/docs-site/content/**/*",
-      "{workspaceRoot}/server/src/modules/runs/lineEnds.json"
+      "{workspaceRoot}/server/src/modules/runs/lineEnds.json",
+      "{workspaceRoot}/server/src/modules/runs/testing/leavingCases.json"
     ]
   },
   "targetDefaults": {

@@ -1,31 +1,29 @@
+export { personIn, storedPerson } from './teamAccess.ts'
+import { personIn, teamIncludes } from './teamAccess.ts'
 import type { roleOf } from './access.ts'
 import type { WebAnswer } from '../../../../shared/index.ts'
 import type { Reader, WorkspaceRecord } from './index.ts'
 import { webStands, type Carried } from './webRule.ts'
 
-type Places = Parameters<typeof roleOf>[2]
+type Places = Parameters<typeof roleOf>[2] & { factory?: boolean }
 type Subject = { reader: Reader; places: Places }
 type Reach = 'everyone' | 'owner' | 'nobody'
 type Read = Pick<WorkspaceRecord, 'collection' | 'id' | 'data'>
 type Data = NonNullable<WorkspaceRecord['data']>
 
-export const PLACED_BY_DATA: readonly string[] = ['issues', 'savedViews', 'orgViews', 'templates', 'automations']
+const FACTORY_PROJECTS: ReadonlySet<string> = new Set([
+  'requirements', 'blueprints', 'factoryRevisions', 'workOrders', 'workAttempts', 'workReviews', 'specProposals',
+  'guidanceNotes', 'workDeliveries', 'factoryPhases', 'factoryComments', 'factorySuggestions', 'testCases',
+  'testRuns', 'testResults', 'feedback', 'feedbackThemes',
+])
+export const PROJECT_PLACED: readonly string[] = ['updates', ...FACTORY_PROJECTS]
+export const PLACED_BY_DATA: readonly string[] = ['issues', 'savedViews', 'orgViews', 'templates', 'automations', ...PROJECT_PLACED]
 const PLACED_BY_KIND: readonly string[] = ['labels', 'labelGroups', 'labelMeta', 'people', 'storeValues']
-export const PLACE_FIELDS: readonly string[] = ['team', 'project', 'importedPrivate', 'owner', 'shared', 'access', 'members', 'lead']
+export const PLACE_FIELDS: readonly string[] = ['team', 'project', 'importedPrivate', 'owner', 'shared', 'access', 'members', 'lead', 'target', 'kind']
 
 const TEAM_OUTSIDE = ['name', 'key', 'icon', 'color', 'access', 'archived']
 const AUTOMATION_NAMED = ['id', 'name']
 const WORKSPACE_SHOWN = ['id', 'name', 'initials', 'slug', 'color']
-const STORED_OWNER = 'mv'
-
-export function personIn<T>(workspace: Reader['workspace'], stored: T): T | Reader['workspace'] {
-  return stored === STORED_OWNER ? workspace : stored
-}
-
-export function storedPerson(workspace: Reader['workspace'], person: Reader['person']): string {
-  return person === workspace ? STORED_OWNER : person
-}
-
 export function allowedWeb(reader: Reader, web: unknown, carried: readonly Carried[] = []): boolean {
   return !!web && typeof web === 'object' && 'by' in web && personIn(reader.workspace, web.by) === reader.person && webStands(web as WebAnswer, carried)
 }
@@ -56,6 +54,14 @@ export function namedTeamPlace(data: WorkspaceRecord['data']): { team: string | 
   return data && { team: nameIn(data['team']) }
 }
 
+export function projectRecordPlace(data: WorkspaceRecord['data']) {
+  return data && { project: nameIn(data['project']) }
+}
+
+export function updatePlace(data: WorkspaceRecord['data']) {
+  return data && { kind: data['kind'], target: nameIn(data['target']) }
+}
+
 function strictest(one: Reach, other: Reach): Reach {
   if (one === 'nobody' || other === 'nobody') return 'nobody'
   return one === 'owner' || other === 'owner' ? 'owner' : 'everyone'
@@ -63,7 +69,7 @@ function strictest(one: Reach, other: Reach): Reach {
 
 function teamLetsIn(id: string, { reader: { person }, places }: Subject): boolean {
   const team = places.teams.get(id)
-  return !!team && (team.access === 'open' || team.members.includes(person))
+  return teamIncludes(team, person)
 }
 
 function teamReach(id: unknown, subject: Subject): Reach {
@@ -77,6 +83,10 @@ function projectReach(id: unknown, subject: Subject): Reach {
   if (!project) return 'owner'
   if (subject.places.role === 'Guest' && !project.members.includes(subject.reader.person)) return 'nobody'
   return teamReach(project.team, subject)
+}
+
+function placedProjectReach(project: unknown, subject: Subject): Reach {
+  return typeof project === 'string' && subject.places.projects.has(project) ? projectReach(project, subject) : 'nobody'
 }
 
 function issueReach(data: Data, subject: Subject): Reach {
@@ -100,6 +110,18 @@ function reachOf({ collection, id, data }: Read, subject: Subject): Reach {
   const { places } = subject
   if (!data) return 'nobody'
   if (collection === 'issues') return issueReach(data, subject)
+  if (collection === 'updates') {
+    const { kind, target } = updatePlace(data)!
+    if (!target) return 'nobody'
+    if (kind === 'initiative') return 'owner'
+    return kind === 'project' ? placedProjectReach(target, subject) : 'nobody'
+  }
+  if (collection === 'checkTries') return (places.factory ?? places.role === 'Owner') ? 'everyone' : 'nobody'
+  if (FACTORY_PROJECTS.has(collection)) {
+    const { project } = projectRecordPlace(data)!
+    if (!(places.factory ?? places.role === 'Owner')) return 'nobody'
+    return project === null ? 'owner' : placedProjectReach(project, subject)
+  }
   if (collection === 'projects') return places.projects.has(id) ? projectReach(id, subject) : strictest('owner', teamReach(data['team'], subject))
   if (collection === 'savedViews' || collection === 'orgViews') return viewReach(data, subject)
   if (places.role === 'Guest') return 'nobody'
@@ -129,7 +151,8 @@ export function dataFor(record: Read, reader: Reader, places: Places): Workspace
       const teams = [...places.teams].flatMap(([team, place]) => place.members.includes(reader.person) ? [team] : [])
       return { ...data, teams: teams.toSorted() }
     }
-    if (Array.isArray(data['teams'])) return { ...data, teams: data['teams'].filter(team => typeof team === 'string' && teamLetsIn(team, subject)) }
+    const shown = places.role === 'Owner' || places.role === 'Admin' ? data : Object.fromEntries(Object.entries(data).filter(([key]) => key !== 'factory'))
+    return Array.isArray(shown['teams']) ? { ...shown, teams: shown['teams'].filter(team => typeof team === 'string' && teamLetsIn(team, subject)) } : shown
   }
   if (places.role === 'Owner') return data
   if (collection === 'automations') return only(data, AUTOMATION_NAMED)

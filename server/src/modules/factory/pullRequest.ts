@@ -6,6 +6,8 @@ export type TracedRevision = { key: string; revision: number; title: string }
 
 export type PullRequestFacts = {
   order: { key: string; outOfScope: string }
+  source?: { repository: string; number: number; closes: boolean }
+  repository?: string
   attempt: number
   head: string
   files: readonly ChangedFile[]
@@ -109,7 +111,9 @@ export function pullRequestBody(facts: PullRequestFacts): string {
   const verdictOf = new Map(verdicts.map(({ id, verdict }) => [id, VERDICT[verdict]]))
   const judged: Judged = ({ id }) => verdictOf.get(id) ?? 'Not judged'
   const said = unproved.filter(isPublic)
+  const issue = facts.source && facts.repository?.toLowerCase() === facts.source.repository.toLowerCase() && Number.isSafeInteger(facts.source.number) && facts.source.number > 0 ? facts.source : null
   const before = [
+    ...(issue ? [`${issue.closes ? 'Closes' : 'For'} #${issue.number}`] : []),
     ...section('Accepted without proof', said.map(gap => `- ${gapText(gap, line)}`).join('\n')),
     ...section('Acceptance criteria', criteria.length ? criteria.map((criterion, i) => `${i + 1}. ${line(criterion.text)} **${judged(criterion)}**`).join('\n') : 'The work order has no criteria.'),
   ]

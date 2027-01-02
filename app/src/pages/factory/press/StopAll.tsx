@@ -4,12 +4,11 @@ import { factoryApi } from '../api.ts'
 import { stageIs } from '../kit/stages.ts'
 import type { OrderRow } from '../work-orders/row.ts'
 import { useOrderRows } from '../work-orders/rows.ts'
-import { isInLine } from './line.ts'
 import { useKept, useSending } from './useSending.ts'
 import { stoppedWords, stopWords } from './words.ts'
 import './press.css'
 
-const countsOf = (rows: readonly OrderRow[]) => ({ builds: rows.filter(row => stageIs(row.stage, 'beingBuilt')).length, waiting: rows.filter(row => isInLine(row.order)).length })
+const countsOf = (rows: readonly OrderRow[]) => ({ builds: rows.filter(row => stageIs(row.stage, 'beingBuilt')).length, waiting: rows.filter(row => row.order.line).length })
 
 export function StopAll({ project, rows }: { project: string; rows: readonly OrderRow[] }) {
   const { builds, waiting } = countsOf(rows)

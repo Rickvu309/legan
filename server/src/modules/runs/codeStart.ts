@@ -35,6 +35,8 @@ export function withCode(work: AgentSpec, prompt: string | null): AgentSpec {
 
 export const usesEarlier = (work: WorkSpec | null): boolean => work?.action === 'build' && !!(work.from || work.code)
 
+export const takesUnfinished = (version: string | null): boolean => atLeast(version, UNFINISHED_FROM)
+
 export const startAtClaim = (work: WorkSpec | null, version: string | null): WorkCodeStart | null => {
   const code = codeOf(work)
   return code && !takes(code, version) ? { how: 'summary', why: 'runner_outdated_here' } : null
@@ -47,7 +49,8 @@ export function startedFrom(work: WorkSpec | null, event: Record<string, unknown
   return how === 'commit' ? { how, from: from ?? 'here' } : { how, why: why ?? 'unknown' }
 }
 
-export const lacksUnfinished = ({ work, code_start }: { work: WorkSpec | null; code_start: WorkCodeStart | null }): boolean => !!codeOf(work)?.unfinished && code_start?.how === 'summary'
+export const lacksUnfinished = ({ work, code_start }: { work: WorkSpec | null; code_start: WorkCodeStart | null }): boolean =>
+  (!!codeOf(work)?.unfinished && code_start?.how === 'summary') || (work?.action === 'build' && !!work.onto?.resolve && !!work.resumed && !work.code && !work.from)
 
 export const countedCode = ({ from, why }: WorkCodeStart) => ({ from: from ?? 'none', ...(why && { reason: why }) })
 

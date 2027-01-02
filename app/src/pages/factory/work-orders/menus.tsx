@@ -8,7 +8,6 @@ import { mayArchiveOrder } from '../orderLocks.ts'
 import { addPhase, phaseState, spanText } from '../phases/phases.ts'
 import { stageChanges, changeStage } from './changes.ts'
 import { leaveLine } from '../press/leaveLine.ts'
-import { isInLine } from '../press/line.ts'
 import { openPress } from '../press/PressDialog.tsx'
 import { TYPES, type OrderRow } from './row.ts'
 
@@ -70,7 +69,7 @@ export function stageItems(row: OrderRow): MenuItem[] {
   }))
 }
 
-export const lineItems = ({ id, key, order }: Pick<OrderRow, 'id' | 'key' | 'order'>): MenuItem[] => isInLine(order) ? [
+export const lineItems = ({ id, key, order }: Pick<OrderRow, 'id' | 'key' | 'order'>): MenuItem[] => order.line ? [
   { id: 'anyway', label: 'Build anyway…', icon: 'bot', onSelect: () => openPress({ project: order.project, orders: [id], now: true }) },
   { id: 'leave', label: 'Take out of the line', icon: 'close', onSelect: () => leaveLine({ id, key }) },
   { separator: true },

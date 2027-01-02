@@ -40,6 +40,7 @@ type Scene = {
   computers: Computer[]
   accounts: AgentAccount[]
   addresses?: AiSource[]
+  sharedAddress?: AiSource
   order: WorkOrder
   warning?: string
   fail?: boolean
@@ -79,7 +80,12 @@ function Stage({ scene: next }: { scene: Scene }) {
     standIn.answer = async repository => {
       if (scene.fail) throw new Error('offline')
       const answered = await before(repository)
-      const found = next.stoodIn ? { ...answered, usual: { machine: 'studio', account: THROUGH, model: null, hubBecause: next.stoodIn } } : answered
+      const shared = next.sharedAddress
+      const present = shared ? {
+        ...answered, sharedSources: [shared], accounts: { ...answered.accounts, [shared.id]: { block: null, warning: null } },
+        computers: answered.computers.map(c => c.id === shared.machine ? { ...c, accounts: { ...c.accounts, [shared.id]: { block: null, warning: null } } } : c),
+      } : answered
+      const found = next.stoodIn ? { ...present, usual: { machine: 'studio', account: THROUGH, model: null, hubBecause: next.stoodIn } } : present
       return next.warning ? { ...found, computers: found.computers.map(c => ({ ...c, accounts: Object.fromEntries(Object.entries(c.accounts).map(([id, one]) => [id, { ...one, warning: next.warning ?? null }])) })) } : found
     }
     scene.fail = next.fail ?? false
@@ -461,6 +467,16 @@ export const AddressBuilds: Story = {
 }
 
 export const AddressRemoved: Story = {
+  args: { scene: { computers: [STUDIO], accounts: [HERE], sharedAddress: { ...GATEWAY, name: 'API key', host: '' }, order: order({ machine: 'studio', account: 'asrc_gateway', model: null }) } },
+  name: 'A member can build with an address on a shared computer',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByRole('button', { name: 'Build' })).toBeEnabled())
+    await expect(c.getByText('Claude Code, API key')).toBeVisible()
+  },
+}
+
+export const ChosenAddressRemoved: Story = {
   args: { scene: { computers: [STUDIO], accounts: [HERE], order: order({ machine: 'studio', account: 'asrc_gateway', model: null }) } },
   name: 'An address that was removed says so and asks for another account',
   play: async ({ canvasElement }) => {
@@ -469,5 +485,19 @@ export const AddressRemoved: Story = {
     await expect(c.getByText('Removed address')).toBeVisible()
     await expect(c.getByRole('button', { name: 'Build' })).toBeDisabled()
     await expect(c.getByRole('button', { name: 'Choose account' })).toBeVisible()
+  },
+}
+
+const TEAM_DESK = { id: 'team-desk', name: 'Team desk', status: 'online', agents: [{ id: 'claude', name: 'Claude Code', models: null }], commands: true, audience: { kind: 'team', teamName: 'Advisory' } } as unknown as Computer
+
+export const SharedComputer: Story = {
+  name: 'A shared computer beside your own, with the AI it has',
+  args: { scene: { computers: [STUDIO, TEAM_DESK], accounts: [HERE], sharedAddress: { ...GATEWAY, id: 'asrc_desk', machine: 'team-desk', name: 'API key', host: '', source: 'asrc_desk/1' }, order: order(null), width: 360 } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: /^(Choose computer|Computer:)/ }))
+    const menu = within(await screen.findByRole('menu', { name: 'Computer' }))
+    await waitFor(() => expect(menu.getByText(/^Shared\./)).toBeVisible())
+    await waitFor(() => expect(menu.getByText('Studio Mac')).toBeVisible())
   },
 }

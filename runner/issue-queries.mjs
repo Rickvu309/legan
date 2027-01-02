@@ -1,0 +1,2 @@
+export const SEARCH = 'query($owner:String!,$name:String!,$words:String!){repository(owner:$owner,name:$name){nameWithOwner hasIssuesEnabled} search(query:$words,type:ISSUE,first:15){issueCount nodes{... on Issue{number title url state}}}}'
+export const READ = 'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){nameWithOwner hasIssuesEnabled issueOrPullRequest(number:$number){kind:__typename ... on Issue{number title url state body author{login} comments(first:8){totalCount nodes{body author{login}}}}}}}'

@@ -7,14 +7,14 @@ import { badIds, collectIds, describeUnknown, idsInMdx, isStoryId, localImports,
 
 test('idsInMdx reads every Screenshot story id in any quote style', () => {
   const text = [
-    '<Screenshot story="pages-settings--settings-members" alt="Members" />',
+    '<Screenshot story="pages-settings--settings-labels" alt="Labels" />',
     "Text <Screenshot alt='Add computer' story='pages-add-computer--add-computer-waiting'/>",
     '<Screenshot',
     '  story={"pages-work--work"}',
     '  alt="Work"',
     '/>',
   ].join('\n')
-  assert.deepEqual(idsInMdx(text), ['pages-settings--settings-members', 'pages-add-computer--add-computer-waiting', 'pages-work--work'])
+  assert.deepEqual(idsInMdx(text), ['pages-settings--settings-labels', 'pages-add-computer--add-computer-waiting', 'pages-work--work'])
 })
 
 test('idsInMdx skips fenced code blocks and other components', () => {
@@ -31,10 +31,10 @@ test('idsInMdx skips fenced code blocks and other components', () => {
 test('collectIds maps each id to the pages that use it, once per page', () => {
   const pages = {
     'a.mdx': '<Screenshot story="pages-work--work" /> <Screenshot story="pages-work--work" />',
-    'b.mdx': '<Screenshot story="pages-work--work" /> <Screenshot story="pages-settings--settings-members" />',
+    'b.mdx': '<Screenshot story="pages-work--work" /> <Screenshot story="pages-settings--settings-labels" />',
   }
   const used = collectIds(Object.keys(pages), file => pages[file])
-  assert.deepEqual([...used], [['pages-work--work', ['a.mdx', 'b.mdx']], ['pages-settings--settings-members', ['b.mdx']]])
+  assert.deepEqual([...used], [['pages-work--work', ['a.mdx', 'b.mdx']], ['pages-settings--settings-labels', ['b.mdx']]])
 })
 
 test('mdxFiles finds .mdx files in nested folders, sorted', () => {
@@ -52,7 +52,7 @@ test('mdxFiles finds .mdx files in nested folders, sorted', () => {
 })
 
 test('shot files are named <story-id>-<theme>.webp', () => {
-  assert.equal(shotName('pages-settings--settings-members', 'light'), 'pages-settings--settings-members-light.webp')
+  assert.equal(shotName('pages-settings--settings-labels', 'light'), 'pages-settings--settings-labels-light.webp')
   assert.deepEqual(shotNames('pages-work--work'), ['pages-work--work-light.webp', 'pages-work--work-dark.webp'])
   assert.throws(() => shotName('Pages/Work', 'light'), /Not a Storybook story id/)
   assert.throws(() => shotName('pages-work--work', 'sepia'), /Unknown theme/)

@@ -36,7 +36,7 @@ export function orderTargets({ factory: { builds, read }, platform: { db }, reco
     await scope.require({ workOrders: [order] })
     const current = (await records.get(workspace, 'workOrders', order, { tx }))?.data
     const attempt = explicit ? found : current?.latestAttempt
-    const line = !explicit && current?.line && !current.line.left ? current.line.press : null
+    const line = !explicit && current?.line ? current.line.press : null
     const before = { workOrders: [order], ...(attempt && { workAttempts: [attempt] }) }
     await scope.require(before)
     const data = attempt ? (await records.get(workspace, 'workAttempts', attempt, { tx }))?.data : null
@@ -148,7 +148,7 @@ export function orderTargets({ factory: { builds, read }, platform: { db }, reco
       if (line) {
         const actor = checkedBy(actorFor(before), async tx => {
           const current = (await records.get(call.actor.workspace, 'workOrders', order, { tx }))?.data?.line
-          if (current?.press !== line || current.left) throw new ToolRefused('This order is no longer in that line.')
+          if (current?.press !== line) throw new ToolRefused('This order is no longer in that line.')
         })
         return builds.leaveLine(actor, order, { requestId: key })
       }

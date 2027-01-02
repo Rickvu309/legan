@@ -2,11 +2,12 @@ import type { AgentAccount, AgentId, SourcePlace, TargetAnswer, TargetAsk, Targe
 import { can, listed, nameOf } from '../../platform/agents/agentList.ts'
 import { howItUpdates, needsCommand } from '../../platform/updates/updates.ts'
 import { API_KEY, usesPlanOnly, type SignInNow } from './accounts.ts'
-import { CHECKS_BUILDS_FROM, COMPARES_FROM, isBehind, LENDS_FROM, TESTS_FROM, TRIES_CHECKS_FROM } from './install.ts'
+import { CARRIES_ONTO_FROM, CHECKS_BUILDS_FROM, COMPARES_FROM, FEEDBACK_FROM, FOLLOWS_FROM, PULL_OPTIONS_FROM, RESOLVES_CONFLICTS_FROM, isBehind, ISSUES_FROM, LENDS_FROM, TESTS_FROM, TRIES_CHECKS_FROM } from './install.ts'
 import { numbersOf } from './minimum.ts'
 import { OWN_PROVIDER } from './sources.ts'
 import { notOwnAccount } from './whose.ts'
 import type { Computer } from './store.ts'
+import { detailsBelongTo } from './audience.ts'
 
 export type WorkAsk = { computer: Computer | null; repository: string | null; account: AgentAccount | null; accountComputer: Computer | null }
 
@@ -39,11 +40,26 @@ export function repositoryBlock(computer: Computer, repository: string | null): 
 const holdsBuild = ({ repos, runnerVersion }: Partial<Pick<Computer, 'repos' | 'runnerVersion'>>, repository: string | null): boolean =>
   !!repos?.find(repo => repo.key === repository)?.checks.some(check => check.online) && isBehind(runnerVersion ?? '0.0.0', CHECKS_BUILDS_FROM)
 
-export const holdsWork = (computer: Partial<Pick<Computer, 'repos' | 'runnerVersion'>>, work: WorkSpec): boolean => work.action === 'build'
-  ? holdsBuild(computer, work.repository)
-  : work.action !== 'deliver' && isBehind(computer.runnerVersion ?? '0.0.0', work.action === 'test' ? TESTS_FROM : work.action === 'compare' ? COMPARES_FROM : work.commit !== null ? CHECKS_BUILDS_FROM : TRIES_CHECKS_FROM)
+const followMinimum = (carry: boolean, resolve = false) => resolve ? RESOLVES_CONFLICTS_FROM : carry ? CARRIES_ONTO_FROM : FOLLOWS_FROM
+
+export function holdsWork(computer: Partial<Pick<Computer, 'repos' | 'runnerVersion'>>, work: WorkSpec): boolean {
+  const version = computer.runnerVersion ?? null
+  if (work.action === 'build' || work.action === 'deliver') {
+    if ((work.onto?.target || (work.action === 'deliver' && (work.options || work.needsTarget))) && isBehind(version, PULL_OPTIONS_FROM)) return true
+    if (work.onto && isBehind(version, followMinimum(work.action === 'build' && !!(work.from || work.code), work.onto.resolve))) return true
+    return work.action === 'build' && holdsBuild(computer, work.repository)
+  }
+  if (work.action === 'issues') return isBehind(version, ISSUES_FROM)
+  if (work.action === 'feedback') return isBehind(version, FEEDBACK_FROM)
+  return isBehind(version, work.action === 'test' ? TESTS_FROM : work.action === 'compare' ? COMPARES_FROM : work.commit !== null ? CHECKS_BUILDS_FROM : TRIES_CHECKS_FROM)
+}
 
 export const neverLends = (agent: AgentId): boolean => !can(agent, 'lending')
+
+export function tooOldToFollow(name: string, computer: Partial<Pick<Computer, 'runnerVersion' | 'notTaken' | 'updateCommand'>> | null | undefined, carry = false, resolve = false): string | null {
+  if (!isBehind(computer?.runnerVersion ?? null, followMinimum(carry, resolve))) return null
+  return `Legan on ${name} is too old to update this pull request. ${howItUpdates('idle_retry', needsCommand(computer ?? {}))}`
+}
 
 export function tooOldToLend(agent: AgentId, version: string | null): boolean {
   if (neverLends(agent)) return true
@@ -226,8 +242,10 @@ export function workTargets(computers: readonly Computer[], accounts: readonly A
     repository,
     computers: computers.map((computer): TargetComputer => {
       const block = computerBlock(computer, 'computer') ?? buildBlock(computer, repository)
+      const old = tooOldToFollow(computer.name, computer, false, true)
       return {
         id: computer.id,
+        ...(old && { resolveBlock: onComputer('runner_outdated', old) }),
         block,
         warning: block ? null : warningFor(computer, computer),
         accounts: Object.fromEntries([
@@ -238,4 +256,14 @@ export function workTargets(computers: readonly Computer[], accounts: readonly A
     }),
     accounts: Object.fromEntries([...known.map(({ account, home }) => [account.id, accountAlone(account, home)] as const), ...hubs.map(source => [source, hubAlone(places, computers, source)] as const)]),
   }
+}
+
+export function sharedWorkTargets(computers: readonly Computer[], repository: string | null, person: string): TargetComputer[] {
+  return computers.map(computer => {
+    const unavailable = computerBlock(computer, 'computer')
+    const repositoryProblem = unavailable ? null : buildBlock(computer, repository)
+    const reason = unavailable?.reason ?? repositoryProblem?.reason
+    const block = detailsBelongTo(computer, person) ? unavailable ?? repositoryProblem : reason ? onComputer(reason, unavailable ? 'This computer is not ready for work.' : 'This computer can’t build this repository.') : null
+    return { id: computer.id, accounts: {}, block, warning: null }
+  })
 }

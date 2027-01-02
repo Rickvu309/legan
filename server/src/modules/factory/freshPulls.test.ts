@@ -2,13 +2,14 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { PullRequest, WorkOrder } from '../../../../shared/index.ts'
 import type { AccountId, RunId } from '../../platform/index.ts'
+import { SHARED_REPORT } from '../machines/testing/install.ts'
 import { setStarter } from '../runs/testing/kept.ts'
 import { DUE } from './freshPulls.ts'
 import { BODY, CRITERIA, setup } from './testing/bench.ts'
 import { REPO } from './testing/builds.ts'
 import { pullRequest, setupDeliveries } from './testing/deliveries.ts'
 import { orderIn, setupPresses } from './testing/presses.ts'
-import { giveDeskTo, jobsOf, somebodyElse } from './testing/twoPeople.ts'
+import { factoryMember, giveDeskTo, jobsOf } from './testing/twoPeople.ts'
 
 const MINUTE = 60_000
 
@@ -71,6 +72,41 @@ test('a merged pull request shows on the work order without its record being ope
   const shown = (await t.records.snapshot(t.accountId)).records
   assert.equal(shown.some(one => one.collection === 'agentRuns' && one.id === run?.id), false)
   assert.equal(shown.some(one => one.collection === 'agentSessions' && one.id.startsWith('pull-')), false)
+})
+
+test('a shared computer quietly checks a starter’s pull request at the published commit', async () => {
+  const s = await setupPresses()
+  const workspace = s.person.accountId
+  const machine = s.desk.machineId
+  s.platform.config.ownSourcesFor = { mode: 'on', accounts: new Set() }
+  const beat = () => s.desk.claim([], SHARED_REPORT)
+  assert.deepEqual(await beat(), [])
+  assert.equal(await s.machines.setAudience(workspace, machine, 'workspace', null), true)
+  const address = (await s.records.snapshot(workspace)).records.find(row => row.collection === 'aiSources')
+  assert.ok(address)
+  const id = await s.add()
+  const started = await s.post(`/factory/work-orders/${id}/attempts`, { pick: { machine, source: address.data?.['source'] } })
+  assert.equal(started.status, 200, JSON.stringify(started.body))
+  const [build] = await beat()
+  assert.ok(build?.work?.action === 'build' && build.work.shared)
+  assert.equal(await s.done(build), 200)
+  assert.equal((await s.decide(id, { decision: 'accepted', acceptUnproved: true, note: '' })).status, 200)
+  assert.equal((await s.post(`/factory/attempts/${id}:1/deliver`)).status, 200)
+  const [delivery] = await beat()
+  assert.ok(delivery?.work?.action === 'deliver' && delivery.work.shared)
+  const published = '9'.repeat(40)
+  const pull = pullRequest({ branch: delivery.work.branch, head: published, pushed: published, seenAt: s.platform.clock.now().toISOString() })
+  assert.equal(await s.desk.report(delivery, [{ seq: 1, type: 'done', text: 'Open.', pullRequest: pull }]), 200)
+  s.platform.clock.advance(30 * MINUTE)
+  assert.deepEqual(await beat(), [])
+  await s.askGitHub()
+  const [check] = await beat()
+  assert.ok(check?.work?.action === 'deliver' && check.work.quiet)
+  assert.equal(check.work.pullRequest, pull.number)
+  assert.equal(check.work.head, published)
+  assert.equal(check.work.acceptedHead, delivery.work.head)
+  assert.deepEqual(check.work.shared, build.work.shared)
+  assert.equal(await s.desk.report(check, [{ seq: 1, type: 'done', text: 'Merged.', pullRequest: { ...pull, state: 'merged', seenAt: s.platform.clock.now().toISOString() } }]), 200)
 })
 
 test('a pull request closed without a merge shows as closed, and is not asked again', async () => {
@@ -280,7 +316,7 @@ for (const same of [true, false]) {
   test(same ? 'a scheduled refresh follows the computer of the person who started the build' : 'a scheduled refresh stops when the new entry belongs to someone else', async () => {
     const t = await pulls()
     const next = await t.computer(t.person, 'New desk', t.desk.token)
-    const starter = somebodyElse()
+    const starter = await factoryMember(t)
     await setStarter(t.db, t.accountId, starter, { build: true })
     await giveDeskTo(t, starter)
     if (same) await giveDeskTo(t, starter, next.machineId)
@@ -592,4 +628,19 @@ test('the hourly limit in GitHub’s own words is named, and gives way, like the
   assert.equal((await t.delivery())?.unseen?.error, LIMIT_SAVED)
   await t.fail(await t.next(), 'pull_request_refused', CANT_SEE)
   assert.equal((await t.delivery())?.unseen?.error, CANT_SEE)
+})
+
+test('an automatic check of a known target waits for a runner that reports it', async () => {
+  const t = await pulls({ delivered: false })
+  await t.deliverAs('d1', { target: 'main', seenAt: t.clock.now().toISOString() })
+  await t.waiting()
+  t.clock.advance(5 * MINUTE)
+  const old = () => t.desk.claim([], { version: '0.2.260' })
+  assert.deepEqual(await old(), [])
+  await t.round()
+  assert.deepEqual(await old(), [])
+  const [run] = await t.beat()
+  assert.ok(run?.work?.action === 'deliver' && run.work.quiet && run.work.needsTarget)
+  await t.answer(run, { state: 'merged' })
+  assert.equal((await t.delivery())?.pullRequest?.state, 'open')
 })

@@ -127,8 +127,8 @@ function looksWith({ platform: { db }, records, runs, factory: { read: reads } }
       const { stage, latestAttempt, latestDelivery, line } = order
       const run = latestAttempt ? await runs.buildOf(tx, actor.workspace, { order: id, attempt: order.attempts }) : null
       const deliveryRev = latestDelivery ? (await records.get(actor.workspace, 'workDeliveries', latestDelivery, { tx }))?.rev ?? null : null
-      const start = line ? inLine : stage === 'ready' ? cannotStart : null
-      const waits = stage === 'needs_input' ? FOR_ANSWER : stage === 'queued' ? waitsOf({ queuedReason: null, ...run, state: 'queued' }, scope) : start && (line?.why.kind === 'refused' ? start : { own: start })
+      const start = line || order.lineEnded ? inLine : stage === 'ready' ? cannotStart : null
+      const waits = stage === 'needs_input' ? FOR_ANSWER : stage === 'queued' ? waitsOf({ queuedReason: null, ...run, state: 'queued' }, scope) : start && ((line?.why ?? order.lineEnded)?.kind === 'refused' ? start : { own: start })
       return {
         kind: 'work_order', id, status: stage, rev, deliveryRev, facts: { waits, move: moveOf(run, 'build') }, next: [id, ...(latestAttempt ? [latestAttempt] : []), ...(latestDelivery ? [latestDelivery] : [])],
       }

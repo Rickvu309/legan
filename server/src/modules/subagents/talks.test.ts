@@ -120,6 +120,7 @@ test('Stop on the talk takes back work that waits, and leaves work that runs to 
   await t.s.done(t.main)
   await calm(t.s)
   assert.equal(await t.page.stop(TO, id), 1)
+  assert.equal((await sides(t)).why, 'You stopped the talk.')
   assert.deepEqual([(await sides(t)).state, (await t.s.runs.get(t.s.me, own.id as RunId))?.state], ['stopped', 'running'])
   const [said, ...others] = await news(t.s, t.main)
   assert.match(said!, /because the person stopped this talk/)
@@ -142,7 +143,7 @@ test('the sign on both chats changes with the talk, never without a change, and 
   assert.deepEqual(Object.keys(first!).toSorted(), ['id', 'rev'])
   await calm(t.s)
   const { platform, records, runs } = t.s
-  await createTalks({ platform, records, runs, store: createStore(platform), stillGoes: async () => false }).refresh(t.s.me, t.here)
+  await createTalks({ platform, records, runs, store: createStore(platform), stillGoes: async () => false, follow: async () => null }).refresh(t.s.me, t.here)
   assert.deepEqual(await t.page.signs(t.here), [first])
   await t.s.done(copy, { text: points(1) })
   await sent.told()
@@ -318,7 +319,7 @@ test('an older talk that needs the person stays first, in the list and in the si
     select account_id, main_session, 'old-' || i, started_by, main_run, 'run_old', 'ses-old' || i, 'ask-old' || i, run, created_at from (select * from subagents_asks order by n limit 1) one, unnest($1::text[]) with ordinality again(run, i) where i <= 25`, [runs])
   t.s.platform.clock.advance(1000)
   const { platform, records } = t.s
-  const talks = createTalks({ platform, records, runs: t.s.runs, store: createStore(platform), stillGoes: async () => false })
+  const talks = createTalks({ platform, records, runs: t.s.runs, store: createStore(platform), stillGoes: async () => false, follow: async () => null })
   await talks.refresh(t.s.me, t.here)
   await platform.db.query("update subagents_talks set changed_at = 'epoch' where needs_you")
   await platform.db.query("update subagents_talks set shown = '' where asked_session = 'ses-old1'")

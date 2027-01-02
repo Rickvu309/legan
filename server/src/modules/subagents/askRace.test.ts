@@ -4,6 +4,7 @@ import type { Queryable, RunId, Tx } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { askRowOf, turnsIn } from '../runs/testing/turns.ts'
 import { createAsking } from './ask.ts'
+import { createAskFiles } from './askFiles.ts'
 import { createLater } from './later.ts'
 import { createStore } from './store.ts'
 import { asker, askRun, asksOf, FORKS, oldChat, wakesOf } from './testing/asks.ts'
@@ -98,7 +99,7 @@ test('a late answer against the end of the wait: it comes once, in the call or w
     const { main, old } = await scene(s)
     const { platform, records, machines, runs } = other
     const isInCall = want === 'the call has it while the chat is looked at'
-    const asking = createAsking({ platform, records, machines, runs, store: createStore(platform), lookLater: createLater(platform).add, waitMs: isInCall ? 20_000 : 1_000 })
+    const asking = createAsking({ platform, records, machines, runs, store: createStore(platform), askFiles: createAskFiles({ platform, files: other.files, records }), lookLater: createLater(platform).add, waitMs: isInCall ? 20_000 : 1_000 })
     const held = { runId: main.id as RunId, workspace: s.me, person: s.me, session: main.sessionId, outside: false, web: true, starts: true }
     const call = asking.ask(held, old, SECRET, new AbortController().signal)
     const copy = await askRun(s)

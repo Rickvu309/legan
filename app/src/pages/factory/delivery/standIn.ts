@@ -1,4 +1,4 @@
-import type { PullRequest, WorkAttempt, WorkDelivery } from '../../../../../shared/index.ts'
+import type { PullOptions, PullRequest, WorkAttempt, WorkDelivery } from '../../../../../shared/index.ts'
 import { getState, insert, patch, uid } from '../../../lib/store.ts'
 import { missing } from '../demoStore.ts'
 import { holdsKey } from './words.ts'
@@ -30,7 +30,8 @@ function textOf(attempt: WorkAttempt): string {
 function finish(delivery: WorkDelivery, attempt: WorkAttempt): void {
   if (!getState().workDeliveries?.some(one => one.id === delivery.id)) return
   const at = nowISO()
-  const pullRequest: PullRequest = { url: `https://${delivery.repository}/pull/128`, number: 128, title: titleOf(attempt), branch: delivery.branch, head: delivery.head, state: 'open', seenAt: at }
+  const { draft, target } = delivery.options ?? {}
+  const pullRequest: PullRequest = { ...(draft && { draft }), ...(target && { target }), url: `https://${delivery.repository}/pull/128`, number: 128, title: titleOf(attempt), branch: delivery.branch, head: delivery.head, state: 'open', seenAt: at }
   patch('workDeliveries', delivery.id, { state: 'delivered', pullRequest, endedAt: at })
   patch('workOrders', delivery.order, { stage: 'delivered' })
 }
@@ -42,11 +43,11 @@ export function pullRequestText(id: string): PullRequestText {
   return { title: titleOf(attempt), body: textOf(attempt), branch: attempt.evidence?.branch ?? '', head: attempt.evidence?.head ?? '', redacted: holdsKey(attempt), checkedAt: getState().workDeliveries?.find(one => one.attempt === id)?.pullRequest?.seenAt ?? null }
 }
 
-export function deliver(id: string): WorkDelivery {
+export function deliver(id: string, options?: PullOptions): WorkDelivery {
   const attempt = attemptById(id)
   const { workDeliveries = [] } = getState()
   const delivery: WorkDelivery = {
-    id: uid('dlv'), order: attempt.order, attempt: id, n: workDeliveries.filter(one => one.order === attempt.order).length + 1, run: uid('run'), state: 'queued', repository: attempt.repository,
+    ...(options && { options }), id: uid('dlv'), order: attempt.order, attempt: id, n: workDeliveries.filter(one => one.order === attempt.order).length + 1, run: uid('run'), state: 'queued', repository: attempt.repository,
     branch: attempt.evidence?.branch ?? '', head: attempt.evidence?.head ?? '', pullRequest: null, error: null, reason: null, startedAt: nowISO(), endedAt: null,
   }
   insert('workDeliveries', delivery)

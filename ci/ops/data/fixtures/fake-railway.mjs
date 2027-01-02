@@ -34,12 +34,13 @@ if (args[0] === 'ssh') {
   answer('ssh-unknown')
 }
 
-if (args[0] === 'volume' && args[1] === 'files') {
-  if (args[2] !== '--volume') {
+const files = args.indexOf('files')
+if (args[0] === 'volume' && files > 0) {
+  if (args[files + 1] !== '--volume') {
     process.stderr.write("error: unexpected argument '--volume' found\n")
     process.exit(2)
   }
-  const [volume, verb, remote, local] = args.slice(3)
+  const [volume, verb, remote, local] = args.slice(files + 2)
   if (verb !== 'download' || !local) process.exit(2)
   if (existsSync(local)) {
     process.stderr.write('local path exists\n')

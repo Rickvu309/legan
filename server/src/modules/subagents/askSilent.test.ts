@@ -236,12 +236,12 @@ test('stop in the call ends a question on a silent computer after its 5 seconds,
   assert.deepEqual([await endOf(s, copy), await asksAt(s, laptop), await triesOf(s, main)], [['stopped', null], [], [1]])
 })
 
-const STOPS: readonly (readonly [string, (s: Bench, main: RunSpec) => Promise<unknown>])[] = [
+const STOPS: readonly (readonly [string, (s: Bench, main: RunSpec) => Promise<unknown>, 'chat_deleted'?])[] = [
   ['the person stops it', (s, main) => s.subagents.stopAll(s.me, s.me, main.sessionId)],
   ['the chat that asked is deleted', (s, main) => s.write('agentSessions', main.sessionId, null)],
-  ['the chat that is asked is deleted', s => s.write('agentSessions', 'ses-prices00', null)],
+  ['the chat that is asked is deleted', s => s.write('agentSessions', 'ses-prices00', null), 'chat_deleted'],
 ]
-for (const [what, act] of STOPS) for (const isLate of [false, true]) test(`when ${what} ${isLate ? 'after' : 'before'} the look, a question on a silent computer ends`, async () => {
+for (const [what, act, endsAtOnce] of STOPS) for (const isLate of [false, true]) test(`when ${what} ${isLate ? 'after' : 'before'} the look, a question on a silent computer ends`, async () => {
   const { s, main, copy, laptop } = await ended()
   if (isLate) {
     s.runs.asks.plan = async () => ({ refused: { reason: 'not_held', text: 'No other computer.' } })
@@ -252,12 +252,13 @@ for (const [what, act] of STOPS) for (const isLate of [false, true]) test(`when 
   await act(s, main)
   await looks(s)
   if (!isLate) {
-    assert.deepEqual(await endOf(s, copy), ['stopping', null])
+    assert.deepEqual(await endOf(s, copy), endsAtOnce ? ['failed', endsAtOnce] : ['stopping', null])
     s.platform.clock.advance(SILENT + 1000)
     await looks(s)
   }
-  assert.equal((await endOf(s, copy))[0], 'stopped')
-  assert.deepEqual([await asksAt(s, laptop), await commandsAt(s, s.desk, [copy.id])], [[], [{ type: 'stop', runId: copy.id }]])
+  assert.equal((await endOf(s, copy))[0], endsAtOnce ? 'failed' : 'stopped')
+  const commands = (await commandsAt(s, s.desk, [copy.id])).filter(({ type }) => type === 'stop')
+  assert.deepEqual([await asksAt(s, laptop), commands], [[], [{ type: 'stop', runId: copy.id }]])
 })
 
 test('a stopped question on a computer that is there ends as before, with its own report', async () => {

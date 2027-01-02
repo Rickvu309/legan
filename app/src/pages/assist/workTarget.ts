@@ -6,6 +6,8 @@ import { AGENT_IDS, NEEDS, agentOf, can, chosenComputer, computersOf, firstAble,
 import { api, remote } from '../../lib/remote/index.ts'
 import { useOrder } from '../../lib/order/useOrder.ts'
 import { useStore, type AppState } from '../../lib/store.ts'
+import { editPick, previewOf, resolveEdit } from './editChoice.ts'
+import type { Original } from './keptExtras.ts'
 import { agentsShown, chosenModel, modelRows, needsSetup, sentModel, standsInFor, workPick, type RunRecord } from './runModel.ts'
 
 type RunsAsk = Parameters<ReturnType<typeof api>['runs']['resolve']>[0]
@@ -45,21 +47,28 @@ export function factsOf(s: Watched, { sessionId, issueId, documentId, sources = 
   ])
 }
 
-function useWillRun({ kind, sessionId = null, issueId = null, documentId = null, projectId = null, sources = [], files = [], quote, pick = null }: RunsAsk): { answer: SourceAnswer; known: boolean } {
+function useWillRun({ kind, sessionId = null, issueId = null, documentId = null, projectId = null, sources = [], files = [], quote, pick = null }: RunsAsk, editing = false, missing = false, fallback?: Original['agent']) {
   const about = JSON.stringify({ kind, sessionId, issueId, documentId, projectId, sources: [...sources].toSorted(), files: files.map(({ fileId }) => ({ fileId })), quote, pick })
   const { order } = useOrder(false)
   const facts = useStore(s => factsOf(s, { sessionId, issueId, documentId, sources, quote })) + JSON.stringify(order)
+  const key = editing ? about + facts + (fallback ?? '') : about
   const [asked, setAsked] = useState<{ about: string; answer: SourceAnswer } | null>(null)
   const [tries, setTries] = useState(0)
+  const [failed, setFailed] = useState<string | null>(null)
   useEffect(() => {
     let current = true
     const again = () => setTries(n => n + 1)
-    askOnce(about, facts).then(answer => {
+    const input = editing ? JSON.parse(about) as RunsAsk : null
+    const result = input?.pick
+      ? resolveEdit(input.pick, next => askOnce(JSON.stringify({ ...input, pick: next }), facts), missing, fallback)
+      : askOnce(about, facts)
+    result.then(answer => {
       if (!current) return
-      latest.set(kind, answer)
-      setAsked({ about, answer })
+      if (!editing) latest.set(kind, answer)
+      setAsked({ about: key, answer })
     }, () => {
       if (!current) return
+      setFailed(key)
       setAsked(null)
       window.addEventListener('online', again, { once: true })
     })
@@ -67,8 +76,10 @@ function useWillRun({ kind, sessionId = null, issueId = null, documentId = null,
       current = false
       window.removeEventListener('online', again)
     }
-  }, [about, facts, kind, tries])
-  return asked?.about === about ? { answer: asked.answer, known: true } : { answer: (sessionId ? null : latest.get(kind)) ?? NOBODY, known: false }
+  }, [about, facts, kind, tries, key, editing, missing, fallback])
+  if (asked?.about === key) return { answer: asked.answer, known: true }
+  const retry = failed === key ? () => { setFailed(null); setTries(n => n + 1) } : undefined
+  return { answer: (sessionId ? null : latest.get(kind)) ?? NOBODY, known: false, retry }
 }
 
 export const severalOf = ({ agentAccounts: accounts = [], aiSources: addresses = [], hubs, hubUses, computers }: Partial<Pick<Watched, 'agentAccounts' | 'aiSources' | 'hubs' | 'hubUses' | 'computers'>>, agent: AgentId): boolean =>
@@ -155,15 +166,21 @@ export function useWorkPick(kind: PickKind) {
   return workPick(saved, usual.agent, thereFor(computer, listed, saved?.machine, usual.agent), usual.model, listed)
 }
 
-export function useWorkTarget(ask: RunsAsk) {
+export function useWorkTarget(ask: RunsAsk, original?: Original) {
   const computer = useStore(s => s.computer) ?? NO_COMPUTER
   const listed = useStore(s => s.computers)
   const hubs = useStore(s => s.hubs)
   const hubUses = useStore(s => s.hubUses)
   const places = useMemo(() => hubPlaces(hubs, hubUses, listed), [hubs, hubUses, listed])
-  const { answer: { chosen, waiting, refused, next }, known } = useWillRun(ask)
+  const pick = original && editPick(original)
+  const editing = !!(pick || original?.agent || original?.model || original?.machineId)
+  const missing = !!(pick?.machine && listed && !listed.some(c => c.id === pick.machine))
+  const input = original ? { ...ask, pick, issueId: original.issueId, documentId: original.documentId, projectId: original.projectId } : ask
+  const { answer: resolution, known, retry } = useWillRun(input, editing, missing, original?.agent)
+  const { chosen, waiting, refused, next, noneWith } = resolution
   const several = useStore(s => !!chosen?.agent && severalOf(s, chosen.agent))
-  const { machine = null, agent = null } = ask.pick ?? {}
+  const machine = (editing && chosen?.machine) || input.pick?.machine || null
+  const agent = (editing && chosen?.agent) || input.pick?.agent || null
   const found = useMemo(() => {
     const answer = toAnswer(chosen, machine)
     const target = workTarget(computer, listed, !known && !chosen ? { ...answer, hubPicks: usedBy(places, { machine }).map(place => place.agent) } : answer)
@@ -171,11 +188,13 @@ export function useWorkTarget(ask: RunsAsk) {
     const agentIds = through ? AGENT_IDS.filter(id => id === through || target.agentIds.includes(id)) : target.agentIds
     return { ...target, ready: agentIds, agentIds: agentsWith({ ...target, agentIds }, agent, known ? chosen?.agent : null) }
   }, [computer, listed, chosen, known, machine, agent, places])
-  const uses: WillUse | null = known && chosen?.label ? { label: chosen.label, several: several || goesOnThroughHub(chosen), why: hubWhy(chosen, places, found.list) } : null
+  const edit = editing && original ? previewOf(original, resolution, found.target, known, retry) : undefined
+  const label = edit && found.chosen && chosen?.label ? chosen.label + ' on ' + found.chosen.name : chosen?.label
+  const uses: WillUse | null = known && label ? { label, several: editing || several || goesOnThroughHub(chosen), why: editing ? null : hubWhy(chosen, places, found.list) } : null
   const agentsOn = (id: string) => workTarget(computer, listed, { machine: id }).agentIds
   const starts = agent ?? chosen?.agent ?? null
   const away = known && (waiting || refused) && starts && knowsAgent(starts) && !found.ready.includes(starts) && !settles(found, starts) ? starts : null
-  return { ...found, agentsOn, away, waiting: known ? waiting : null, refused: known ? refused : null, next: known ? next ?? null : null, uses, known, answered: known ? chosen?.machine ?? null : null, chooses: known && !!(chosen || waiting || refused) }
+  return { ...found, edit, agentsOn, away, waiting: known ? waiting : null, refused: known ? refused : null, next: known ? next ?? null : null, noneWith: known ? noneWith ?? null : null, uses, known, answered: known ? chosen?.machine ?? null : null, chooses: known && !!(chosen || waiting || refused) }
 }
 
 export function useRunTarget(ask: Omit<RunsAsk, 'kind'>) {

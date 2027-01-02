@@ -148,10 +148,11 @@ test('a stop by the person of a working main chat is no news to them', async () 
   assert.deepEqual(await after(() => s.report(specs[0]!, [{ type: 'stopped' }])), [])
 })
 
-test('when the person deletes the only sub-agent that works, the main chat reports, once', async () => {
-  const { s, main, subs, after } = await chat(1)
+test('when the person deletes the only sub-agent that works, the main chat goes on with that news and reports after it, once', async () => {
+  const { s, main, subs, after, wakes } = await chat(1)
   assert.deepEqual(await after(() => s.done(main)), [])
-  assert.deepEqual(await after(() => s.write('agentSessions', subs[0]!.session, null)), ['done'])
+  assert.deepEqual(await after(() => s.write('agentSessions', subs[0]!.session, null)), [])
+  assert.deepEqual(await after(async () => s.done(await s.works((await wakes())[0]!.id))), ['done'])
   s.platform.clock.advance(600_000)
   assert.deepEqual(await after(), ['done'])
 })

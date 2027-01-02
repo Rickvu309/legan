@@ -1,3 +1,4 @@
+import { specScope } from './access.ts'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { HttpError, type AccountId, type Queryable, type Tx } from '../../platform/index.ts'
@@ -95,7 +96,7 @@ async function one(q: Queryable, accountId: AccountId, id: string, n: number): P
 }
 
 export function createVersions(factory: Factory): Lane {
-  const { platform, requireAccount, requireReader, records, store, revisions } = factory
+  const { platform, requireReader, records, store, revisions } = factory
   const restore = async (tx: Tx, accountId: AccountId, person: AccountId, id: string, mark: string, from: { version: number; versionMark: string } | { revision: number }): Promise<SpecRestored> => {
     await records.mutate(accountId, ORIGIN, [], { tx })
     const requirement = await store.read(accountId, 'requirements', id, tx)
@@ -124,11 +125,12 @@ export function createVersions(factory: Factory): Lane {
   return {
     routes(app) {
       app.get('/factory/versions/:id', async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const id = idIn(c)
         const cursor = c.req.query('before')
         const before = cursor === undefined ? null : number.parse(Number(cursor))
-        const { rows } = await platform.db.query<Row>(
+        const { rows } = await store.forAction(reader, specScope(records, accountId, id, true), tx => tx.query<Row>(
           `select ${SUMMARY} from factory_versions v where v.account_id = $1 and v.object_id = $2 and ($3::int is null or v.n < $3)
            and (v.reason not in ('saved', 'before') or not exists (
              select 1 from factory_revisions r where r.account_id = v.account_id and r.object_id = v.object_id
@@ -136,17 +138,18 @@ export function createVersions(factory: Factory): Lane {
            ))
            order by v.n desc limit $4`,
           [accountId, id, before, PAGE + 1],
-        )
+        ))
         const versions = rows.slice(0, PAGE).map(view)
         const page: SpecVersionPage = { versions, before: rows.length > PAGE ? versions.at(-1)?.n ?? null : null }
         return c.json(page)
       })
 
       app.get('/factory/versions/:id/:n', async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const id = idIn(c)
         const n = number.safeParse(Number(c.req.param('n')))
-        const version = n.success ? await one(platform.db, accountId, id, n.data) : null
+        const version = n.success ? await store.forAction(reader, specScope(records, accountId, id, true), tx => one(tx, accountId, id, n.data)) : null
         if (!version) throw notFound()
         return c.json({ version })
       })
@@ -156,7 +159,7 @@ export function createVersions(factory: Factory): Lane {
         const accountId = reader.workspace
         const id = idIn(c)
         const input = restoreBody.parse(await c.req.json())
-        const restored = await store.once(accountId, `spec-restore:${id}:${records.replayKey(reader, input.requestId)}`, tx => restore(tx, accountId, reader.person, id, input.mark, input))
+        const restored = await store.onceFor(reader, specScope(records, accountId, id), `spec-restore:${id}:${records.replayKey(reader, input.requestId)}`, tx => restore(tx, accountId, reader.person, id, input.mark, input))
         return c.json({ restored })
       })
     },

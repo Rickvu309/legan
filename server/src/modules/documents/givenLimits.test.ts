@@ -442,11 +442,11 @@ for (const chosen of [true, false]) test(`work from the app that is tried again 
   assert.equal(await s.textOf('doc-rules'), AFTER)
 })
 
-for (const chosen of [true, false]) test(`the answer to a question of the work ${chosen ? 'keeps' : 'does not give'} the right to change the document`, async t => {
+for (const edited of [false, true]) for (const chosen of [true, false]) test(`the answer to a question of the work, ${edited ? 'also an edited message, ' : ''}${chosen ? 'keeps' : 'does not give'} the right to change the document`, async t => {
   const s = await setup(t)
   const { run, spec } = await s.start({ chosen: chosen ? ['doc-rules'] : [] })
   assert.equal(await s.send(spec, { type: 'question', text: 'From when?' }), 200)
-  const next = await s.post(`/${run.id}/answer`, { requestId: 'answer-1', text: 'From Monday' })
+  const next = await s.post(`/${run.id}/answer`, { requestId: 'answer-1', text: 'From Monday', ...(edited && { insteadOf: ['waited'] }) })
   if (!chosen) return unchanged(s, next.spec)
   await s.finish(next.spec, { [RULES]: nine(await s.read(next.spec, RULES)) })
   assert.equal(await s.textOf('doc-rules'), AFTER)

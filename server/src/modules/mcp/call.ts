@@ -12,7 +12,7 @@ export type Calls = {
   use(grant: Grant, name: string, given: unknown, signal: AbortSignal): Promise<Sent>
 }
 
-type CallParts = Pick<Parts, 'platform' | 'records' | 'runs'> & { log: Pick<Parts['log'], 'once'>; identity: Pick<Parts['identity'], 'opensOwn'>; grants: Pick<Parts['grants'], 'look' | 'hold'>; factory: Pick<Parts['factory'], 'lock'> }
+type CallParts = Pick<Parts, 'platform' | 'records' | 'runs'> & { log: Pick<Parts['log'], 'once'>; grants: Pick<Parts['grants'], 'look' | 'hold'>; factory: Pick<Parts['factory'], 'lock'> }
 
 const NO_TOOL = 'There is no such tool.'
 const NOT_READ = 'The input of this tool could not be read.'
@@ -60,7 +60,7 @@ const offered = (grant: Grant, tool: AgentTool, kind?: unknown): AgentTool | und
 }
 
 export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Calls {
-  const { platform: { config, db, log: notes }, identity, grants, factory, log } = parts
+  const { platform: { config, db, log: notes }, grants, factory, log } = parts
   const taken = tools.find(tool => tool.writes && 'request_id' in tool.input)
   if (taken) throw new Error(`The tool ${taken.name} has an input named request_id, which every write tool gets by itself. Give its own another name.`)
   const [pages, cursors] = [createPages(config.edgeSecret?.reveal()), createCursors(config.edgeSecret?.reveal())]
@@ -68,12 +68,12 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
 
   async function stillOffered(tx: Tx, tool: AgentTool, now: Grant | null): Promise<Grant> {
     if (!now) throw new ToolRefused(ENDED)
-    if (!isOffered(tool, now) || (tool.app === 'factory' && !(await identity.opensOwn(tx, now)))) throw new ToolRefused(NO_TOOL)
+    if (!isOffered(tool, now) || (tool.app === 'factory' && !(await parts.records.mayUseFactory(tx, now, [])))) throw new ToolRefused(NO_TOOL)
     return now
   }
 
   async function answered(grant: Grant, tool: AgentTool, sent: unknown, signal: AbortSignal): Promise<Sent> {
-    const actor = { workspace: grant.workspace, person: grant.person, agent: { id: grant.id, name: grant.agent } }
+    const actor = { ...(grant.factory && { factory: grant.factory }), workspace: grant.workspace, person: grant.person, agent: { id: grant.id, name: grant.agent } }
     const args = whole(sent ?? {})
     const callFor = (asked: Readonly<Record<string, unknown>>): Call => ({
       actor,

@@ -76,7 +76,7 @@ export async function answerRun(runs: Parts['runs'], { id, text }: { id: string;
 
 export function choices(machines: Parts['machines']) {
   async function computerNamed({ workspace, person }: Actor, asked: string): Promise<MachineId> {
-    const own = (await machines.list(workspace)).filter(({ owner }) => owner === person)
+    const own = await machines.list(workspace, undefined, person)
     const found = namedIn(own, ({ id, name }) => [id, name])(asked)
     const one = found.find(({ id }) => id === asked) ?? (found.length === 1 ? found[0] : undefined)
     if (one) return one.id
@@ -86,7 +86,7 @@ export function choices(machines: Parts['machines']) {
 
   async function requireModel(tx: Tx, { workspace, person }: Actor, { model, machine, source }: { model: string; machine: MachineId | null; source: string | null }, program: (typeof AGENT_IDS)[number]): Promise<void> {
     if (AGENTS[program].models === 'any' || parseId('asrc', source?.split('/')[0] ?? '')) return
-    const places = (await machines.list(workspace, tx)).filter(({ id, owner }) => owner === person && (!machine || id === machine))
+    const places = (await machines.list(workspace, tx, person)).filter(({ id }) => !machine || id === machine)
     const listed = [...new Set(places.flatMap(({ agents }) => agents.find(({ id }) => id === program)?.models ?? []))]
     if (listed.length && !listed.includes(model)) throw new ToolRefused(`${AGENTS[program].name} has no model “${oneLine(model)}” there. ${factLine('Models', { own: listed.slice(0, LISTED).map(name => oneLine(name, LONGEST_NAME)).join(', ') })}. Nothing was started.`)
   }

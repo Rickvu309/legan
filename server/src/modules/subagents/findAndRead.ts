@@ -6,8 +6,11 @@ import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { SubagentsHandle } from './index.ts'
 import { CLOSED_HERE } from './answers.ts'
 import type { Asking } from './ask.ts'
+import type { AskFiles } from './askFiles.ts'
 import { CALL, callIn, FILES } from './calls.ts'
 import type { Consent } from './consent.ts'
+import { createFilesAlong, type Along } from './filesAlong.ts'
+import type { InTurn } from './inTurn.ts'
 import { createKeys, type Holding } from './keys.ts'
 import type { MoveSuggestions } from './moveSuggestions.ts'
 import { namedOnly } from './namedOnly.ts'
@@ -31,9 +34,9 @@ const listed = (tools: readonly Tool[]) => tools.map(one => one.listed)
 const none = () => { throw closed() }
 
 type ToolsRun = Parameters<Parameters<RunsHandle['tools']>[0]>[1]
-type Deps = { moves: MoveSuggestions; platform: Platform; records: WorkspaceHandle; work: RunsHandle; store: Pick<Store, 'given' | 'isSubagent' | 'latest' | 'on'>; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stop'>; questionFor: QuestionFor; asking: Pick<Asking, 'ask' | 'allowed'>; giving: Pick<Working, 'send' | 'takeBack'>; consent: Consent }
+type Deps = { moves: MoveSuggestions; platform: Platform; records: WorkspaceHandle; work: RunsHandle; store: Pick<Store, 'given' | 'hold' | 'isSubagent' | 'latest' | 'on'>; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stopFor'>; questionFor: QuestionFor; asking: Pick<Asking, 'ask' | 'allowed' | 'effective' | 'made' | 'wasAsked'>; askFiles: AskFiles; giving: Pick<Working, 'send' | 'takeBack'>; consent: Consent; inTurn: InTurn }
 
-export function findAndRead({ moves, platform, records, work, store, subagents, questionFor, asking, giving, consent }: Deps): Pick<ModuleHandle, 'routes'> {
+export function findAndRead({ moves, platform, records, work, store, subagents, questionFor, asking, askFiles, giving, consent, inTurn }: Deps): Pick<ModuleHandle, 'routes'> {
   const { db, clock } = platform
   const keys = createKeys(platform)
   const isOpen = (workspace: AccountId, person: AccountId): boolean => person === workspace && store.on(workspace)
@@ -49,7 +52,7 @@ export function findAndRead({ moves, platform, records, work, store, subagents, 
     return found.found.session
   }
 
-  const readTools = (holder: () => Holding) => toolsOf(work.search, db, allowed, holder, subagentAt, consent.read)
+  const readTools = (holder: () => Holding) => toolsOf(work.search, db, allowed, holder, subagentAt, consent.read, (tx, { workspace, session }) => store.hold(tx, workspace, session))
   const chatNamed = (holding: Holding, name: string, isTakenBack = false): Promise<{ id: string; mustAsk: boolean }> => db.tx(async tx => {
     if (!isTakenBack) await asking.allowed(tx, holding)
     const ids = (await work.search.named(tx, { workspace: holding.workspace, person: holding.person }, [name])).get(name) ?? []
@@ -61,19 +64,22 @@ export function findAndRead({ moves, platform, records, work, store, subagents, 
     if (!ids[0]) throw new ToolRefused(missing(name))
     return { id: ids[0], mustAsk: isShutHere }
   })
-  const sends = async (holding: Holding, name: string, kind: 'ask' | 'review' | 'work', message: string, send: (id: string) => Promise<string>): Promise<string> => {
+  const sends = async (holding: Holding, name: string, kind: 'ask' | 'review' | 'work', message: string, send: (id: string) => Promise<string>, { files, made }: Partial<Along> = {}): Promise<string> => {
     const { id, mustAsk } = await chatNamed(holding, name)
-    return (mustAsk ? await consent.write(holding, id, kind, message) : null) ?? send(id)
+    if (made) return send(id)
+    return (mustAsk ? await consent.write(holding, id, kind, message, files) : null) ?? send(id)
   }
+  const along = createFilesAlong({ db, runs: work, askFiles, asking })
   const toChats = (signal: AbortSignal): ToChat => ({
-    ask: (holding, name, question, asksInCall, kind) => sends(holding, name, kind, question, id => asking.ask(holding, id, question, signal, asksInCall, kind)),
+    ...along,
+    ask: (holding, name, question, asksInCall, kind, its, note) => sends(holding, name, kind, question, id => asking.ask(holding, id, question, signal, asksInCall, kind, its, note), its),
     work: (holding, name, message) => sends(holding, name, 'work', message, id => giving.send(holding, id, message)),
     takeBack: async (holding, name) => {
       const { id } = await chatNamed(holding, name, true)
       return await consent.withdraw(holding, id) ?? giving.takeBack(holding, id)
     },
   })
-  const subagentTools = (holder: () => Holding, signal: AbortSignal) => [...startTools({ work, subagents, records, given: store.given, db, clock, questionFor, toChat: toChats(signal) }, holder), moves.tool(holder)]
+  const subagentTools = (holder: () => Holding, signal: AbortSignal) => [...startTools({ work, subagents, records, given: store.given, db, clock, questionFor, toChat: toChats(signal), readsNow: () => platform.config.messagesNow, inTurn, signal }, holder), moves.tool(holder)]
   const [reading, starting] = [listed(readTools(none)), listed(subagentTools(none, platform.shutdown))]
 
   async function mayStart(tx: Tx, { workspace, session, runId }: Pick<Holding, 'workspace' | 'session' | 'runId'>, agent: string): Promise<boolean> {
@@ -124,7 +130,7 @@ export function findAndRead({ moves, platform, records, work, store, subagents, 
         if (!key || run?.state !== 'running') throw closed()
         if (c.req.method !== 'POST') return c.body(null, 405)
         const left = new AbortController()
-        const holding: Holding = { ...key, outside: key.outside || run.mode === 'outside', web: run.web, call: callIn(c.req.header(CALL)), filesSent: c.req.header(FILES) === 'sent' }
+        const holding: Holding = { ...key, outside: key.outside || run.mode === 'outside', web: run.web, agent: run.agent, call: callIn(c.req.header(CALL)), filesSent: c.req.header(FILES) === 'sent' }
         const tools = isShut(holding) ? [] : [...(can(run.agent, 'readsChats') ? readTools(() => holding) : []), ...(key.starts ? subagentTools(() => holding, left.signal) : [])]
         const answer = answerTools(await c.req.text(), tools, tools.some(({ name }) => name === 'start_subagent') ? START_RULES : undefined)
         const soon = await within(answer, BEAT_MS)

@@ -131,7 +131,7 @@ export const TwoTabs: Story = {
 
 export const TwoTabsBehind: Story = {
   ...shows({ order: THREE, hears: false }),
-  name: 'A change over an order that another tab changed is not saved, and the dialog says so',
+  name: 'A switch an order that another tab changed is not saved, and the dialog says so',
   play: async ({ canvasElement }) => {
     const d = await opened(canvasElement)
     server.otherTab({ claude: [{ source: WORK.source }] })

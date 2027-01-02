@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { inspectRoutes } from 'hono/dev'
 import { modules } from './modules.ts'
 import { identity, testSignIn } from './modules/identity/index.ts'
 import { membersFor } from './modules/identity/testing/members.ts'
@@ -43,6 +44,8 @@ const personal = [
   'GET /api/machines/left',
   'DELETE /api/machines/:id',
   'PUT /api/machines/:id/paused',
+  'PUT /api/machines/:id/audience',
+  'POST /api/machines/:id/audience/answer',
   'POST /api/machines/:id/same',
   'POST /api/machines/:id/look',
   'PUT /api/machines/:id/at-once',
@@ -103,7 +106,6 @@ const personal = [
 ]
 
 const notConverted = [
-  'GET /api/factory',
   'POST /api/factory/requirements',
   'POST /api/factory/blueprints',
   'POST /api/factory/blueprints/:id/approve',
@@ -111,6 +113,8 @@ const notConverted = [
   'GET /api/factory/versions/:id',
   'GET /api/factory/versions/:id/:n',
   'POST /api/factory/specs/:id/restore',
+  'POST /api/factory/github-issues',
+  'GET /api/factory/github-issues/:run',
   'POST /api/factory/work-orders',
   'POST /api/factory/work-orders/:id/links',
   'POST /api/factory/work-orders/:id/pins',
@@ -132,6 +136,9 @@ const notConverted = [
   'GET /api/factory/attempts/:id',
   'POST /api/factory/attempts/:id/checks',
   'POST /api/factory/attempts/:id/review',
+  'POST /api/factory/attempts/:id/github',
+  'GET /api/factory/attempts/:id/github/:run',
+  'GET /api/factory/attempts/:id/github',
   'GET /api/factory/attempts/:id/pull-request',
   'POST /api/factory/attempts/:id/deliver',
   'POST /api/factory/attempts/:id/move',
@@ -178,6 +185,7 @@ const requireReader = [
   'POST /api/grants/connections/:id/undo',
   'PATCH /api/grants/connections/:id',
   'DELETE /api/grants/connections/:id',
+  'GET /api/factory',
   'POST /api/needs/page-error',
   'POST /api/documents/:id/web',
   'GET /api/runs/:id',
@@ -277,21 +285,40 @@ test('addresses without workspace checks refuse another workspace before doing t
   assert.equal((await needs(other.accountId)).status, 404)
 })
 
-test('a Member naming the Owner’s workspace cannot read or write Factory records before the rights check is ready', async t => {
+test('every Factory action requires workspace access and Factory membership', async t => {
   const { app, platform } = await testApp(modules)
   t.after(() => platform.close())
   const owner = await testSignIn(app, platform)
   const member = await testSignIn(app, platform)
+  const stranger = await testSignIn(app, platform)
   const made = await app.request('/api/auth/workspace', { method: 'POST', headers: owner.headers, body: JSON.stringify({ name: 'Studio' }) })
   assert.equal(made.status, 201)
   const members = membersFor(platform.db, owner.accountId)
   await members.allowSeveral()
   await members.join(member.accountId, 'Member')
-  const headers = { ...member.headers, 'x-legan-workspace': owner.accountId }
-  assert.equal((await app.request('/api/auth/workspaces', { headers })).status, 200)
+  const named = (who: typeof member) => ({ ...who.headers, 'x-legan-workspace': owner.accountId })
   const transactions = t.mock.method(platform.db, 'tx')
-  const read = await app.request('/api/factory', { headers })
-  const body = JSON.stringify({ requestId: 'new', project: 'portal', title: 'Compare dates' })
-  const write = await app.request('/api/factory/requirements', { method: 'POST', headers, body })
-  assert.deepEqual([read.status, write.status, transactions.mock.callCount()], [404, 404, 0])
+  const routes = inspectRoutes(app).filter(({ path, isMiddleware }) => !isMiddleware && /^\/api\/factory(?:\/|$)/.test(path))
+  assert.ok(routes.length > 1)
+  for (const { method, path } of routes) {
+    const url = path.replace(/:\w+/g, 'unknown')
+    const isStatus = method === 'GET' && path === '/api/factory'
+    const isTools = method === 'ALL' && path === '/api/factory/tools'
+    for (const who of [member, stranger]) {
+      const before = transactions.mock.callCount()
+      const response = await app.request(url, { method: isTools ? 'POST' : method, headers: named(who), ...(method !== 'GET' && { body: '{}' }) })
+      assert.equal(transactions.mock.callCount() - before, who === member && !isTools ? 1 : 0)
+      if (who === member && isStatus) {
+        assert.equal(response.status, 200)
+        assert.equal(response.headers.get('cache-control'), 'no-store')
+        assert.deepEqual(await response.json(), { enabled: false, mayUse: false, mayEnable: false, mayBuild: false, mayTest: false })
+      } else if (isTools) {
+        assert.equal(response.status, 401)
+        assert.equal((await response.json() as { error: { code: string } }).error.code, 'tools_closed')
+      } else {
+        assert.equal(response.status, 404, method + ' ' + path)
+        assert.deepEqual(await response.json(), { error: { code: 'not_found', message: 'Nothing is here.' } }, method + ' ' + path)
+      }
+    }
+  }
 })

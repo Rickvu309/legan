@@ -81,7 +81,7 @@ export function workItemMenu(item: WorkRow, { header = false, archived = false }
         ...projects.map(p => ({ id: p.id, label: names.get(p.id)?.name ?? p.name, trail: names.get(p.id)?.hint, icon: 'project', checked: record.project === p.id, onSelect: () => setProject(item.id, p.id) })),
       ],
     },
-    own && record.parent && { id: 'unparent', label: 'Remove from parent', icon: 'leave', onSelect: () => removeFromParent(item.id) },
+    own && record.parent && { id: 'unparent', label: item.isSubagent ? 'Show separately from main chat' : 'Show separately from original chat', icon: 'leave', onSelect: () => removeFromParent(item.id) },
     own && { separator: true },
     {
       id: 'copy', label: 'Copy', icon: 'copy', submenuWidth: 200, submenu: shown([

@@ -7,6 +7,7 @@ export const LEVELS = ['read', 'suggest', 'act', 'full'] as const
 export type Level = (typeof LEVELS)[number]
 
 export type Grant = {
+  factory?: true
   id: Id<'grant'>
   workspace: AccountId
   person: AccountId

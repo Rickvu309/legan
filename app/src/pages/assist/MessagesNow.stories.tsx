@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { AgentSession, NotNow, RunState, SessionActivity, WaitingAnswer, WaitingItem, WaitingText } from '../../../../shared/index.ts'
+import { ApiError } from '../../lib/remote/index.ts'
 import { update } from '../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { replyDraftKey, scriptRuns } from './replies.ts'
@@ -11,7 +12,7 @@ export default meta
 
 type Story = StoryObj<typeof meta>
 type Message = Partial<WaitingItem> & { text: string }
-type Options = { read?: boolean; draft?: string; tooLate?: boolean; takes?: boolean; end?: string }
+type Options = { refused?: boolean; stays?: boolean; read?: boolean; draft?: string; tooLate?: boolean; takes?: boolean; end?: string }
 type Sent = { requestId: string; message: string; waits?: true; now?: true }
 
 const ID = 'ses-trip'
@@ -24,7 +25,7 @@ const WHY: [NotNow, string][] = [
   ['quote', 'This has a quote, so it starts after this work.'],
   ['document', 'This has a document, so it starts after this work.'],
   ['other_ai', 'This is for another AI, so it starts after this work.'],
-  ['costs', 'The AI for this work costs money per use now. This starts after this work.'],
+  ['costs', 'The AI for this work costs money per use now. This starts after this work only if the AI costs nothing then.'],
   ['stopping', 'This work is about to end. This starts after it.'],
   ['full', 'Legan has many messages to read first. This starts after this work.'],
 ]
@@ -33,12 +34,13 @@ const readNow: SessionActivity = { id: 'read', requestId: 'req-0', runId: 'run-1
 
 let asked: [what: string, id: string][] = []
 let sent: Sent[] = []
+let seen: WaitingItem | undefined
 let removals = 0
 
 const change = (next: (chat: AgentSession) => Partial<AgentSession>) => update(s => ({ agentSessions: s.agentSessions.map(one => (one.id === ID ? { ...one, ...next(one) } : one)) }))
 const isRead = () => change(({ activities }) => ({ line: [], activities: [...activities, readNow] }))
 
-function open(messages: readonly Message[] = [], state: RunState = 'running', { read = false, draft = '', tooLate = false, takes = true, end = '' }: Options = {}) {
+function open(messages: readonly Message[] = [], state: RunState = 'running', { refused = false, stays = false, read = false, draft = '', tooLate = false, takes = true, end = '' }: Options = {}) {
   const line = messages.map(({ text: _text, ...more }, i): WaitingItem => ({ id: `wait-${i}`, requestId: `req-${i}`, at: at(3 + i), state: 'waiting', ...more }))
   const textOf = (id: string): WaitingText => {
     const i = line.findIndex(one => one.id === id)
@@ -49,6 +51,7 @@ function open(messages: readonly Message[] = [], state: RunState = 'running', { 
     beforeEach: () => {
       asked = []
       sent = []
+      seen = undefined
       removals = 0
       const start = async (input: Sent) => {
         sent.push(input)
@@ -56,13 +59,15 @@ function open(messages: readonly Message[] = [], state: RunState = 'running', { 
         change(chat => ({ line: [...chat.line ?? [], { ...waiting, state: input.now ? 'handed' : 'waiting', at: at(10) }] }))
         return { waiting }
       }
-      const answer = (what: string, state: WaitingAnswer['state']) => async (id: string): Promise<WaitingAnswer> => {
+      const answer = (what: string, state: WaitingAnswer['state']) => async (id: string, shown: WaitingItem): Promise<WaitingAnswer> => {
+        seen = shown
         asked.push([what, id])
         change(chat => ({ line: (chat.line ?? []).map(one => (one.id === id ? { id, requestId: one.requestId, at: one.at, state: state as WaitingItem['state'], ...(state === 'handed' && { run: 'run-1' }) } : one)) }))
         return { ...textOf(id), state }
       }
       const remove = async (id: string): Promise<WaitingText> => {
         asked.push(['remove', id])
+        if (refused) throw new ApiError({ code: 'already_given', status: 409, message: '' })
         const isHanded = line.find(one => one.id === id)?.state === 'handed'
         if (isHanded && removals++ === 0) {
           change(chat => ({ line: (chat.line ?? []).map(one => (one.id === id ? { ...one, leaving: true as const } : one)) }))
@@ -78,7 +83,7 @@ function open(messages: readonly Message[] = [], state: RunState = 'running', { 
     setup: () => {
       update(s => ({
         linesUp: true, waitingTexts: {}, takenBack: [], composerDrafts: draft ? { [replyDraftKey(ID)]: draft } : {},
-        agentRuns: [...(s.agentRuns ?? []), { id: 'run-1', session: ID, state, agent: 'claude', model: 'sonnet', requestedModel: null, machine: null, requestedMachine: null, queuedReason: null, queuedCause: null, stopRequested: false, interrupted: false, ...(takes && { takesMessages: true }) } as unknown as NonNullable<typeof s.agentRuns>[number]],
+        agentRuns: [...(s.agentRuns ?? []), { id: 'run-1', session: ID, state, agent: 'claude', model: 'sonnet', requestedModel: null, machine: null, requestedMachine: null, queuedReason: null, queuedCause: null, stopRequested: false, interrupted: false, ...(takes && { takesMessages: true }), ...(stays && { messagesStay: true }) } as unknown as NonNullable<typeof s.agentRuns>[number]],
         agentSessions: [{
           id: ID, title: 'Plan the business trip to Đà Nẵng', issue: null, document: null, project: null, creator: s.session.me, createdAt: at(0), seenAt: at(50), agent: 'claude', sessionId: ID, plan: null, folder: 'work-trip', line,
           runs: [{ id: 'run-1', state, startedAt: at(0), claimedAt: at(0), ...(state !== 'running' && { endedAt: at(9) }), ...(state === 'lost' && { lostAt: at(9) }), agent: 'claude', model: 'sonnet' }],
@@ -100,7 +105,7 @@ const box = (canvasElement: HTMLElement) => within(canvasElement).findByRole('te
 const named = (c: Awaited<ReturnType<typeof list>>, name: string) => c.findByRole('button', { name })
 
 export const Waits: Story = {
-  ...open([HANDED, { text: PRICE }]),
+  ...open([HANDED, { text: PRICE, revision: '41' }]),
   name: 'A message that went in waits for the next step, and another can still be sent now',
   play: async ({ canvasElement }) => {
     const c = await list(canvasElement)
@@ -111,13 +116,24 @@ export const Waits: Story = {
     now.focus()
     await userEvent.keyboard('{Enter}')
     await waitFor(() => expect(asked).toEqual([['now', 'wait-1']]))
+    await expect(seen).toMatchObject({ state: 'waiting', revision: '41' })
     await expect(await c.findAllByText('Waits for Legan’s next step.')).toHaveLength(2)
     await expect(c.queryByRole('button', { name: /^Send/ })).toBeNull()
     await waitFor(async () => expect(await box(canvasElement)).toHaveFocus())
   },
 }
 
-export const Still: Story = { ...open([HANDED, { text: PRICE }], 'running', { draft: 'And leave out the airport hotel.' }), name: 'Messages during the work, still' }
+export const Still: Story = {
+  ...open([HANDED, { text: PRICE }], 'running', { stays: true, draft: 'And leave out the airport hotel.' }), name: 'Messages during the work, still',
+  play: async ({ canvasElement }) => {
+    const c = await list(canvasElement)
+    await c.findByText(TRAIN)
+    await named(c, `Edit: ${PRICE}`)
+    await named(c, `Remove: ${PRICE}`)
+    await expect(c.queryByRole('button', { name: `Edit: ${TRAIN}` })).toBeNull()
+    await expect(c.queryByRole('button', { name: `Remove: ${TRAIN}` })).toBeNull()
+  },
+}
 
 export const Dark: Story = { ...open([HANDED, { text: PRICE }], 'running', { draft: 'And leave out the airport hotel.' }), name: 'Messages during the work, dark', globals: { theme: 'dark' } }
 
@@ -197,6 +213,17 @@ export const TakenBack: Story = {
     await waitFor(() => expect(screen.getByText('Message removed')).toBeVisible())
     await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
     await waitFor(async () => expect(await box(canvasElement)).toHaveValue(TRAIN))
+  },
+}
+
+export const Refused: Story = {
+  ...open([HANDED], 'running', { refused: true }),
+  name: 'The agent has the message when an older page asks to take it back',
+  play: async ({ canvasElement }) => {
+    const c = await list(canvasElement)
+    await userEvent.click(await named(c, `Remove: ${TRAIN}`))
+    await waitFor(() => expect(screen.getByText('Legan’s agent already has this message, so it can’t be taken back.')).toBeVisible())
+    await expect(c.getByText(TRAIN)).toBeVisible()
   },
 }
 

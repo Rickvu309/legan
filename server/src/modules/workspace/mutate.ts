@@ -7,14 +7,14 @@ import { fingerprint } from './fingerprint.ts'
 import { writtenBy } from './forPage.ts'
 import { checkBatch, refused } from './grammar.ts'
 import { ownId, ownSettings, plainId, sharedSettings } from './own.ts'
-import { personCollections } from './policy.ts'
+import { canSharePersonRow, personCollections } from './policy.ts'
 import { withIssueTimes } from './issueTimes.ts'
 import { LIMITS, recordTooLarge } from './limits.ts'
 import { asksForMembers, PEOPLE_COLLECTION, readLeft, readWithout, withMembers } from './members.ts'
 import { readLastData, readOne, readPast } from './read.ts'
 import { repeatOf } from './replay.ts'
 import { AGENT_WORDS, signatureOf, signed, signedIn, wroteWords, type Agent } from './agent/signing.ts'
-import { advanceRights, noteRights, type Rights, type Touched } from './rights.ts'
+import { advanceRights, noteRights, renamedTeams, type Rights, type Touched } from './rights.ts'
 import { ISSUES_COLLECTION, SETTINGS_RECORD, leganMayRead } from './work.ts'
 
 export const CHANNEL = 'workspace_changes'
@@ -436,10 +436,11 @@ export async function applyBatch(
     const prior = fromDb ?? (fromBatch?.kind === 'applied' ? fromBatch.pending : null)
     const personal = personCollections.includes(m.collection)
     const heldRecord = personal && recordMap.get(recordKey(m.collection, m.id))
-    const owner = heldRecord ? heldRecord.person ?? accountId : null
+    const sharing = canSharePersonRow(m.collection)
+    const owner = heldRecord ? heldRecord.person ?? (sharing ? null : accountId) : null
     const person = personal ? (m.op === 'delete' ? owner : m.person ?? null) : own.has(m) ? by!.own!.person : null
     const different = prior && (prior.collection !== m.collection || prior.id !== m.id)
-    if (origin !== 'browser' && personal && (different || (m.op !== 'delete' && !person) || (owner && m.person && owner !== m.person))) {
+    if (origin !== 'browser' && personal && (different || (m.op !== 'delete' && !person && !(sharing && m.person === null)) || (owner && m.person && owner !== m.person))) {
       results.push({ mutationId: m.mutationId, ...refused('server_owned') })
       continue
     }
@@ -576,7 +577,7 @@ export async function applyBatch(
     if (m.collection === ISSUES_COLLECTION) noteDeleted(gone.issues, m.id, current?.deleted ? null : current?.data ?? null, data)
     if (m.collection === PEOPLE_COLLECTION) gone.people[data ? 'delete' : 'add'](m.id)
     const serialized = data === null ? null : JSON.stringify(data)
-    noteRights(accountId, touched, key, m.collection, current, data)
+    noteRights(accountId, touched, key, m.collection, m.id, current, data)
     recordMap.set(key, { person, data, rev: String(rev), deleted })
     dirtyRecords.set(key, { person, collection: m.collection, id: m.id, data: serialized, rev, deleted })
     const appliedResult: Extract<MutationResult, { status: 'applied' }> = {
@@ -598,14 +599,14 @@ export async function applyBatch(
       collection: m.collection,
       id: m.id,
       op: m.op,
-      data: serialized,
+      data: data && policy?.history ? JSON.stringify(policy.history(data)) : serialized,
       rev,
       mutationId: m.mutationId,
       appliedResult,
       mutationRow,
       duplicates: [],
     }
-    if (origin === 'browser' && (policy?.written || policy?.removed)) {
+    if ((origin === 'browser' && (policy?.written || policy?.removed)) || (policy?.removed && (policy.serverCreated || m.collection === 'projects'))) {
       const written = gone.written ??= new Map()
       let collection = written.get(m.collection)
       if (!collection) {
@@ -666,7 +667,11 @@ export async function applyBatch(
   if (dirtyRecords.has(SETTINGS_KEY) && !isDeepStrictEqual(sharedSettings(before), shared())) await refreshSettings(tx, accountId, shared(), now)
   if (pendingMutations.length > 0) await remember(tx, accountId, pendingMutations, now)
   if (touched.size > 0) await advanceRights(tx, rights, accountId, touched)
-  if (pendingChanges.length > 0) await tx.query('select pg_notify($1, $2)', [CHANNEL, accountId])
+  if (pendingChanges.length > 0) {
+    const teams = rights.teamRenameNotice && (origin !== 'browser' || by?.own) ? renamedTeams(touched) : []
+    if (teams.length) await rights.teamRenameNotice?.(tx, accountId, teams, CHANNEL)
+    else await tx.query('select pg_notify($1, $2)', [CHANNEL, accountId])
+  }
   return results
 }
 
@@ -682,7 +687,7 @@ async function takeOne(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>,
     const invalid = validate(m)
     if (invalid) return refused(invalid)
     if (policy.openWhile && !policy.openWhile((await readOne(tx, accountId, SETTINGS_RECORD.collection, SETTINGS_RECORD.id))?.data?.['value'])) return refused('switched_off')
-    const taken = await policy.takes!(tx, accountId, m)
+    const taken = await policy.takes!(tx, accountId, m, { workspace: accountId, person: by?.own?.person ?? accountId })
     return taken.status === 'refused' ? refused(taken.reason) : taken
   }
   const outcome = await decided()
@@ -697,7 +702,7 @@ export async function applyMutations(tx: Tx, clock: Clock, rules: ReadonlyMap<st
   if (gone.issues.size) await onDeleted([...gone.issues].map(([id, { isPrivate }]) => ({ id, isPrivate })))
   if (gone.written) for (const { rule, records } of gone.written.values()) {
     const live = [...records.values()].flatMap(({ id, before, after }) => after === null ? [] : [{ id, before, after }])
-    if (live.length) await rule.written?.(tx, authorOf(accountId, by, agent), live)
+    if (origin === 'browser' && live.length) await rule.written?.(tx, authorOf(accountId, by, agent), live)
     const removed = [...records.values()].flatMap(({ id, after }) => after === null ? [id] : [])
     if (removed.length) await rule.removed?.(tx, accountId, removed)
   }

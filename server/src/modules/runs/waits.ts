@@ -1,8 +1,9 @@
 import type { AgentId, ComputersPages, QueuedCause, SourceComputer, WorkKind } from '../../../../shared/index.ts'
+import { EDIT_TO_CHOOSE } from './editToChoose.ts'
 import { AGENT_IDS, can, isAgent, listed, nameOf, namesOf } from '../../platform/agents/agentList.ts'
 import { parseId } from '../../platform/index.ts'
 import { howItUpdates } from '../../platform/updates/updates.ts'
-import { isHubKey } from '../machines/index.ts'
+import { computerCredential, isHubKey } from '../machines/index.ts'
 import { updateStep } from './fold.ts'
 import { saysGap } from './gaps.ts'
 import { NEEDS, type Placed, type WaitsFor } from './rule.ts'
@@ -64,7 +65,8 @@ export const buildsAgain = (kind: WorkKind): boolean => kind === 'build' || kind
 
 export const LOGIN = '~/.legan/bin/legan account login'
 
-const NAMED: Record<Exclude<WaitsFor['state'], 'no_place' | 'ready' | 'choose' | 'only_by_choice' | 'windows' | 'rests' | 'not_in_order'>, (agent: AgentId, computer: string, page: string, version: string | null, name: string, command: boolean) => Said> = {
+const NAMED: Record<Exclude<WaitsFor['state'], 'no_place' | 'ready' | 'choose' | 'only_by_choice' | 'windows' | 'rests' | 'not_in_order' | 'no_model'>, (agent: AgentId, computer: string, page: string, version: string | null, name: string, command: boolean) => Said> = {
+  personal_plan: () => ({ cause: 'sign_in', text: computerCredential.PERSONAL_PLAN.error }),
   offline: (_agent, computer) => ({ cause: 'chosen_offline', text: `${computer} is offline. Wake it up. If it’s on already, start Legan again there, and the work begins.` }),
   paused: (_agent, computer, page) => ({ cause: 'chosen_paused', text: `${computer} is paused. Resume it in ${page}, and the work begins.` }),
   agent_missing: (agent, computer) => ({ cause: 'chosen_not_ready', text: `${nameOf(agent)} isn’t installed on ${computer}. Install it there, and the work begins.` }),
@@ -97,11 +99,32 @@ export function saysLine({ ahead, any, kept }: { ahead: number; any?: true; kept
 
 export const waitsOnWindows = (computer: string, next: string): Said => ({ cause: 'chosen_not_ready', text: `${computer} runs Windows, and Legan can’t yet keep work inside its own folder there. ${next}.` })
 
-export function saysWaiting({ state, computer, version = null, unchecked, needsCommand, unnamed, hub, guest, name, costs, asks, hubOff, gap }: WaitsFor, { kind, agent, source, computers, left, byItself = false, picked = false, toChoose, unsent = false, refused = false }: Asked): Said {
+const choosesModel = ({ kind, unsent, refused }: Pick<Asked, 'kind' | 'unsent' | 'refused'>): string =>
+  refused ? 'Choose another model or another account.' : buildsAgain(kind) ? 'Choose another model, then build again.' : unsent ? 'Choose another model.' : EDIT_TO_CHOOSE
+
+export function saysWaiting(waits: WaitsFor, asked: Asked): Said {
+  const said = saysState(waits, asked)
+  const { instead, model, several, computer } = waits
+  if (instead === undefined) return said
+  const lead = several ? `“${instead}” doesn’t have ${model}` : `Only “${computer}” has ${model}`
+  const at = `“${computer}” is `
+  const why = said.text.startsWith(at) ? `, and ${several ? at : 'it is '}${said.text.slice(at.length)}` : `. ${said.text}`
+  return { cause: said.cause, text: `${lead}${why} ${choosesModel(asked)}` }
+}
+
+function saysState({ state, computer, version = null, unchecked, needsCommand, unnamed, hub, guest, name, costs, asks, hubOff, gap, model, several, paid, unpaid, others }: WaitsFor, { kind, agent, source, computers, left, byItself = false, picked = false, toChoose, unsent = false, refused = false }: Asked): Said {
   const page = computersPage(kind)
   const builds = buildsAgain(kind)
   const ownChoice = builds ? 'choose an account, then build again' : unsent ? 'choose an account for this work, then send' : 'send this to an account that you choose'
   const thenBegins = refused && builds && kind !== 'test' ? ' or choose an account, then build again' : kind === 'test' ? ', then run the agent again' : `, and the work begins, or ${ownChoice}`
+  if (state === 'no_model') {
+    const at = name ? `“${name}”` : `The ${nameOf(agent)} account on “${computer}”`
+    const lead = `${at} doesn’t have ${model}.`
+    if (paid && refused) return { cause: 'chosen_not_ready', text: `${lead} “${paid}” has it, but can cost money for each use. ${choosesModel({ kind, unsent, refused })}` }
+    if (paid) return { cause: 'chosen_not_ready', text: `${lead} “${paid}” has it, but can cost money for each use. ${unsent ? `Choose “${paid}” or another model.` : `Send this to “${paid}”, or edit the message to choose another model.`}` }
+    if (unpaid) return { cause: 'chosen_not_ready', text: `${lead} “${unpaid}” in your order has it, but you haven’t said yes to its cost. ${refused ? 'Say yes to it in your order, or choose another model or another account.' : `Say yes to it in your order, and the work begins, or ${unsent ? 'choose another model' : 'edit the message to choose another model'}.`}` }
+    return { cause: 'chosen_not_ready', text: `${lead} ${choosesModel({ kind, unsent, refused })}` }
+  }
   if (gap) return { cause: 'chosen_not_ready', text: saysGap(gap, agent, computer ? `“${computer}”` : 'your computer', !!needsCommand) }
   if (state === 'choose') return {
     cause: 'sign_in',
@@ -123,6 +146,9 @@ export function saysWaiting({ state, computer, version = null, unchecked, needsC
     cause: 'agent_not_ready',
     text: `No ${nameOf(agent)} account is ready on your computers. “${name}” ${costs ? 'costs money per use, so Legan uses it only when you choose it' : 'is used only when you choose it'}. Sign in to ${nameOf(agent)} and the work begins, or send this again with “${name}”.`,
   }
+  if (state === 'rests' && model && unpaid) return { cause: 'plan_limit', text: `“${unpaid}” in your order has ${model}, but you haven’t said yes to its cost. The work begins when you say yes to it, or when ${several ? 'the first account with this model' : 'this account'} is back from its limit. ${unsent ? 'To start now, you can also choose another model.' : EDIT_TO_CHOOSE}` }
+  if (state === 'rests' && model && others) return { cause: 'plan_limit', text: `${several ? 'These accounts have reached their limits. The work begins when the first one is back.' : 'This account has reached its limit. The work begins when it is back.'} ${unsent ? 'To start now, choose another model.' : EDIT_TO_CHOOSE}` }
+  if (state === 'rests' && model) return { cause: 'plan_limit', text: `${several ? `Every account in your order with ${model} has reached its limit. The work begins when the first one is back.` : `No other account in your order has ${model}. The work begins when this account is back from its limit.`} ${unsent ? 'To start now, choose another model.' : EDIT_TO_CHOOSE}` }
   if (state === 'rests') return { cause: 'plan_limit', text: `Every account in your order for ${nameOf(agent)} has reached its limit. The work begins when the first one is back.` }
   if (state === 'not_in_order' && hub) return {
     cause: 'agent_not_ready',

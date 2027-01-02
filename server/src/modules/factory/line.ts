@@ -21,16 +21,23 @@ export async function askToLook({ outbox, clock }: Pick<Platform, 'outbox' | 'cl
   if (rowCount) await outbox.add(tx, LOOK_TOPIC, newId('look', clock.now().getTime()), { accountId } satisfies LookAsked)
 }
 
-export type Unmerged = { id: string; key: string | null; ended: boolean }
+export type Unmerged = { id: string; key: string | null; ended: boolean; target?: string }
 
 export async function unmergedOf({ records, store }: Pick<Factory, 'records' | 'store'>, tx: Tx, accountId: AccountId, order: Pick<WorkOrder, 'blockedBy'>): Promise<Unmerged[]> {
   const unmerged: Unmerged[] = []
   for (const id of order.blockedBy ?? []) {
     const blocker = (await store.read(accountId, 'workOrders', id, tx))?.data
     const delivery = blocker?.latestDelivery ? (await records.get(accountId, 'workDeliveries', blocker.latestDelivery, { tx }))?.data : null
-    if (delivery?.pullRequest?.state === 'merged') continue
-    const closed = blocker?.stage === 'closed' || (blocker?.stage === 'delivery_failed' && delivery?.reason === 'pull_request_closed')
-    unmerged.push({ id, key: blocker?.key ?? null, ended: !blocker || !!blocker.canceledAt || !!blocker.archivedAt || closed })
+    let pull = delivery?.pullRequest ?? null
+    if (!pull && blocker) {
+      const earlier = (await records.list(accountId, 'workDeliveries', { tx, fields: ['order', 'n', 'pullRequest'] }))
+        .flatMap(({ data }) => data?.order === id && data.pullRequest ? [data] : [])
+        .toSorted((a, b) => b.n - a.n)[0]
+      pull = earlier?.pullRequest ?? null
+    }
+    if (pull?.state === 'merged' && !pull.otherBranch) continue
+    const closed = (pull?.state === 'merged' && pull.otherBranch) || blocker?.stage === 'closed' || (blocker?.stage === 'delivery_failed' && delivery?.reason === 'pull_request_closed')
+    unmerged.push({ id, ...(pull?.state === 'merged' && pull.otherBranch && pull.target && { target: pull.target }), key: blocker?.key ?? null, ended: !blocker || !!blocker.canceledAt || !!blocker.archivedAt || closed })
   }
   return unmerged
 }
@@ -39,9 +46,10 @@ const listed = new Intl.ListFormat('en', { type: 'conjunction' })
 
 export function waitsText(key: string, unmerged: readonly Unmerged[], nameless = 'a deleted work order'): string {
   const named = (list: readonly Unmerged[]): string => listed.format(list.map(one => one.key ?? nameless))
-  const ended = unmerged.filter(one => one.ended)
+  const ended = unmerged.filter(one => one.ended && !one.target)
   const coming = unmerged.filter(one => !one.ended)
   return [
+    ...unmerged.flatMap(one => one.target ? [`${one.key} was merged into ${one.target}. ${key} waits for it on the default branch.`] : []),
     ...(coming.length ? [`${key} waits for ${named(coming)} to be merged.`] : []),
     ...(ended.length ? [`${key} waits for ${named(ended)}, which ended without a merge.`] : []),
   ].join(' ')
@@ -57,6 +65,6 @@ export function lineText(why: LineReason, blocked: string | null): string | null
 
 export function waitOf(unmerged: readonly Unmerged[]): LineReason | null {
   const ended = unmerged.find(one => one.ended)
-  if (ended) return { kind: 'not_merged', order: ended.id }
+  if (ended) return { kind: 'not_merged', order: ended.id, ...(ended.target && { target: ended.target }) }
   return unmerged.length ? { kind: 'merge', orders: unmerged.map(one => one.id) } : null
 }

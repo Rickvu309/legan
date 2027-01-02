@@ -13,6 +13,7 @@ import { useTarget } from '../target/useTarget.ts'
 import { slots } from '../work-orders/slots.ts'
 import { Answer, UnsentAnswer } from './Answer.tsx'
 import { builtOnLine, isWithoutCode } from './builtOn.ts'
+import { resumedLine } from './resumed.ts'
 import { Evidence } from './Evidence.tsx'
 import { failureOf, reasonOf, stoppedLine, type Failure } from './failures.ts'
 import { isOnTheMove, moveEnd, movedHere, moveNote } from './move.ts'
@@ -57,13 +58,15 @@ export function AttemptCard({ order, attempts, attempt, latest = false, seek = f
         {attempt.startedBy && <StepLine does="Started by" step={attempt.startedBy} />}
         {latest && <Outdated order={order} attempt={attempt} />}
         {feedback && <Asked feedback={feedback} />}
-        {failure && (latest ? <LatestFailed order={order} failure={failure} /> : <Callout tone="error" size="sm" title={reasonOf(attempt) || failure.title} />)}
+        {failure && (latest ? <LatestFailed order={order} failure={failure} noneWith={attempt.reason === 'plan_limit' ? run?.choice?.noneWith : undefined} /> : <Callout tone="error" size="sm" title={reasonOf(attempt) || failure.title} />)}
         {attempt.moving?.state === 'refused' && latest && <Callout tone="error" size="sm" title={`This didn’t move to ${attempt.moving.computer}, and the build has stopped`}><p>{attempt.moving.text}</p></Callout>}
         {(from || stopped || kept) && <p className="fac-at-quiet">{[from, stopped, kept].filter(Boolean).join(' ')}</p>}
         <Run attempt={attempt} run={run} session={session} SessionBody={SessionBody} />
         {state === 'waiting_input' && (!run || run.state === 'waiting_input') && <Answer key={run?.id ?? attempt.run} attempt={attempt} run={run?.id ?? attempt.run} question={SessionBody && session ? null : questionOf(stored, runs)} />}
         {latest && <UnsentAnswer attempt={attempt} />}
-        {!finished && attempt.builtOn?.why && !isWithoutCode(attempt) && <p className="fac-at-quiet">{builtOnLine(attempt)}</p>}
+        {!finished && (attempt.builtOn?.why || (attempt.onto && attempt.builtOn?.how === 'summary')) && !isWithoutCode(attempt) && <p className="fac-at-quiet">{builtOnLine(attempt)}</p>}
+        {!finished && attempt.resumed && <p className="fac-at-quiet">{resumedLine(attempt)}</p>}
+        {attempt.onto && attempt.reason !== 'no_conflicts' && <p className="fac-at-quiet">{attempt.onto.resolve ? `Resolves conflicts on pull request #${attempt.onto.number}.` : `Builds on pull request #${attempt.onto.number}. Changes other people made stay.`}</p>}
         {finished && <Evidence attempt={attempt} orderKey={order.key} accepted={review?.decision === 'accepted'} />}
         {review && ReviewSlot && <ReviewSlot order={order} attempts={attempts} attempt={attempt} />}
       </div>
@@ -100,13 +103,14 @@ function Outdated({ order, attempt }: { order: WorkOrder; attempt: WorkAttempt }
   return changedSince(order, attempt, found.state === 'ready' ? found.content : null) && <p className="fac-at-caption">Built from an earlier text.</p>
 }
 
-function LatestFailed({ order, failure }: { order: WorkOrder; failure: Failure }) {
+function LatestFailed({ order, failure, noneWith }: { order: WorkOrder; failure: Failure; noneWith: string | undefined }) {
   const { act, state: { blocked } } = useTarget(order)
   const { title, text, command, log, action, about, blocks } = failure
   if (blocks && blocked?.reason === blocks) return <Callout tone="error" size="sm" title={title} />
   return (
     <Callout tone="error" size="sm" title={title}>
       <p>{text}</p>
+      {noneWith && <p>No other account in your order has {noneWith}. To go on now, choose another model, then build again.</p>}
       {(command || action) && (
         <div className="fac-callout-acts">
           {command && <CopyCommand command={command} />}

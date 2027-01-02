@@ -50,7 +50,7 @@ export function createSuggestActions(factory: Factory): SuggestActions {
 
   const decide = async (actor: Actor, decision: 'accept' | 'reject', input: z.input<typeof decideInput>): Promise<DecideResult[]> => {
     const { requestId: request, items } = decideInput.parse(input)
-    return store.once(actor, `suggestions:${records.replayKey(actor, request)}`, tx => steps.decide(tx, actor, decision, { requestId: request, items }), { about: tx => steps.about(tx, actor.workspace, items.map(item => item.suggestion)) })
+    return store.onceFor(actor, { about: tx => steps.about(tx, actor.workspace, items.map(item => item.suggestion)) }, `suggestions:${records.replayKey(actor, request)}`, tx => steps.decide(tx, actor, decision, { requestId: request, items }))
   }
 
   const placeOf = ({ workspace, person, agent }: Caller, project: string): Place => ({ accountId: workspace, project, from: { by: person, agent: records.signatureOf(agent) } })
@@ -113,10 +113,10 @@ export function createSuggestActions(factory: Factory): SuggestActions {
     reject: (actor, input) => decide(actor, 'reject', input),
     async undo(actor, input) {
       const { requestId: request, decision } = undoInput.parse(input)
-      await store.once(actor, `suggestions-undo:${records.replayKey(actor, request)}`, async tx => {
+      await store.onceFor(actor, { about: tx => steps.aboutDecision(tx, actor.workspace, decision) }, `suggestions-undo:${records.replayKey(actor, request)}`, async tx => {
         await steps.undo(tx, actor, decision)
         return {}
-      }, { about: tx => steps.aboutDecision(tx, actor.workspace, decision) })
+      })
     },
 
     async one(tx, { workspace }, id) {
@@ -128,7 +128,7 @@ export function createSuggestActions(factory: Factory): SuggestActions {
     async text(actor, given, input) {
       const id = idFrom(given)
       const { requestId: request, kind, mark, why: reason, ...written } = textInput.parse(input)
-      return store.once(actor, `suggest-text:${id}:${records.replayKey(actor, request)}`, async tx => {
+      return store.onceFor(actor, { about: { [COLLECTION[kind]]: [id] } }, `suggest-text:${id}:${records.replayKey(actor, request)}`, async tx => {
         const { data } = await store.require(actor.workspace, COLLECTION[kind], id, tx)
         const { key, project } = data
         if (markOf(data) !== mark) throw new HttpError(409, 'record_changed', `${key} changed since you read it, so nothing was suggested. Read it again, then suggest against the text it has now.`)
@@ -140,30 +140,30 @@ export function createSuggestActions(factory: Factory): SuggestActions {
         await refuseCopied(tx, place, { ...written, criteria: written.criteria?.map(text => ({ text })) }, reason, working)
         const suggestion = await suggestions.suggestText(tx, place, record, { title: written.title ?? working.title, body: written.body ?? working.body, criteria: written.criteria ?? null }, reason)
         return { suggestion: suggestion?.id ?? null }
-      }, { about: { [COLLECTION[kind]]: [id] } })
+      })
     },
 
     async record(actor, input) {
       const asked = recordInput.parse(input)
-      return store.once(actor, `suggest-record:${records.replayKey(actor, asked.requestId)}`, async tx => {
+      return store.onceFor(actor, { about: { projects: [asked.project] } }, `suggest-record:${records.replayKey(actor, asked.requestId)}`, async tx => {
         const place = placeOf(actor, asked.project)
         const record = await recordOf(tx, actor, place, asked)
         await refuseCopied(tx, place, record, asked.why)
         const { id: suggestion } = await suggestions.suggestRecord(tx, place, asked.kind, record, asked.why, asked.replaces ?? null)
         await store.tellSuggestion(tx, actor.workspace, suggestion)
         return { suggestion }
-      }, { about: { projects: [asked.project] } })
+      })
     },
 
     async takeBack(actor, given, input) {
       const id = idFrom(given)
       const { requestId: request } = takeBackInput.parse(input)
-      return store.once(actor, `suggest-take-back:${id}:${records.replayKey(actor, request)}`, async tx => {
+      return store.onceFor(actor, { about: { factorySuggestions: [id] } }, `suggest-take-back:${id}:${records.replayKey(actor, request)}`, async tx => {
         const place = placeOf(actor, '')
         if (!(await suggestions.mine(tx, place)).some(item => item.id === id)) throw notFound()
         if (!(await suggestions.takeBack(tx, place, id))) throw new HttpError(409, 'already_decided', 'That suggestion was already accepted, rejected or taken back, so there is nothing to take back.')
         return { suggestion: id }
-      }, { about: { factorySuggestions: [id] } })
+      })
     },
   }
 }

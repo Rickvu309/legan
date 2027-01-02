@@ -112,7 +112,7 @@ export function ModelChip({ chat, chatModel, existing, issueId, checking, chosen
 
 type AskedPick = { pick?: ModelPick; only?: AgentId; about?: Omit<Parameters<typeof useWorkTarget>[0], 'kind' | 'pick'> }
 
-const ownPick = ({ pick, only }: AskedPick) => (pick?.agent && (!only || pick.agent === only) ? { agent: pick.agent, model: pick.model ?? null, ...(pick.chosen && { chosen: pick.chosen }) } : null)
+const ownPick = ({ pick, only }: AskedPick) => (pick?.agent && (!only || pick.agent === only) ? { agent: pick.agent, model: pick.model ?? null, ...(pick.usualModel !== undefined && { usualModel: pick.usualModel }), ...(pick.chosen && { chosen: pick.chosen }) } : null)
 
 function useAsked(asked: AskedPick) {
   const kind = asked.only ? 'factory_chat' : 'chat'

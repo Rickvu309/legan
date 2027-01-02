@@ -122,9 +122,15 @@
     "`theme:${records.replayKey(reader, request)}`": ["request"],
     "`feedback-work:${records.replayKey(reader, request)}`": ["request"]
   },
+  "factory/githubReviews.ts": {
+    "`github:${id}:${records.replayKey(reader, input.requestId)}`": ["input.requestId"]
+  },
   "factory/press.ts": {
     "`press:${id}:${request}`": ["request"],
     "keyOf(by, `press:${id}:${request}`)": ["request"]
+  },
+  "factory/issues.ts": {
+    "newId('req')": []
   },
   "factory/moves.ts": {
     "`move:${id}:${records.replayKey(reader, input.requestId)}`": ["input.requestId"],
@@ -195,6 +201,9 @@
     "`${parts.slice(0, at).join(line)}\\n${leaveLine(plural)}${NEW_REQUEST}${request}`": []
   },
   "runs/store.ts": {
+    "`again:${row.id}`": [
+      "row.id"
+    ],
     "`runs:${row.id}:${row.rev}`": [],
     "`runs:${row.id}:session`": [],
     "`runs:${row.id}:s${row.rev}`": [],
@@ -230,6 +239,7 @@
     "`${key}:update`": []
   },
   "workspace/index.ts": {
+    "'workspace:update-health:' + newId('mut', now.getTime())": [],
     "`workspace:web:${requestId}`": ["requestId"],
     "person === accountId ? `workspace:web:${requestId}` : `workspace:web-person:${replayKey(reader, requestId).key.slice(PERSON_KEYS.length)}`": ["requestId"]
   },

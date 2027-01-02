@@ -27,6 +27,7 @@ Install Railway CLI (`railway login`, link project `47929477-d4e1-42a9-98ef-7344
 | `TASK_ORIGIN` | Set by `railway config apply` to `https://task.legan.app`; apply it only after that domain is live. At `legan.app` the server takes every address from `server/src/platform/products.json`; this value changes nothing there while the list has the same address. An address that the list lacks would be accepted too. A backend older than that list reads it, so it stays set for a rollback. Elsewhere it is the address that links in emails and Telegram messages open, and equals `SITE_ORIGIN` when it is not set | no |
 | `FACTORY_ORIGIN` | Set by `railway config apply` to `https://factory.legan.app`; apply it only after that domain is live. Kept for a rollback, like `TASK_ORIGIN`. Elsewhere nobody can save at the Factory's address when it is not set | no |
 | `INVITES_OPEN_FOR` | Set by hand on `api` to workspace ids separated by commas or `all`. An empty or unset value closes invitations everywhere. Owners and admins can still see and withdraw invitations. The server reads the setting when it starts. Except for `all`, a value that is not a workspace id stops the server from starting. Never write the value in this repository | no |
+| `FACTORY_MEMBERS_FOR` | Set by hand on `api` to workspace ids separated by commas or `all`. An empty or unset value means only the owner of each workspace has the software factory, and nobody can give it to a member. In a listed workspace admins have it, and members have it when an owner or admin gives it to them. The server reads the setting when it starts. Except for `all`, a value that is not a workspace id stops the server from starting. Never write the value in this repository | no |
 | `FACTORY_BUILDERS` | Set by hand on `api`: the ids of the workspaces that may build in the software factory, with commas between them. Not set or empty, nobody may build. A value that is not an id stops the server from starting. The server reads it when it starts, and a build that still waits for a workspace taken off the list is stopped. Never write the value in this repository | no |
 | `FACTORY_LIMIT_HOLD` | Set by hand on `api`: the ids of the workspaces whose waiting builds are held when a build of the same press on the same AI account stops at a plan limit, with commas between them. Not set or empty, every build starts and stops by itself. A value that is not an id stops the server from starting. The server reads it when it starts, and ends the holds of a workspace taken off the list. The way back is to empty the value. Go back to an older server version only when no run waits with the cause `plan_limit` any more. Never write the value in this repository | no |
 | `WINDOWS_TRIES` | Set by hand on `api`, only for a try by hand: the ids of the workspaces whose Windows computers get documents and chats, with commas between them. Not set or empty, no Windows computer gets them, and the work waits and says why. A value that is not an id stops the server from starting. The server reads it when it starts. The app goes on saying that no work starts on Windows. Never write the value in this repository | no |
@@ -98,15 +99,45 @@ The tools look at every open address of the product list (`server/src/platform/p
 
 ### Automatic production releases
 
-The Production workflow on GitHub Actions has separate queues for the product and the docs. A successful push run of ci on main wakes both queues when the repository variable `LEGAN_AUTO_DEPLOY` is `on`. Each job selects the newest green main commit by Git ancestry among the last 100 push runs, checks its result again and prints the chosen SHA in the job summary. A running release finishes before the next one starts. GitHub can replace a pending job, including a pending manual request. Check that a pause or rollback actually finished.
+The Production workflow on GitHub Actions is the one place that releases while the repository variable `LEGAN_AUTO_DEPLOY` is `on`. People and agents only land pull requests.
 
-Keep the GitHub environment `production` restricted to the branch main. Set its variable `CLOUDFLARE_ACCOUNT_ID` and its secrets `CLOUDFLARE_API_TOKEN` and `RAILWAY_API_TOKEN`. Cloudflare needs access to the Legan Workers, custom domains, account analytics and the private R2 bucket `legan-production-releases`. The Railway workspace token needs deployment, SSH and volume file access to the production project. The docs job receives no Railway token. Never store interactive login sessions here.
+1. A green `ci` run on `main` starts it. A timer starts it twice an hour as well, for the case that GitHub drops an event.
+2. The product and the docs each have one queue, and a running release always finishes first. An automatic release starts at the earliest 45 minutes after the last attempt ended, so the backend goes away briefly about once an hour. Railway cannot run two copies of a service that has a volume.
+3. The run takes the newest green commit of `main`, so everything that landed since goes live together. It builds and tests the site without access to production.
+4. A fresh runner takes a database dump when there are migrations, checks the dump, and runs the whole release as a dry run.
+5. Only then it records a pause, releases, runs the smoke check, compares the live versions with the plan and ends the pause.
 
-1. Choose Production, Run workflow, main, then `plan` for each component. This reads public versions and compares the entire gap without production secrets. A plan does not check logins or run a backup.
-2. Both components start paused. Choose `resume` to deploy the newest green commit and enable later runs for that component. For a routing change, marked destructive migration or SQL outside the automatic subset, review the diff, then choose `approve` with the full reviewed SHA. Approval publishes that commit and resumes the component. It does not bypass the checks in the release command.
-3. Once both components have been verified, set `LEGAN_AUTO_DEPLOY` to `on`. The product uses the existing deploy order, smoke checks and limits. Before a migration the workflow makes a database dump on the Railway volume, downloads and verifies it, then deletes the temporary runner copy. Continue the independent daily backups. R2 holds release assets and pause state only.
-4. A release records a pause before changing production. A failure or interruption leaves it paused. Inspect the job and live versions before resuming. Use `rollback` with a full earlier green main SHA for the product. It takes a backup, runs the existing rollback checks and leaves the queue paused. For the docs, pause and follow the Wrangler rollback procedure below.
-5. Before any local release, restart or address move, choose `pause` and wait for it to complete for that component. The local file lock cannot see Actions. After the work, run `plan` and review the next target before resuming. Setting the repository variable to `off` stops new automatic jobs for both components. It does not interrupt a running upload.
+| What went wrong | What happens |
+|---|---|
+| A failure before production changed | The next run tries again |
+| A failure after that, or a run that was cut off | Releases pause until a person resumes them |
+| Production went back to an older commit by hand | Releases pause until a person resumes them |
+| A migration can lose data or break writes | Nothing is released until a person approves that commit |
+
+Each of these opens or updates the issue "Production releases of the product need attention" (or "of the docs"). The next good release closes it.
+
+A migration waits for approval when it drops or renames a table or column, deletes rows, changes the type of a column, adds a required column with no default, runs generated SQL, or has a `Destructive-migration` line. `losses` in `ci/ops/release/schema.mjs` holds these rules. Every other migration goes live by itself, after the dump.
+
+To act by hand, choose Production, Run workflow, main, then an operation and a component:
+
+| Operation | What it does |
+|---|---|
+| `plan` | Prints what would be released. Reads public versions only |
+| `rehearse` | Builds, tests and runs Wrangler as a dry run, without production secrets |
+| `verify` | Tests the logins, Railway SSH and the backup folder. Changes nothing |
+| `release` | Releases the newest green commit now. Does nothing while releases are paused |
+| `pause` | Stops releases of that component until `resume` |
+| `resume` | Releases the newest green commit and ends the pause |
+| `approve` | Releases the full SHA you reviewed, with its migrations, and ends a pause |
+| `rollback` | Product only. Takes a dump, goes back to an earlier green full SHA and stays paused |
+
+While `LEGAN_AUTO_DEPLOY` is `on`, `node ci/ops.mjs deploy` with no options asks GitHub for a `release`. Every other command that changes the live site is refused on a computer, because the lock on that computer cannot see GitHub. For such work, run `gh variable set LEGAN_AUTO_DEPLOY --body off`, wait until no Production run is in progress, do the work, then set it to `on` again. If GitHub does not answer, the commands print a note and go on, so a rollback still works.
+
+Keep the GitHub environment `production` restricted to the branch `main`. Set its variable `CLOUDFLARE_ACCOUNT_ID` and its secrets `CLOUDFLARE_API_TOKEN` and `RAILWAY_API_TOKEN`. Cloudflare needs access to the Legan Workers, custom domains, account analytics and the private R2 bucket `legan-production-releases`. The Railway workspace token needs deployment, SSH, workspace key registration and volume file access to the production project. Only the release step receives them, and the docs receive no Railway token. Never store interactive login sessions here. Whoever can land on `main` can change what runs with these tokens, so the rules of the branch are what protects them.
+
+The dry run and the release each register an SSH key named `legan-release-<run>-<attempt>` and remove it. After a forced stop, look in Railway for a key that was left. `.railway/known_hosts` holds the SSH host key of Railway, which Railway does not publish. When Railway changes it, a release that needs a backup stops before production changes and says so. Compare the new key from two networks, then replace the line. R2 holds release files and the pause only, so go on with the independent daily backups.
+
+To start: run `plan` and `rehearse` for both components, then `verify`, with the variable `off`. Check that Railway and Cloudflare have no Git trigger of their own. Both components start paused, so choose `resume` for each and watch it. When both are good, set the variable to `on`.
 
 ### Building the result index early
 

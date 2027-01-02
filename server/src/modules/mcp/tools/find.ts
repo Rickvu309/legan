@@ -11,7 +11,7 @@ const LONGEST_TITLE = 500
 const TIME = '2026-12-30T00:00:00+07:00'
 const MOST_IDS = 10
 
-const offeredOf = <K extends RecordKind>(kinds: readonly K[], { workspace, person }: Pick<Call['actor'], 'workspace' | 'person'>): K[] => kinds.filter(({ app }) => app === 'office' || workspace === person)
+const offeredOf = <K extends RecordKind>(kinds: readonly K[], { workspace, person, factory }: Call['actor']): K[] => kinds.filter(({ app }) => app === 'office' || workspace === person || !!factory)
 
 function keysOf(hits: readonly Found[], words: string) {
   const newest = hits.reduce((latest, { change }) => Math.max(latest, change), 0)

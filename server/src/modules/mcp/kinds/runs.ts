@@ -15,7 +15,7 @@ const inScope = (scope: Scope, ids: readonly string[]) => scope.keep([...new Set
 export const runKinds: Kinds = ({ platform: { db }, records, runs, factory: { read: { chatsWithSteps } } }: Pick<Parts, 'platform' | 'records' | 'runs' | 'factory'>) => {
   const { rowsIn, openProjects, filterFor } = createNames(records)
 
-  const heldIn = async (tx: Tx, actor: Actor, sessions: readonly string[]): Promise<ReadonlySet<string>> => (actor.workspace === actor.person ? chatsWithSteps(tx, actor, sessions) : new Set())
+  const heldIn = async (tx: Tx, actor: Actor, sessions: readonly string[]): Promise<ReadonlySet<string>> => (await records.mayUseFactory(tx, actor, []) ? chatsWithSteps(tx, actor, sessions) : new Set())
 
   async function placesOf(tx: Tx, { workspace }: Actor, asked: readonly { issueId: string | null; documentId: string | null }[]): Promise<ReadonlyMap<string, string | null>> {
     const places = new Map<string, string | null>()

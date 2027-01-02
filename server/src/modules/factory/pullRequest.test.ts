@@ -250,3 +250,14 @@ const sources: Record<string, Partial<PullRequestFacts>> = {
 for (const [field, data] of Object.entries(sources)) test(`publication checks the full ${field}`, () => {
   assert.throws(() => checkPublication('Reminder', facts(data)), /looks like a key/)
 })
+
+test('a linked issue adds one closing line and keeps private notes and other references quiet', () => {
+  const source = { repository: 'github.com/acme/app', number: 42, closes: true }
+  const body = pullRequestBody(facts({ source, repository: 'github.com/Acme/App', order: { key: 'WO-4', outOfScope: 'Fixes #100' } }))
+  assert.match(body, /^Closes #42\n\n/)
+  assert.doesNotMatch(body, /#100|private note/)
+  assert.doesNotMatch(pullRequestBody(facts()), /^Closes /)
+  assert.doesNotMatch(pullRequestBody(facts({ source, repository: 'github.com/acme/apps' })), /^Closes /)
+  assert.match(pullRequestBody(facts({ source: { ...source, closes: false }, repository: 'github.com/acme/app' })), /^For #42\n\n/)
+  assert.doesNotMatch(pullRequestTitle({ key: 'WO-4', title: 'Fixes #42' }), /#42/)
+})

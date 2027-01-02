@@ -4,7 +4,7 @@ description: See who is in your workspace, choose which teams you are on, and or
 icon: people
 ---
 
-The **Members** page lists everyone in your workspace, including the Legan agent. The **Teams** page is where you create teams and keep them tidy. Both live under **Administration** in **Settings**.
+The **Members** page lists everyone in your workspace, including the Legan agent. The **Teams** page is where you browse, join, create and tidy teams. Open them from **More** in the sidebar, or from **Members** and **Teams** under **Workspace** in **Settings**. Both lead to the same page.
 
 <When held="invitations">
 
@@ -28,9 +28,8 @@ Open the menu at the end of a row.
 
 | Action | What it does |
 | --- | --- |
-| **View access** | Opens **Member access**, with their workspace role and the teams they are on. |
+| **Open profile** | Opens their page, with their role and the teams they are on. |
 | **Copy email** | Copies their email address. |
-| **Open profile** | On the Legan row, opens the agent's profile. |
 
 </When>
 
@@ -42,13 +41,13 @@ Use **Search by name or email** or filter by role. **Export CSV** saves the list
 
 ## Before you invite someone
 
-Everyone in the workspace can open projects and issues without a team, except work marked private. An issue in a private team’s project stays private too. Before you invite someone, give each project a team. Choose a private team for sensitive work.
+Everyone in the workspace can open projects, issues and documents without a team, except work marked private. A document in a project without a team opens for everyone who can open the project, and they can edit it. Guests need to be on the project. Documents set to **Only you** or **Restricted**, and drafts, stay closed. An issue or document in a private team’s project stays private too. Before you invite someone, give each project a team. Choose a private team for sensitive work.
 
 A new colleague can open earlier work in open teams. Only people on a private team can open its projects and issues. The workspace Owner can add themselves to a private team. Admins can’t.
 
 Only the workspace Owner can import an issue as private outside a project. Only the Owner can open it, and if it’s in a private team, the Owner must be on that team. In a project, the project and team rules decide who can open it.
 
-Check each document’s sharing settings too. Inviting someone to the workspace doesn’t give them access to a document you keep to yourself.
+Check each document’s sharing settings too. Inviting someone to the workspace doesn’t give them access to a document you keep to yourself. **Share** on a document says where access comes from, such as **From project Portal**.
 
 A colleague can read earlier work about projects, issues and documents they can open. To read a job, they need access to everything given to it, even in earlier messages. If only a result is closed to them, they see just the job’s state and times. Your own conversations with Legan stay with you. If Legan makes an issue from a mail or Telegram message, anyone who can open the issue can read the message text in it.
 
@@ -58,17 +57,17 @@ The **Owner** and **Admins** can invite people.
 
 <Steps>
 <Step title="Open Members">
-In **Settings**, open **Members** and choose **Invite**.
+Open **Members** and choose **Invite**.
 </Step>
 <Step title="Choose an address and a role">
-Enter the email address your colleague will use to sign in. Choose **Member** to let them work with you. Choose **Admin** if they should also invite people, change roles and remove members.
+Enter the email address your colleague will use to sign in. Choose **Member** to let them work with you. Choose **Admin** if they should also invite people, change roles and remove members.<When open="factoryMembers"> For a **Member**, turn on **Factory** if they should plan and build in the software factory. Admins always have it.</When>
 </Step>
-<Step title="Create the invitation">
-Choose **Create invitation**. Check the result beside the address.
+<Step title="Invite them">
+Choose **Invite**. Check the result beside the address.
 </Step>
 <When held="invitationMail">
 <Step title="Tell your colleague">
-Choose **Copy sign-in link** and share it. Ask your colleague to sign in with the email you invited.
+Legan doesn’t email the invitation. Tell your colleague to sign in at the address shown, with the email you invited.
 </Step>
 </When>
 <When open="invitationMail">
@@ -78,7 +77,7 @@ Legan emails the invitation. If Legan asks you to tell your colleague yourself, 
 </When>
 </Steps>
 
-An invitation lasts 14 days. Under **Pending**, you can see the address, role and end date. You also see who invited the person if their name is available. To cancel it, choose **Withdraw** beside the address.
+An invitation lasts 14 days. Under **Pending**, you can see the address, role and end date.<When open="factoryMembers"> An invitation that gives Factory says **with Factory** after the role.</When> Open the address to see who invited them, if that name is available. To cancel the invitation, choose **Withdraw** beside the address.
 
 ## Join a workspace
 
@@ -87,7 +86,7 @@ An invitation lasts 14 days. Under **Pending**, you can see the address, role an
 Sign in with the invited address. If a workspace opens, choose **View** on the invitation notice. If you have several invitations, choose one.
 </Step>
 <Step title="Check the workspace and role">
-You see the workspace name, your role and the name of the person who invited you, if available. If you don’t want to join, choose **Decline**.
+You see the workspace name, your role and the name of the person who invited you, if available.<When open="factoryMembers"> If the invitation gives you Factory, it says **with Factory**.</When> If you don’t want to join, choose **Decline**.
 </Step>
 <Step title="Choose your name">
 Enter or check **Your name**. Choose **Join** to open the workspace.
@@ -102,12 +101,39 @@ If you belong to more than one workspace, open the workspace menu and choose **S
 
 In **Members**, open the menu on the person’s row. The **Owner** and **Admins** can change another person’s role or remove them. The **Owner** keeps that role and can’t leave or be removed.
 
+| Role | What they can do |
+| --- | --- |
+| **Owner** | Owns the workspace. Only the Owner changes workspace settings, such as its name, address, integrations and import. |
+| **Admin** | Can invite people, change roles, remove members and manage teams. |
+| **Member** | Can work in open teams and in the teams they are on. |
+
+A person’s page shows their role with these words under it.
+
 | To | Choose |
 | --- | --- |
 | Change a role | **Change role**, then **Admin** or **Member**. |
 | Remove someone | **Remove from workspace**, then **Remove**. |
 
-If an **Admin** leaves or becomes a **Member**, their open invitations end.
+If an **Admin** leaves or becomes a **Member**, their open invitations end.<When open="factoryMembers"> An Admin who becomes a Member loses Factory until you turn it on for them.</When>
+
+<When open="factoryMembers">
+
+## Choose who has Factory
+
+The workspace Owner turns the software factory on for the workspace, in **Settings**, **Software factory**. Then each person’s role and their switch in **Members** decide who can use it.
+
+| Person | What they can do in Factory |
+| --- | --- |
+| **Owner** | Always has it. Turns Factory on or off for the workspace, and chooses which Members have it. |
+| **Admin** | Always has it. Plans and builds in every project they can open, and chooses which Members have it. |
+| **Member with Factory** | Plans and builds in every project they can open. |
+| **Member without Factory** | Doesn’t see Factory. A Factory link says **You don’t have Factory** and asks them to turn to the Owner or an Admin. |
+
+In **Members**, the **Factory** column has a switch for each Member. The Owner and Admins show **Always on**. A change saves at once. Turning Factory off for someone asks first, because their waiting and running Factory work stops. Their finished work stays. If they have Factory open, it closes on their screen without a reload. Members don’t see the column.
+
+A project closed to someone in Office is closed to them in Factory too: its pages, search, chats and notices. A document in a project opens in both products for the same people.
+
+</When>
 
 ## Leave a workspace
 
@@ -124,18 +150,15 @@ Ask for a new invitation. You start with a fresh profile. It shows the name you 
 ## Choose which teams you are on
 
 <Steps>
-<Step title="Open your access">
-In **Settings**, open **Members**. Open the menu on your row and choose **View access**.
+<Step title="Open your page">
+In **Members**, choose your name.
 </Step>
 <Step title="Turn teams on or off">
-<When held="invitations">Under **Teams**, turn on each team you want to be on.</When><When open="invitations">Under **Teams**, turn on the open teams you want to join.</When> A team you lead stays on.
-</Step>
-<Step title="Save">
-Choose **Save changes**. Legan shows **Access updated**.
+<When held="invitations">Under **Teams**, turn on each team you want to be on.</When><When open="invitations">Under **Teams**, turn on the open teams you want to join.</When> A team you lead stays on. Each change saves at once.
 </Step>
 </Steps>
 
-To join one team, you can also open **More** in the sidebar, choose **Teams**, and select **Join** beside the team.
+The Owner and Admins can do the same on another person’s page. To join one team, you can also open **Teams** and select **Join** beside the team.
 
 ## Create a team
 
@@ -143,7 +166,7 @@ Teams group related work, such as one per client or practice area. Each team has
 
 <Steps>
 <Step title="Open Teams">
-In **Settings**, open **Teams** and choose **Create team**.
+Open **Teams** and choose **Create team**.
 </Step>
 <Step title="Name it">
 Enter a **Team name** and an **Identifier** of two to five letters or numbers.
@@ -153,21 +176,21 @@ Choose **Create team**. You become its lead and the team appears in the sidebar.
 </Step>
 </Steps>
 
-You can also choose **Create a team** at the bottom of the **Settings** sidebar.
-
 ## Manage teams
 
-The **Teams** page lists each team's **Name**, **Description**, **Members**, **Issues** and **Created** date. Agents read a team's items only when they are linked to work.<When open="conversation"> In your own conversation with Legan, it can also search your items.</When>
+The **Teams** page lists each team's **Name**, **Description**, **Visibility**, **Members**, **Issues** and **Created** date. The view menu shows **Active**, **Joined**, **Not joined** or **Archived** teams. Agents read a team's items only when they are linked to work.<When open="conversation"> In your own conversation with Legan, it can also search your items.</When>
 
 | Action | What it does |
 | --- | --- |
 | **Open team** | Opens the team's own page. |
+| **Team settings** | Opens the team's settings. |
 | **Edit** | Changes the team name and identifier. |
+| **Make private** | Only the team's members can open its issues and projects. |
 | **Archive team** | Takes the team out of the sidebar and the team list. Its issues stay. |
 | **Restore team** | Brings an archived team back. Pick **Archived** in the view menu to find it. |
 | **Export CSV** | Downloads the list as `teams.csv`. |
 
-Choose a team's name to open its settings: **General** (name and identifier), **Members**, **Triage**, **Email intake**, **Telegram intake**, **Labels**, **Templates** and **Projects**.
+The people who manage a team see **Edit**, **Make private** and **Archive team**. Choose a team to open it. Its settings are in the team's menu, **Team settings**: **General** (name and identifier), **Members**, **Triage**, **Email intake**, **Telegram intake**, **Labels**, **Templates** and **Projects**.
 
 ## See also
 

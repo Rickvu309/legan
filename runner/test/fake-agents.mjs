@@ -292,7 +292,7 @@ if (process.argv.includes('app-server')) {
   if (stderr) console.error(stderr)
   require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
     const { id, method, params } = JSON.parse(line)
-    if (method === 'initialize') console.log(JSON.stringify({ id, result: { userAgent: 'codex' } }))
+    if (method === 'initialize') console.log(JSON.stringify({ id, result: { userAgent: 'codex', codexHome: process.env.CODEX_HOME } }))
     if (method === 'account/read') console.log(JSON.stringify({ id, result: params.refreshToken === false ? result : null }))
     if (method === 'config/read' || method === 'configRequirements/read') {
       const { requirements = null, layers = [], ...read } = fs.existsSync(config) ? JSON.parse(fs.readFileSync(config, 'utf8')) ?? {} : { config: {} }
@@ -362,6 +362,17 @@ process.stdin.setEncoding('utf8').on('data', d => prompt += d).on('end', () => {
     const { words, inside } = JSON.parse(prompt.split('[ends]')[1].split('\\n')[0])
     if (inside) console.log(JSON.stringify({ type: 'turn.failed', error: { message: words } })); else console.error(words)
     process.exitCode = 1; return
+  }
+  if (prompt.includes('[signal]')) {
+    const fail = () => process.stderr.write('A diagnostic message\\n', () => process.kill(process.pid, 'SIGKILL'))
+    if (prompt.includes('[started]')) {
+      console.log(JSON.stringify({ type: 'thread.started', thread_id: '01a27d0b-9e00-7483-9b3b-68167cd22470' }))
+      const after = setInterval(() => {
+        if (fs.existsSync('reported')) { clearInterval(after); fail() }
+      }, 20)
+      return
+    }
+    return fail()
   }
   if (resume && prompt.includes('[gone]')) { process.stderr.write(${goneWords('codex-missing-session', 'stderr.txt')}); process.exitCode = 1; return }
   if (prompt.includes('[linger]')) {

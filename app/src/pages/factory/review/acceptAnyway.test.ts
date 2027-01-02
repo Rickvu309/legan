@@ -43,10 +43,11 @@ test('accepting anyway again after a lost answer is the same request, also when 
     return review(1, request.decision, { attempt: attempt(1).id })
   }
   const drawn: ReviewState[] = []
+  let versionsComplete = true
   function Page() {
     const orders = useStore(s => s.workOrders) ?? []
     const attempts = useStore(s => s.workAttempts) ?? []
-    drawn.push(useReview(orders.at(-1)!, attempts[0]!, attempts, () => {}))
+    drawn.push(useReview(orders.at(-1)!, attempts[0]!, attempts, () => {}, versionsComplete))
     return null
   }
   const root = createRoot({ nodeType: 1, tagName: 'DIV', ownerDocument: null, addEventListener() {} } as unknown as Element)
@@ -54,10 +55,16 @@ test('accepting anyway again after a lost answer is the same request, also when 
   const now = () => drawn.at(-1)!
   await act(async () => now().set({ verdicts: { one: 'met' } }))
   await act(async () => now().setChangesShown(false))
+  assert.deepEqual(now().openGaps, [{ kind: 'changes' }])
+  versionsComplete = false
+  await act(async () => now().setChangesShown(true))
+  assert.deepEqual(now().openGaps, [{ kind: 'changes' }])
   await act(async () => now().accept())
   await act(async () => now().confirm())
   assert.equal(calls[0]?.acceptUnproved, true)
-  await act(async () => now().setChangesShown(true))
+  assert.equal(calls[0]?.changesShown, false)
+  versionsComplete = true
+  await act(async () => root.render(createElement(Page)))
   assert.deepEqual(now().gaps, [])
   await act(async () => now().confirm())
   assert.equal(calls[1]?.decision, 'accepted')

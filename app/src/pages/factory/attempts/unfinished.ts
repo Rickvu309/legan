@@ -1,4 +1,4 @@
-import type { Computer, WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
+import type { Computer, PullRequest, WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
 import { now as clockNow } from '../kit/clock.ts'
 import { dayText } from '../kit/kinds.ts'
 
@@ -47,6 +47,11 @@ export function goesOnFrom({ id }: Pick<WorkOrder, 'id'>, attempts: readonly Wor
   }
   return null
 }
+
+export const startsWhere = ({ onto }: Pick<WorkAttempt, 'onto'>, pull: Pick<PullRequest, 'number' | 'head' | 'target' | 'otherBranch'> | null): boolean =>
+  onto && pull ? onto.number === pull.number && onto.head === pull.head && (onto.target ? onto.target === pull.target : !pull.otherBranch) : !onto && !pull
+
+export const leftOutNote = (kept: Pick<WorkAttempt, 'n'>): string => `The pull request changed after attempt ${kept.n} started, so the next build can’t go on from what attempt ${kept.n} had written.`
 
 export const isStuck = (latest: Pick<WorkAttempt, 'reason' | 'builtOn'> | null): boolean => latest?.reason === 'install_failed' && latest.builtOn?.how === 'commit'
 

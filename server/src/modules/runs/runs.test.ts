@@ -2128,7 +2128,7 @@ test('with no check registered every tool is refused; a check that refuses leave
 
 test('a chat, one that began earlier and a Factory chat refuse a tool, whose rules they would never get', async () => {
   const s = await setup()
-  const accountId = newAccount()
+  const accountId = (await testSignIn(s.app, s.platform)).accountId
   const { token } = await s.pair(accountId)
   await s.poll(token, [], [CLAUDE], { version: '1.0.0' })
   s.runs.checkTool(async () => {})
@@ -2510,13 +2510,15 @@ test('a run keeps the model the person picked as requestedModel, even after the 
 
 const CODEX = { id: 'codex', name: 'Codex', version: '0.177.3', model: null }
 
+const USUAL = { usual: { usualModel: true } } as const
+
 test('a Codex run is sent only a model its computer reports, and a saved model it does not have runs on Codex’s own default and says so', async () => {
   const s = await setup()
   const offers = { ...CODEX, models: ['gpt-6.3-astra', 'gpt-6.2-sol'] }
   const ran = async (model: string | null, agent: unknown) => {
     const accountId = newAccount()
     const { token } = await s.pair(accountId)
-    const run = await s.start(accountId, { agent: 'codex', model })
+    const run = await s.start(accountId, { agent: 'codex', model, ...USUAL })
     const [command] = await s.poll(token, [], [agent])
     assert.ok(command?.type === 'run')
     await s.report(token, run.id, command.run.leaseToken, [{ seq: 1, type: 'started' }, { seq: 2, type: 'done', text: 'Xong.' }])
@@ -2535,7 +2537,7 @@ test('a run that goes back to the queue forgets that its first computer lacked t
   const accountId = newAccount()
   const first = await s.pair(accountId, 'First')
   const second = await s.pair(accountId, 'Second')
-  const run = await s.start(accountId, { agent: 'codex', model: 'gpt-6.2-sol' })
+  const run = await s.start(accountId, { agent: 'codex', model: 'gpt-6.2-sol', ...USUAL })
   const [lacking] = await s.poll(first.token, [], [CODEX])
   assert.ok(lacking?.type === 'run')
   assert.deepEqual([lacking.run.model, (await s.runs.get(accountId, run.id))?.model], [null, 'default'])

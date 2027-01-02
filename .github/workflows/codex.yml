@@ -21,12 +21,15 @@ on:
       - runner/copies.mjs
       - runner/fixtures/skill-names.json
       - runner/source.mjs
+      - runner/shared*.mjs
       - runner/tools.mjs
       - runner/toml-keys.mjs
       - runner/install/codex-*.mjs
       - runner/install/copy-check.mjs
+      - runner/install/let-sandbox-start.mjs
       - runner/install/open-check.mjs
       - runner/install/setup-check.mjs
+      - runner/install/shared-program-check.mjs
       - runner/install/skills-check.mjs
       - runner/install/words-check.mjs
       - runner/test/grok-cases.test.mjs
@@ -119,8 +122,49 @@ jobs:
           if [[ $RUNNER_OS == Windows ]]; then program=$program.cmd; fi
           echo "LEGAN_CODEX=$(node -p 'require("node:path").resolve(process.argv[1])' "$program")" >> "$GITHUB_ENV"
       - run: node runner/install/codex-check.mjs
+      - if: runner.os == 'Linux' && matrix.version == 'latest'
+        run: node runner/install/shared-program-check.mjs
       - if: ${{ !cancelled() && env.LEGAN_CODEX != '' }}
         run: node runner/install/copy-check.mjs
+
+  codex-messages:
+    name: Codex ${{ matrix.version }} messages (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      LEGAN_REAL_PROCESS_TESTS: '1'
+      LEGAN_CHECK_SUDO: '1'
+      LEGAN_CODEX_OPEN: '1'
+      VERSION: ${{ matrix.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+        version: ['0.177.3', latest]
+    steps:
+      - *checkout
+      - *clean
+      - *retry
+      - *fallback
+      - *node
+      - *program
+      - shell: bash
+        timeout-minutes: 6
+        run: node runner/install/codex-open-check.mjs 2>&1 | tee messages.log
+      - if: ${{ !cancelled() && env.LEGAN_CODEX != '' }}
+        shell: bash
+        timeout-minutes: 18
+        run: node runner/install/codex-check.mjs 2>&1 | tee inside.log
+      - if: ${{ !cancelled() && env.LEGAN_CODEX != '' }}
+        shell: bash
+        timeout-minutes: 12
+        run: node runner/install/codex-tools-check.mjs 2>&1 | tee tools.log
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: messages-${{ matrix.version }}-${{ matrix.os }}
+          path: '*.log'
+          retention-days: 7
 
   tools:
     name: Codex ${{ matrix.version }} uses the tools of Legan (${{ matrix.os }})
@@ -134,7 +178,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-latest]
-        version: ['0.139.0', latest]
+        version: ['0.139.0', '0.177.3', latest]
     steps:
       - *checkout
       - *clean
@@ -301,11 +345,12 @@ jobs:
     timeout-minutes: 15
     env:
       LEGAN_REAL_PROCESS_TESTS: '1'
+      LEGAN_CHECK_SUDO: '1'
       VERSION: ${{ matrix.version }}
     strategy:
       fail-fast: false
       matrix:
-        version: ['2.1.319', latest]
+        version: ['2.1.319', '2.1.358', latest]
     steps:
       - *checkout
       - *clean
@@ -315,6 +360,8 @@ jobs:
       - run: |
           mkdir claude-program && npm install --silent --no-audit --no-fund --prefix claude-program "@anthropic-ai/claude-code@$VERSION"
           LEGAN_CLAUDE=$PWD/claude-program/node_modules/.bin/claude node runner/install/setup-check.mjs
+      - if: matrix.version != '2.1.319'
+        run: LEGAN_CLAUDE=$PWD/claude-program/node_modules/.bin/claude node runner/install/shared-program-check.mjs --claude
 
   open-input:
     name: Claude Code ${{ matrix.version }} reads messages while it works (${{ matrix.os }})
@@ -342,9 +389,28 @@ jobs:
           echo "LEGAN_CLAUDE=$(node -p 'require("node:path").resolve(process.argv[1])' "$program")" >> "$GITHUB_ENV"
       - run: node runner/install/open-check.mjs
 
+  messages-later:
+    name: Chats and sub-agents without messages into working agents
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      LEGAN_CHECK_SUDO: '1'
+    steps:
+      - *checkout
+      - *clean
+      - *retry
+      - *fallback
+      - uses: ./.github/actions/setup-app
+        with:
+          browser: 'true'
+          playwright-version: 1.65.0
+          cache-scope: app-server
+      - run: node ci/journeys.mjs --without messages-now subagents chats-ask-each-other chats-review
+
   tell:
     name: Tell when the daily run is red
-    needs: [stays-inside, tools, skills, words, sub-agents, reviews, grok-tools, setup, open-input]
+    needs: [stays-inside, codex-messages, tools, skills, words, sub-agents, reviews, grok-tools, setup, open-input, messages-later]
     if: always() && github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 8

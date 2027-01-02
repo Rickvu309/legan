@@ -15,7 +15,7 @@ const unknown = (why: StaysOnWhy, fix: StaysOnLine['fix'] = null): StaysOnLine =
 test('a computer that stays on has four lines that are true, and no command', () => {
   const rows = staysOnRows(FINE, LINUX, NOW)
   assert.deepEqual(rows.map(({ label, state, command }) => [label, state, command]), [
-    ['Never sleeps', 'yes', null], ['Starts after a restart', 'yes', null], ['On mains power', 'yes', null], ['Tailscale sign-in', 'yes', null],
+    ['Never sleeps', 'yes', null], ['Back after a restart', 'yes', null], ['On mains power', 'yes', null], ['Tailscale sign-in', 'yes', null],
   ])
 })
 
@@ -65,7 +65,7 @@ test('what Legan can change there gets a button and no command, and says that it
 test('an older Legan gets the command and the reason, and no button', () => {
   const [sleep] = staysOnRows({ ...IDLE, changes: false }, LINUX, NOW)
   assert.deepEqual([sleep!.action, sleep!.command?.startsWith('gsettings')], [null, true])
-  assert.match(sleep!.lines.at(-1)!, /^Legan there is too old to change it from here\./)
+  assert.match(sleep!.lines.at(-1)!, /^Legan there needs an update to change it from here\./)
 })
 
 test('a press shows on its own line only, and a refusal brings the command', () => {
@@ -83,7 +83,7 @@ test('a sleep that happened is said first, also when the settings say never', ()
   const sleptAt = new Date(2026, 11, 28, 2).toISOString()
   const slept = (sleep: Partial<StaysOnLine>, computer = LINUX) => row('sleep', { sleep: { state: 'no', why: null, fix: null, ...sleep }, sleptAt }, computer)
   const { label, state, says } = slept({})
-  assert.deepEqual([label, state, says], ['Slept on Dec 28', 'no', 'Desktop is set to stay awake when nobody uses it. This line is OK after seven days without sleep.'])
+  assert.deepEqual([label, state, says], ['Slept on Dec 28', 'no', 'Desktop stays awake when nobody uses it. This turns OK after seven days without sleep.'])
   assert.match(slept({ why: 'kept_by_hub' }, MAC).says, /^While the hub is on, Legan asks the Mac to stay awake on mains power\. .* seven days/)
   const idle = slept({ why: 'idle', fix: 'keep_awake' })
   assert.deepEqual([idle.label, idle.action], ['Slept on Dec 28', 'keep_awake'])
@@ -112,7 +112,7 @@ test('a Mac is asked by its hub to stay awake, and without the hub its page says
 })
 
 test('a Mac with an earlier Legan is never said to be asked, on, off, away or before the press, and its row says that Legan there updates', () => {
-  const EARLIER = 'Legan there is too old to ask the Mac to stay awake. It updates itself when it is idle, then it asks while the hub is on.'
+  const EARLIER = 'Legan there needs an update to keep the Mac awake. It updates itself when it is idle, then it asks while the hub is on.'
   const kept: StaysOnLine = { state: 'yes', why: 'kept_by_hub', fix: null }
   for (const sleep of [no('idle', 'mac_never_sleeps'), no('without_hub'), kept, no('on_battery')]) for (const state of ['online', 'off', 'offline'] as const) {
     const facts: StaysOn = { ...FINE, sleep, changes: false }
@@ -195,15 +195,15 @@ test('before the press, the same facts are said about sleep and battery, and wha
     return [good, lines.join(' ')]
   }
   const NOTHING = 'Legan can’t tell if it sleeps when nobody uses it, or if it runs on mains power.'
-  assert.deepEqual(says(FINE), [true, 'It’s set to stay awake when nobody uses it.'])
+  assert.deepEqual(says(FINE), [true, 'It stays awake when nobody uses it.'])
   assert.deepEqual(says(FINE, { isTold: true }), [true, ''])
   assert.deepEqual([says(null), says(FINE, { isOnline: false })], [[null, NOTHING], [null, NOTHING]])
   assert.deepEqual(says({ ...FINE, sleep: unknown('login_screen', 'stop_sleep') }), [null, 'Legan can’t tell if it sleeps when nobody uses it.'])
-  assert.deepEqual(says(IDLE), [false, 'It goes to sleep when nobody uses it. On the hub’s page you can change that. After a restart it waits until you sign in there.'])
+  assert.deepEqual(says(IDLE), [false, 'It falls asleep when nobody uses it. On the hub’s page you can change that. After a restart it waits until you sign in there.'])
   assert.deepEqual(says({ ...FINE, sleep: { state: 'yes', why: 'own_desktop', fix: 'stop_sleep' } }), [true, 'It’s set to stay awake while you’re signed in there.'])
   const mac = says({ ...FINE, sleep: no('without_hub'), battery: true }, { computer: MAC })
-  assert.deepEqual(mac, [null, 'While the hub is on, Legan asks the Mac to stay awake on mains power. Keep the lid open: a MacBook sleeps when it’s closed, also on mains power. After a restart a Mac waits until you sign in there, unless it signs in by itself.'])
-  assert.deepEqual(says({ ...FINE, sleep: no('on_battery'), power: no('on_battery'), battery: null }), [false, 'It runs on a battery now, so connect it to mains power.'])
+  assert.deepEqual(mac, [null, 'While the hub is on, Legan asks the Mac to stay awake on mains power. Keep the lid open: a MacBook sleeps when it’s closed, also on mains power. After a restart a Mac waits until you sign in there, unless it signs in on its own.'])
+  assert.deepEqual(says({ ...FINE, sleep: no('on_battery'), power: no('on_battery'), battery: null }), [false, 'It’s running on a battery, so plug it in.'])
   assert.deepEqual(says({ ...FINE, sleep: { state: 'no', why: null, fix: null }, sleptAt: new Date(2026, 11, 28, 2).toISOString() }), [false, 'Desktop slept on Dec 28.'])
   assert.deepEqual([says({ ...FINE, restart: unknown('automatic_login') }, { computer: MAC }), says({ ...FINE, restart: no('hub_off') })], [says(FINE), says(FINE)])
   assert.deepEqual(says({ ...FINE, battery: true, power: no('on_battery'), sleep: no('on_battery') }, { isOnline: false }), [null, NOTHING])
@@ -215,7 +215,7 @@ test('before the press, a wait after a restart is a fact only where Legan knows 
     return [good, lines.at(-1)]
   }
   const KNOWN = [null, 'After a restart it waits until you sign in there.']
-  const ANY_MAC = [null, 'After a restart a Mac waits until you sign in there, unless it signs in by itself.']
+  const ANY_MAC = [null, 'After a restart a Mac waits until you sign in there, unless it signs in on its own.']
   assert.deepEqual([says(no('at_sign_in')), says(no('at_sign_in'), MAC), says(no('filevault'), MAC), says(no('filevault'), MAC, false)], [KNOWN, KNOWN, KNOWN, KNOWN])
   for (const restart of [null, FINE.restart, no('hub_off'), unknown('not_reported'), unknown('too_old'), unknown('offline'), unknown('unreadable')]) assert.deepEqual(says(restart, MAC), ANY_MAC)
   assert.deepEqual(says(unknown('automatic_login'), MAC), [true, undefined])

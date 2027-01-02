@@ -7,6 +7,7 @@ import { waitFor } from '../../platform/testing/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import { LATEST_RUNNER_VERSION } from '../machines/index.ts'
 import type { StartInput } from './index.ts'
+import { changedNothing } from './testing/saved.ts'
 import { CLAUDE, setup } from './testing/setup.ts'
 
 const REPO = 'github.com/acme/app'
@@ -41,6 +42,7 @@ async function bench() {
     const [spec] = await claim()
     assert.equal(spec?.id, run.id)
     assert.equal((await s.report(desk.token, run.id, spec!.leaseToken, [{ seq: 1, type: 'question', text: 'Which floor?' }])).status, 200)
+    await changedNothing(s.platform.db, run.id)
     return run
   }
   return { ...s, accountId, desk, claim, account, leavesNothing, asks }

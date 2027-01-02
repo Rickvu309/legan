@@ -7,7 +7,7 @@ import type { RunSpec } from '../machines/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import { membersFor } from '../identity/testing/members.ts'
 import { setPollHold } from '../machines/index.ts'
-import { addTurns, insideOf, turnEndedByEarlierServer, whileTurnHeld, writeInside } from '../runs/testing/turns.ts'
+import { addTurns, forgetSource, insideOf, turnEndedByEarlierServer, whileTurnHeld, writeInside } from '../runs/testing/turns.ts'
 import { answer, askedBefore, oldChat, question, refusal } from './testing/asks.ts'
 import { PROGRAMS, signIn, turn } from './testing/bench.ts'
 import { open, TAKING, type Now } from './testing/messagesNow.ts'
@@ -58,13 +58,11 @@ test('the same request again answers with the message, not with its turn', async
   assert.equal((await s.presses(first.id)).state, 'handed')
 })
 
-test('a message is said again every ten seconds until the runner answers, and not after that', async () => {
+test('a message is said again every two seconds until the runner answers, and not after that', async () => {
   const s = await open()
   const spec = await s.begin()
   const [id] = await s.handed(spec, 'One')
-  assert.deepEqual(await s.gets(spec), [])
-  s.platform.clock.advance(10_000)
-  assert.deepEqual(await s.gets(spec), ['say One'])
+  for (let i = 0; i < 3; i++) assert.deepEqual([await s.gets(spec), await s.gets(spec)], [[], ['say One']])
   await s.says(spec, s.about(id!, 'taken'))
   s.platform.clock.advance(20_000)
   assert.deepEqual(await s.gets(spec), [])
@@ -78,8 +76,9 @@ test('a runner that waits for work hears a message at once, also when its turn w
   const polled = s.gets(spec)
   await sleep(300)
   const from = Date.now()
-  await s.writes('One')
+  const { id } = await s.writes('One')
   assert.deepEqual(await polled, ['say One'])
+  await s.says(spec, s.about(id, 'taken'))
   await s.writes('Two')
   const waits = await whileTurnHeld(s.platform.db, spec.id, async () => {
     const reply = s.gets(spec)
@@ -134,6 +133,33 @@ for (const [type, state] of Object.entries(ENDS)) test(`a message not read when 
   assert.equal((await s.line())[0]!.id, id)
   await s.drain()
   assert.deepEqual(await s.messages(), type === 'done' ? ['Go', 'First'] : ['Go'])
+})
+
+for (const isTold of [true, false]) for (const type of ['done', 'stopped'] as const) test(`Stop in the very moment of the handing over holds a message that ${isTold ? 'was not read' : 'the runner never got'}, when the turn ends with ${type}`, async () => {
+  const s = await open()
+  const spec = await s.begin()
+  const { id } = await s.writes('One')
+  if (isTold) {
+    const at = s.platform.clock.now()
+    await s.gets(spec)
+    s.platform.clock.set(at)
+  }
+  await s.runs.stop(s.me, spec.id as RunId)
+  await s.says(spec, { type, text: 'So', messages: { read: [], unread: isTold ? [id] : [], unclear: [] } })
+  await s.drain()
+  assert.deepEqual([await s.messages(), (await s.line()).map(({ state, reason }) => [state, reason])], [['Go'], [['paused', 'stopped']]])
+})
+
+test('a Stop in the moment of the handing over does not set the version of a message back', async () => {
+  const s = await open()
+  const spec = await s.begin()
+  const revision = async () => BigInt((await s.line())[0]!.revision!)
+  await s.writes('One')
+  const before = await revision()
+  await s.runs.stop(s.me, spec.id as RunId)
+  await s.says(spec, s.about('wait_other', 'read'))
+  const { revision: now } = await s.read((await s.line())[0]!.id)
+  assert.ok(BigInt(now!) >= before, `${now} ${before}`)
 })
 
 test('a message the runner never got is back in the line when the turn ends, with a list or without one', async () => {
@@ -199,6 +225,24 @@ test('a message nobody knows about never starts by itself and holds no other, an
   assert.equal((await s.press('send', one!)).state, 'waiting')
   await s.ends()
   assert.deepEqual([await s.messages(), await s.states()], [['Go', 'Later', 'One'], []])
+})
+
+test('a handed message stays with the agent when the run says so, even if a later poll changes', async () => {
+  const s = await open({ agents: TAKING.map(agent => ({ ...agent, messagesStay: true })) })
+  const spec = await s.begin()
+  const first = await s.writes('One')
+  const refused = { code: 'already_given', message: 'Legan’s agent already has this message, so it can’t be taken back.' }
+  assert.deepEqual((await s.press('remove', first.id)).error, refused)
+  assert.deepEqual((await s.send('Changed', { insteadOf: [first.requestId] })).error, refused)
+  await s.poll(s.desk, { agents: TAKING, running: [spec.id] })
+  assert.equal((await s.record(spec.id)).messagesStay, true)
+  await s.says(spec, s.about(first.id, 'taken'))
+  assert.deepEqual((await s.press('remove', first.id)).error, refused)
+  assert.deepEqual(await s.gets(spec), [])
+  assert.deepEqual(await s.states(), ['handed'])
+  assert.equal((await s.press('remove', (await s.waits('Later')).id)).state, 'removed')
+  await s.says(spec, s.about(first.id, 'late'))
+  assert.equal((await s.press('remove', first.id)).state, 'removed')
 })
 
 test('Remove takes a message back at once while no computer has it', async () => {
@@ -498,6 +542,18 @@ test('a message the agent has cannot be changed, and one that is not known can',
   assert.deepEqual(await s.rows(), ['One read', '- stopped'])
 })
 
+test('a message the agent has read is not replaced by the answer to its question', async () => {
+  const s = await open()
+  const spec = await s.begin()
+  const [one] = await s.handed(spec, 'One')
+  const [item] = await s.line()
+  await s.says(spec, s.about(one!, 'read'))
+  await s.says(spec, { type: 'question', text: 'Which one?' })
+  const before = await s.messages()
+  const said = await s.request<{ error?: { code: string } }>(`/api/runs/${spec.id}/answer`, { text: 'Changed', requestId: 'changed', insteadOf: [item!.requestId] })
+  assert.deepEqual([said.status, said.error?.code, await s.messages()], [409, 'already_given', before])
+})
+
 test('a message from an agent is never given into work that goes on', async () => {
   const s = await open()
   const spec = await s.begin()
@@ -545,6 +601,69 @@ test('a message that cost nothing when it was sent does not go into work that co
   assert.deepEqual([state, notNow], ['waiting', 'costs'])
 })
 
+const COSTS = signIn('claude', { address: { host: 'ai.example.net', custom: false } })
+
+test('the AI costs money from the moment between the handing over and the giving out: what cost nothing waits and says why, and what the person sends at that price goes in', async () => {
+  const s = await open()
+  const spec = await s.begin()
+  assert.equal((await s.writes('One')).state, 'handed')
+  s.signsIn(COSTS)
+  await s.polls([])
+  assert.equal((await s.writes('Two')).state, 'handed')
+  assert.deepEqual([await s.gets(spec), (await s.record(spec.id)).state], [['say Two'], 'running'])
+  assert.deepEqual((await s.line()).map(({ state, notNow }) => [state, notNow]), [['waiting', 'costs'], ['handed', undefined]])
+})
+
+for (const isFree of [true, false]) test(`a message that waits because the AI costs money ${isFree ? 'starts by itself when the AI costs nothing at the end of the work' : 'is not started while the AI still costs money, and starts once when the person sends it'}`, async () => {
+  const s = await open()
+  const spec = await s.begin()
+  const { id } = await s.writes('One')
+  s.signsIn(COSTS)
+  assert.deepEqual(await s.gets(spec), [])
+  if (isFree) s.signsIn(signIn('claude'))
+  await s.polls([spec.id])
+  await s.says(spec, { type: 'done', text: 'So', messages: { read: [], unread: [], unclear: [] } })
+  await s.drain()
+  if (!isFree) {
+    const { state, reason, revision } = (await s.line())[0]!
+    assert.deepEqual([await s.messages(), state, reason], [['Go'], 'refused', 'costs_now'])
+    await s.request(`/api/runs/waiting/${id}/send`, { state, reason, revision })
+    await s.drain()
+  }
+  assert.deepEqual([await s.messages(), await s.line()], [['Go', 'One'], []])
+})
+
+test('an edited message goes into the work at the new price, and the old one never starts', async () => {
+  const s = await open()
+  const spec = await s.begin()
+  const { id, requestId } = await s.writes('One')
+  s.signsIn(COSTS)
+  assert.deepEqual(await s.gets(spec), [])
+  await s.press('remove', id)
+  const two = await s.writes('Two', { insteadOf: [requestId] })
+  assert.deepEqual([two.state, await s.gets(spec)], ['handed', ['say Two']])
+  await s.says(spec, { type: 'done', text: 'So', messages: { read: [two.id], unread: [], unclear: [] } })
+  await s.drain()
+  assert.deepEqual(await s.messages(), ['Go'])
+})
+
+test('when the price of the work is not known, a message that was sent at no cost goes in', async () => {
+  const s = await open()
+  const spec = await s.begin()
+  assert.equal((await s.writes('One')).state, 'handed')
+  await forgetSource(s.platform.db, spec.id)
+  assert.deepEqual(await s.gets(spec), ['say One'])
+})
+
+test('a message that the computer has not answered is not said again once the AI costs money', async () => {
+  const s = await open()
+  const spec = await s.begin()
+  await s.handed(spec, 'One')
+  s.signsIn(COSTS)
+  s.platform.clock.advance(10_000)
+  assert.deepEqual([await s.gets(spec), await s.rows()], [[], ['One handed']])
+})
+
 test('a message inside a turn gives its agent no new twenty messages', async () => {
   const s = await open({ agents: TAKING.map(program => ({ ...program, forks: true })) })
   await oldChat(s, 'ses-prices00')
@@ -585,16 +704,20 @@ test('a message that names a chat brings its newest part, as a message that begi
   await s.says(opening, { type: 'done', text: 'So' })
   const spec = await s.begin()
   assert.ok(!spec.prompt.includes('It costs 700'))
-  await s.writes(`> @${PRICES} is in a line they quote`)
+  const taken = async ({ id }: { id: string }) => s.says(spec, s.about(id, 'taken'))
+  const quoting = await s.writes(`> @${PRICES} is in a line they quote`)
   assert.deepEqual(await s.gets(spec), [`say > @${PRICES} is in a line they quote`])
-  await s.writes(text)
+  await taken(quoting)
+  const naming = await s.writes(text)
   const [said] = await s.gets(spec)
   const inside = said!.slice(said!.indexOf('This message names another chat'))
   assert.deepEqual([said!.startsWith(`say ${text}\n\n`), inside], [true, note])
   assert.ok((await s.rows()).includes(`${text} handed`))
-  await s.writes('And @chat-other')
+  await taken(naming)
+  const other = await s.writes('And @chat-other')
   const [alone] = await s.gets(spec)
   assert.deepEqual([alone!.endsWith('\n\nchat-other: the person has no chat with this name.'), alone!.includes('It costs 700')], [true, false])
+  await taken(other)
   turn(s.platform, 'off')
   await s.writes(text)
   assert.deepEqual(await s.gets(spec), [`say ${text}`])

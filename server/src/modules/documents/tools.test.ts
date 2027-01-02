@@ -481,20 +481,21 @@ test('the công văn does not start once its template was deleted, and says what
   await bare.start({ id: 'cong-van' }, 'Recipient: Sở Xây dựng')
 })
 
-test('a rerun and an answer to a question keep the tool; a later message has none', async () => {
+for (const edited of [false, true]) test(`a rerun and an answer to a question keep the tool${edited ? ', also when the answer is an edited message' : ''}; a later message has none`, async () => {
+  const chain = edited ? 'edited-chain' : 'chain'
   const tool = { id: 'proposal', template: 'dt-offer' }
-  const first = await s.start(tool, 'Client notes: Two workshops', { sessionId: 'ses-chain' })
+  const first = await s.start(tool, 'Client notes: Two workshops', { sessionId: `ses-${chain}` })
   await s.report(await s.claim(first.id), { type: 'failed', error: 'Cut off.' })
-  const again = await runOf(await s.post(`/api/runs/${first.id}/rerun`, { requestId: 'chain-again' }))
+  const again = await runOf(await s.post(`/api/runs/${first.id}/rerun`, { requestId: `${chain}-again` }))
   assert.deepEqual(again.tool, tool)
   await s.report(await s.claim(again.id), { type: 'question', text: 'Which start date?' })
-  const answered = await runOf(await s.post(`/api/runs/${again.id}/answer`, { requestId: 'chain-answer', text: '10 February' }))
+  const answered = await runOf(await s.post(`/api/runs/${again.id}/answer`, { requestId: `${chain}-answer`, text: '10 February', ...(edited && { insteadOf: ['waited'] }) }))
   assert.deepEqual(answered.tool, tool)
   const spec = await s.claim(answered.id)
   assert.match(parts(spec).rules, /from the template “Client proposal”/)
   await s.finish(spec, { 'report.md': '# Proposal\n\nStarts 10 February.\n' })
   assert.equal((await s.documentOf(`doc-${answered.id}`))?.['template'], 'dt-offer')
-  const later = await s.start(null, 'Make it shorter', { sessionId: 'ses-chain' })
+  const later = await s.start(null, 'Make it shorter', { sessionId: `ses-${chain}` })
   assert.equal(later.tool, null)
   const { rules } = parts(await s.claim(later.id))
   assert.doesNotMatch(rules, /started the tool/)
@@ -1387,7 +1388,7 @@ test('an Owner outside the private team of the source cannot accept its proposal
   const { id } = await record(on, 'OPS-1', { checks: [], issues: [STEP] })
   await on.patch('teams', 'ops', { access: 'private', members: [], joined: true })
   await on.patch('documents', id, { owner: 'mv', visibility: 'Restricted' })
-  on.people.membershipIn = async () => ({ role: 'Owner', sole: false, rightsRevision: '0' })
+  on.people.membershipIn = async () => ({ role: 'Owner', sole: false, rightsRevision: '0', factory: false })
   await refused(await decide(on, id, 'p1', 'accept'), 409, 'source_gone', /was deleted/)
   assert.equal((await on.issues()).length, 1)
   await on.patch('teams', 'ops', { members: ['mv'] })
@@ -1401,7 +1402,7 @@ test('a deleted source team gives the Owner a closed team and a Member a missing
   const other = await testSignIn(on.app, on.platform)
   await on.patch('documents', id, { owner: 'mv', visibility: 'Restricted', access: [{ person: other.accountId, role: 'Can edit' }] })
   await on.put('teams', 'ops', null)
-  on.people.membershipIn = async (_tx, reader) => ({ role: reader.person === on.accountId ? 'Owner' : 'Member', sole: false, rightsRevision: '0' })
+  on.people.membershipIn = async (_tx, reader) => ({ role: reader.person === on.accountId ? 'Owner' : 'Member', sole: false, rightsRevision: '0', factory: false })
   await refused(await decide(on, id, 'p1', 'accept'), 409, 'team_closed', /team/)
   on.people.requireReader = async () => ({ workspace: on.accountId, person: other.accountId })
   await refused(await decide(on, id, 'p1', 'accept'), 409, 'source_gone', /was deleted/)
@@ -1420,7 +1421,7 @@ test('a Member accepting a proposal is named on the issue and its activity', asy
   const other = await testSignIn(on.app, on.platform)
   await on.patch('teams', 'ops', { access: 'open', members: [other.accountId] })
   await on.patch('documents', id, { owner: ME, visibility: 'Restricted', access: [{ person: other.accountId, role: 'Can edit' }] })
-  on.people.membershipIn = async (_tx, reader) => ({ role: reader.person === on.accountId ? 'Owner' : 'Member', sole: false, rightsRevision: '0' })
+  on.people.membershipIn = async (_tx, reader) => ({ role: reader.person === on.accountId ? 'Owner' : 'Member', sole: false, rightsRevision: '0', factory: false })
   on.people.requireReader = async () => ({ workspace: on.accountId, person: other.accountId })
   assert.deepEqual(await decided(await decide(on, id, 'p1', 'accept')), { kind: 'accepted', issue: 'OPS-2' })
   await checkAttribution(on, other.accountId)
@@ -1448,7 +1449,7 @@ for (const closed of [true, false]) test(closed
   if (closed) await on.put('issues', 'SHUT-1', { title: 'Pay', team: null, project: null, importedPrivate: true })
   await on.patch('documents', id, { owner: ME, visibility: 'Restricted', access: [{ person: other.accountId, role: 'Can edit' }], ...(closed && { issue: 'SHUT-1' }) })
   let person = other.accountId
-  on.people.membershipIn = async (_tx, reader) => ({ role: reader.person === on.accountId ? 'Owner' : 'Member', sole: false, rightsRevision: '0' })
+  on.people.membershipIn = async (_tx, reader) => ({ role: reader.person === on.accountId ? 'Owner' : 'Member', sole: false, rightsRevision: '0', factory: false })
   on.people.requireReader = async () => ({ workspace: on.accountId, person })
   const accept = () => decide(on, id, 'p1', 'accept')
   const state = async () => [await on.issues(), await on.comments(), await proposed(on, id)]

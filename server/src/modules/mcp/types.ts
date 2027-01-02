@@ -37,6 +37,7 @@ export type Parts = {
 }
 
 export type Actor = {
+  factory?: true
   workspace: AccountId
   person: AccountId
   agent: { id: Grant['id']; name: string }

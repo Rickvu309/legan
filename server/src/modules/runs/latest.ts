@@ -1,6 +1,7 @@
 import type { AccountId, Queryable, RunId } from '../../platform/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { QueuedCause, RunView } from './store.ts'
+import { readAs, type NotedKinds } from './watched.ts'
 
 export type SourceKind = Awaited<ReturnType<WorkspaceHandle['sourceKinds']>>[string][number]
 
@@ -11,7 +12,7 @@ type Row = {
   session_id: string
   issue_id: string | null
   document_id: string | null
-  sources: { ids: string[]; kinds: Record<string, SourceKind[]> | null }[] | null
+  sources: { ids: string[]; kinds: NotedKinds | null }[] | null
   state: RunView['state']
   queued_cause: QueuedCause | null
   question: string | null
@@ -39,7 +40,7 @@ export const LATEST_RUNS = `${latest} order by session_id`
 const PERSONAL_RUNS = `${latest} where latest.starter = $2 order by session_id`
 
 function kindsIn(sources: Row['sources']): SessionLatest['sourceKinds'] {
-  const all = (sources ?? []).flatMap(({ ids, kinds }) => ids.map(id => ({ id, kinds: kinds?.[id] })))
+  const all = (sources ?? []).flatMap(({ ids, kinds }) => ids.map(id => ({ id, kinds: readAs(kinds, id) })))
   return Object.fromEntries([...Map.groupBy(all, ({ id }) => id)].flatMap(([id, uses]) => uses.every(use => use.kinds) ? [[id, [...new Set(uses.flatMap(use => use.kinds ?? []))]]] : []))
 }
 

@@ -123,7 +123,7 @@ test('a model choice keeps its agent across computers and reloads without restor
     assert.equal(pickFor({ pick: workPick(saved, usual, there) })?.chosen, agent === 'grok' ? true : undefined)
     pickUsed(NEW_WORK)
     const moved = moveWork(JSON.parse(JSON.stringify(saved)), 'linux')
-    assert.deepEqual(pickFor({ pick: workPick(moved, usual, there) }), { agent, model, machine: 'linux' })
+    assert.deepEqual(pickFor({ pick: workPick(moved, usual, there) }), { agent, model, usualModel: false, machine: 'linux' })
   }
 })
 
@@ -146,7 +146,7 @@ for (const route of [['Mac', 'another Mac', 'Linux'], ['Linux', 'Mac', 'Linux']]
         stored = moveWork(stored, machine)
         const pick = workPick(stored, 'grok', target.agentIds)
         const agent = linux && !explicit ? 'grok' : 'claude'
-        assert.deepEqual(pickFor({ pick }), { agent, machine, model: explicit ? 'opus' : null })
+        assert.deepEqual(pickFor({ pick }), { agent, machine, model: explicit ? 'opus' : null, ...(explicit && { usualModel: false }) })
         const sent = startPick(touched(runModel({ ...target, pick }), pick))
         assert.equal(sent?.agent, agent)
         assert.equal(sent?.machine, machine)

@@ -3,7 +3,7 @@ import { parseSync } from 'oxc-parser'
 type Node = { type: string; start: number; end: number; [name: string]: unknown }
 
 const REQUEST = /(?:^|\.)(?:request|requestId|request_id)$/
-const KEY_ARGUMENT: Readonly<Record<string, number>> = { once: 1, onceAsked: 1, remember: 2, remembered: 2 }
+const KEY_ARGUMENT: Readonly<Record<string, number>> = { once: 1, onceFor: 2, onceAsked: 2, remember: 2, remembered: 2 }
 const isNode = (value: unknown): value is Node => typeof value === 'object' && value !== null && typeof (value as { type?: unknown }).type === 'string'
 const nodesOf = (value: unknown): Node[] => (Array.isArray(value) ? value : [value]).filter(isNode)
 const childrenOf = (node: Node): Node[] => Object.values(node).flatMap(nodesOf)

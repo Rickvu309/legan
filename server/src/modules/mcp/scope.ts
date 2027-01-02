@@ -53,7 +53,7 @@ const HOLDERS = { issue: 'issues', project: 'projects', document: 'documents', f
 const ALONGSIDE = new Set(['agentRuns', 'agentSessions', 'documentVersions', 'inbox'])
 const LETTERS = '0123456789abcdefghjkmnpqrstvwxyz'
 
-export const isOffered = (tool: { app: AgentTool['app']; level: AgentTool['level'] }, grant: Grant): boolean => LEVELS[grant.level] >= LEVELS[tool.level] && (tool.app === 'office' || grant.workspace === grant.person)
+export const isOffered = (tool: { app: AgentTool['app']; level: AgentTool['level'] }, grant: Grant): boolean => LEVELS[grant.level] >= LEVELS[tool.level] && (tool.app === 'office' || grant.workspace === grant.person || !!grant.factory)
 
 export const mayUse = ({ repositories }: Pick<Grant, 'repositories'>, repository: string): boolean => repositories === 'all' || repositories.includes(repository)
 
@@ -171,7 +171,11 @@ function deciderIn({ records, runs }: Sources, tx: Tx, grant: Grant) {
     const asked = (kind: Kind) => [...new Set([...all(kind), ...held.flatMap(one => (one.kind === kind ? [one.id] : []))])]
     const behind = await projectsBehind(asked)
     const { open } = await lookAt({ issues: asked('issues'), documents: asked('documents'), projects: [...new Set([...asked('projects'), ...[...behind.values()].filter(id => typeof id === 'string')])] })
-    const drafts = Object.fromEntries(FACTORY_KINDS.map(kind => [kind, new Set(asked(kind).filter(id => open.projects.has(String(behind.get(keyOf(kind, id))))))])) as unknown as Record<FactoryKind, ReadonlySet<string>>
+    const visible = new Set([...behind.values()].filter((id): id is string => typeof id === 'string' && open.projects.has(id)))
+    if (visible.size && grant.person !== workspace && !await records.mayUseFactory(tx, grant, [...visible])) {
+      for (const id of visible) if (!await records.mayUseFactory(tx, grant, [id])) visible.delete(id)
+    }
+    const drafts = Object.fromEntries(FACTORY_KINDS.map(kind => [kind, new Set(asked(kind).filter(id => visible.has(String(behind.get(keyOf(kind, id))))))])) as unknown as Record<FactoryKind, ReadonlySet<string>>
     const known = { ...open, ...drafts, runs: await openRuns(all('runs')) }
     return { ...known, files: new Set(held.flatMap(({ file, kind, id }) => (known[kind].has(id) ? [file] : []))) }
   }

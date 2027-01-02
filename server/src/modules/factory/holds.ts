@@ -1,3 +1,5 @@
+import type { Reader } from '../workspace/index.ts'
+import { requireFactory, workStillOpen } from './access.ts'
 import { isDeepStrictEqual } from 'node:util'
 import { newId, type AccountId, type RunId, type Tx } from '../../platform/index.ts'
 import type { WorkAttempt, WorkHold } from '../../../../shared/index.ts'
@@ -50,7 +52,11 @@ const openIn = async (tx: Tx, accountId: AccountId, { press, source }: Place): P
 
 const buildOf = ({ run, target }: WorkAttempt): Build => ({ run, model: target.model })
 
-export type Holds = { free(): Promise<void>; behind(tx: Tx, accountId: AccountId, id: string): Promise<WorkAttempt[]>; goOn(tx: Tx, accountId: AccountId, id: string): Promise<void>; lane: Pick<Lane, 'changed'> }
+
+const pressIn = async (tx: Tx, accountId: AccountId, press: string) =>
+  (await tx.query<{ who: AccountId; project: string }>('select who, project from factory_presses where account_id = $1 and id = $2', [accountId, press])).rows[0]
+
+export type Holds = { free(): Promise<void>; behind(tx: Tx, accountId: AccountId, id: string): Promise<WorkAttempt[]>; goOn(tx: Tx, reader: Reader, id: string): Promise<void>; lane: Pick<Lane, 'changed'> }
 
 export function createHolds({ platform, records, machines, runs, store, orders }: Pick<Factory, 'platform' | 'records' | 'machines' | 'runs' | 'store' | 'orders'>): Holds {
   const { db, clock, config, log } = platform
@@ -109,7 +115,8 @@ export function createHolds({ platform, records, machines, runs, store, orders }
     const holds = await openIn(tx, accountId, of)
     const attempts = await queuedIn(tx, accountId, of)
     const now = clock.now()
-    const after = await next({ holds, queued: attempts.map(buildOf), now })
+    const press = await pressIn(tx, accountId, of.press)
+    const after = press && await workStillOpen(records, tx, accountId, press.who, press.project, of.press, true) ? await next({ holds, queued: attempts.map(buildOf), now }) : []
     const { opened, changed, ended } = changesOf(holds, after)
     if (ended.length) await tx.query('update factory_holds set ended_at = $3 where account_id = $1 and id = any($2)', [accountId, ended.map(({ id }) => id), now])
     for (const hold of changed) await tx.query('update factory_holds set resets_at = $3, start_at = $4, freed = $5 where account_id = $1 and id = $2', [accountId, hold.id, hold.resets_at, hold.start_at, hold.freed])
@@ -182,9 +189,13 @@ export function createHolds({ platform, records, machines, runs, store, orders }
       const { rows: [hold] } = await tx.query<Place>('select press, source from factory_holds where account_id = $1 and id = $2', [accountId, id])
       return hold ? pressedIn(tx, accountId, hold) : []
     },
-    async goOn(tx, accountId, id) {
+    async goOn(tx, reader, id) {
+      const accountId = reader.workspace
       const { rows: [hold] } = await tx.query<Place & { ended_at: Date | null }>('select press, source, ended_at from factory_holds where account_id = $1 and id = $2', [accountId, id])
       if (!hold) throw notFound()
+      const press = await pressIn(tx, accountId, hold.press)
+      if (!press) throw notFound()
+      await requireFactory(records, tx, reader, [press.project])
       if (!hold.ended_at) await step(tx, accountId, hold, world => rules.goOn(world, id))
     },
     lane: { changed },

@@ -117,7 +117,10 @@ export function openSource(source, { sources, agent = 'claude', managed = manage
   if (agent !== 'grok') writeFileSync(keyFile, key, { mode: 0o600, flag: 'wx' })
   const added = { ...pastProxies(address, loads), ...(agent === 'claude' && !session && { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' }) }
   let refusal = false
+  let codexRoute
   return {
+    get codexRoute() { return codexRoute },
+    shared: { address, keyFile },
     secrets: secretsOf({ key }),
     refused: () => refusal,
     refuses(line) {
@@ -134,9 +137,10 @@ export function openSource(source, { sources, agent = 'claude', managed = manage
       writeFileSync(settingsFile, JSON.stringify({ ...own, customHeadersHelper: '', apiKeyHelper: `cat ${shellPath(keyFile)}`, env }), { mode: 0o600 })
       return settingsFile
     },
-    codex() {
+    codex({ at = address, keyAt = keyFile } = {}) {
       const name = providerName({ home, place: place ?? address })
-      const provider = { name: JSON.stringify('Legan source'), base_url: JSON.stringify(address), wire_api: '"responses"', requires_openai_auth: false, supports_websockets: false, 'auth.command': '"/bin/cat"', 'auth.args': JSON.stringify([keyFile]), 'auth.refresh_interval_ms': 0 }
+      codexRoute = { id: name, address }
+      const provider = { name: JSON.stringify('Legan source'), base_url: JSON.stringify(at), wire_api: '"responses"', requires_openai_auth: false, supports_websockets: false, 'auth.command': '"/bin/cat"', 'auth.args': JSON.stringify([keyAt]), 'auth.refresh_interval_ms': 0 }
       return [`model_provider="${name}"`, ...Object.entries(provider).map(([key, value]) => `model_providers.${name}.${key}=${value}`), 'web_search="disabled"', 'analytics.enabled=false', 'features.plugins=false']
     },
     env: (own, { past } = {}) => agent === 'grok' ? grokAddressEnv({ address, key }, { own, signIn: join(folder, 'auth.json'), past }) : ({ ...(agent === 'codex' ? own : Object.fromEntries(Object.entries(own).filter(([name]) => !NAMES_OF_A_SOURCE.includes(name)))), ...added }),

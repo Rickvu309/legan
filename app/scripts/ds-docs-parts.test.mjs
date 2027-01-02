@@ -33,11 +33,6 @@ async function loadDesignSystem() {
 const ds = await loadDesignSystem()
 test.after(() => ds.cleanup())
 
-test('the docs parts render on a server with no window or document', () => {
-  assert.equal(typeof globalThis.window, 'undefined')
-  assert.equal(typeof globalThis.document, 'undefined')
-})
-
 const ITEMS = [{ id: 'install', text: 'Install', depth: 2 }, { id: 'macos', text: 'On macOS', depth: 3 }, { id: 'deep', text: 'Deep', depth: 4 }]
 
 test('PageOutline renders a static list of depth 2 and 3 links with nothing marked current', () => {

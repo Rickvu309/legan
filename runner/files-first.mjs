@@ -1,6 +1,6 @@
 import { relative, sep } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { Unreachable } from './api.mjs'
+import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { FileChanged, changedFiles, inside } from './files.mjs'
 import { openReal } from './real-files.mjs'
 
@@ -11,6 +11,7 @@ const AGAIN_MS = 300
 const FILE_ID = /^file_\w+$/
 
 export class NotSent extends Error {}
+class NotKept extends Error {}
 
 const quoted = name => {
   const line = name.replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, ' ')
@@ -20,6 +21,25 @@ const quoted = name => {
 const OWN = 'Name only files of your own folder, such as "plan.md" or "notes/plan.md", without the path of the folder itself.'
 const NOTHING = 'So this call did nothing.'
 const INSTEAD = 'You can write what matters into your text, or name the file in your next turn: Legan has it when this turn ends.'
+
+const codeOf = error => error.code ?? error.cause?.code
+const mayBeNewer = error => error instanceof FileChanged || codeOf(error) === 'ENOENT'
+const isOver = error => [NotKept, LeaseLost, Revoked].some(kind => error instanceof kind)
+
+function whyNot(error) {
+  const code = codeOf(error)
+  if (error instanceof FileChanged) return 'something still writes to it'
+  if (error instanceof NotKept) return 'Legan no longer takes files from this turn'
+  if (error instanceof LeaseLost) return 'this turn is over for Legan'
+  if (error instanceof Revoked) return 'this computer is no longer connected to Legan'
+  if (error instanceof Refused) return `Legan answered “${error.message}”`
+  if (error instanceof Unreachable) return error.status >= 500 ? `Legan had a problem of its own (error ${error.status})` : 'this computer couldn’t reach Legan'
+  if (code === 'ENOENT') return 'it was deleted or moved'
+  if (code === 'NOT_REAL') return 'it is a link or not a plain file now'
+  return `this computer couldn’t read it (${code ?? error.name})`
+}
+
+const tooLarge = name => new NotSent(`${quoted(name)} is over 50 MB, and Legan sends no file of that size. ${NOTHING}`)
 
 const isText = value => typeof value === 'string' && value !== ''
 
@@ -39,7 +59,7 @@ async function isThere(cwd, name) {
   return true
 }
 
-export function filesFirst({ cwd, known, cache, skip = null, send, atOnce = AT_ONCE, ms = SEND_MS }) {
+export function filesFirst({ cwd, known, cache, skip = null, send, atOnce = AT_ONCE, ms = SEND_MS, log = () => {} }) {
   const sent = new Map()
   const everSent = new Set()
 
@@ -56,7 +76,7 @@ export function filesFirst({ cwd, known, cache, skip = null, send, atOnce = AT_O
       return null
     }
     if (notReal.includes(one)) throw new NotSent(`${quoted(name)} is a link or not a plain file, and Legan sends only plain files. ${NOTHING}`)
-    if (skipped.includes(one)) throw new NotSent(`${quoted(name)} is over 50 MB, and Legan sends no file of that size. ${NOTHING}`)
+    if (skipped.includes(one)) throw tooLarge(name)
     return one
   }
 
@@ -70,7 +90,7 @@ export function filesFirst({ cwd, known, cache, skip = null, send, atOnce = AT_O
       await sleep(AGAIN_MS, null, { signal })
       return send({ path, sha }, signal)
     }).then(answer => {
-      if (!answer.sha256) throw new Error('Legan did not keep the file.')
+      if (!answer.sha256) throw new NotKept('Legan did not keep the file.')
       if (answer.sha256 !== sha) throw new FileChanged('The file changed while it was sent.')
       one.isSent = true
       return answer
@@ -106,6 +126,24 @@ export function filesFirst({ cwd, known, cache, skip = null, send, atOnce = AT_O
     }
   }
 
+  async function shaNow(path) {
+    const { changed, skipped } = await changedFiles(cwd, {}, cache(), skip)
+    if (skipped.includes(path)) throw tooLarge(path)
+    const sha = changed.find(one => one.path === path)?.sha
+    if (!sha) throw Object.assign(new Error(`“${path}” is gone.`), { code: 'ENOENT' })
+    return sha
+  }
+
+  async function newestId(path, sha, signal) {
+    try {
+      return await idOf(path, sha, signal)
+    } catch (error) {
+      if (!mayBeNewer(error)) throw error
+      await sleep(AGAIN_MS, null, { signal })
+      return idOf(path, await shaNow(path), signal)
+    }
+  }
+
   async function withIds(args, field, signal) {
     const parts = partsWithFiles(args, field)
     const look = await changedFiles(cwd, {}, cache(), skip)
@@ -124,13 +162,15 @@ export function filesFirst({ cwd, known, cache, skip = null, send, atOnce = AT_O
       for (let next = waiting.shift(); next; next = waiting.shift()) {
         const [name, path] = next
         try {
-          const { fileId } = await idOf(path, shaOf.get(path), signal)
+          const { fileId } = await newestId(path, shaOf.get(path), signal)
           ids.set(name, fileId)
         } catch (error) {
           waiting.length = 0
+          if (error instanceof NotSent) throw error
+          log(`couldn’t send ${quoted(path)} with a call: ${error.message}`)
           throw new NotSent(signal.aborted
             ? `Legan couldn’t send ${quoted(name)} within ${ms / 1000} seconds. ${NOTHING} ${INSTEAD}`
-            : `Legan couldn’t send ${quoted(name)}${error instanceof FileChanged ? ', because something still writes to it' : ''}. ${NOTHING} Try it again. ${INSTEAD}`, { cause: error })
+            : `Legan couldn’t send ${quoted(name)}, because ${whyNot(error)}. ${NOTHING}${isOver(error) ? '' : ` Try it again. ${INSTEAD}`}`, { cause: error })
         }
       }
     }

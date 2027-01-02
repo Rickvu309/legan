@@ -1,3 +1,4 @@
+import { stopWords } from '../../../lib/presentation.ts'
 import { useMemo } from 'react'
 import type { AgentRun, Blueprint, PullRequest, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
 import { useTimePassed } from '../../../lib/timePassed/useTimePassed.ts'
@@ -10,7 +11,6 @@ import { moveWords } from '../attempts/move.ts'
 import { waitingOn } from '../kit/change.ts'
 import { byPlace, planningOf } from '../kit/fields.ts'
 import { stageOf } from '../kit/marks.tsx'
-import { isInLine } from '../press/line.ts'
 import { lineWords } from '../press/words.ts'
 import { stageIs } from '../kit/stages.ts'
 import { conflictWords, openIn } from '../review/pairsNow.ts'
@@ -56,9 +56,9 @@ export function rowsOf(orders: readonly WorkOrder[], { attempts, deliveries, blu
     const run = queued && runBy.get(queued.run)
     const hold = queued && holdOf(queued, run)
     const moves = order.stage === 'running' && moveWords(latest)
-    const { words, short, group, tone } = isInLine(order) ? { ...stageOf(order.stage), ...IN_LINE } : { ...stageOf(order.stage, state), ...(hold && { words: HELD }), ...(moves && { words: moves, short: latest?.moving?.waits ? 'Waiting to move' : 'Moving' }) }
+    const { words, short, group, tone } = order.line ? { ...stageOf(order.stage), ...IN_LINE } : { ...stageOf(order.stage, state), ...(hold && { words: HELD }), ...(moves && { words: moves, short: latest?.moving?.waits ? 'Waiting to move' : 'Moving' }) }
     const stopped = order.line?.why.kind === 'merge' ? order.line.why.orders.map(stoppedFor).find(one => one) : undefined
-    const why = stopped ? `Legan no longer checks if ${stopped.key} is merged` : order.line ? lineWords(order.line.why, known) : hold ? time(heldWords(hold, true)) : moves ? latest?.moving?.waits?.text ?? null : saidOf(run) || null
+    const why = stopped ? `Legan no longer checks if ${stopped.key} is merged` : order.line ? lineWords(order.line.why, known) : order.lineEnded ? lineWords(order.lineEnded, known) : hold ? time(heldWords(hold, true)) : moves ? latest?.moving?.waits?.text ?? null : (stopWords(latest?.reason) ?? saidOf(run)) || null
     const under = parent ? byId.get(parent) : undefined
     const source = order.pins ? sources.get(order.pins.blueprint.id) : undefined
     const own = children.get(order.id) ?? []

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AccountId, FileId, Queryable, RunId } from '../../platform/index.ts'
 import { createAi } from './ai.ts'
-import { asItWasText, checkedText, forThePerson, messagedAgainText, messagedText, startedText, stillWorks, stoppedText, type Checked } from './answers.ts'
+import { asItWasText, checkedText, forThePerson, messagedAgainText, messagedText, startedText, waitsAgainText, waitsText, stoppedText, type Checked } from './answers.ts'
 import { computersText, whatItIs, type Choices } from './computersText.ts'
 import { oneLine, quoted, sameName, uniqueNames } from './names.ts'
 import { NotStarted } from './refused.ts'
@@ -32,7 +32,7 @@ const refusedBy = (all: Choices, wanted: Parameters<typeof findAi>[1]): string =
   return 'refused' in found ? found.refused : found.note ?? ''
 }
 
-const checked = (over: Partial<Checked> = {}): string => checkedText([{ name: 'A1', title: null, titleOutside: null, asks: 'main', state: 'running', ai: 'Codex', computer: null, minutes: 4, waits: null, step: null, question: null, ended: { reason: null, resetsAt: null }, said: null, isReadable: true, ...over }]).split('\n\n')[0]!
+const checked = (over: Partial<Checked> = {}): string => checkedText([{ name: 'A1', title: null, titleOutside: null, asks: 'main', state: 'running', ai: 'Codex', computer: null, minutes: 4, waits: null, step: null, question: null, ended: { reason: null, resetsAt: null }, said: null, isReadable: true, waiting: 0, ...over }]).split('\n\n')[0]!
 const part = (over: Partial<Part>): Part => ({ name: 'A1', title: '', isOwnTitle: true, what: 'done', stoppedBy: null, asksPerson: false, hears: 'words', run: { runId: 'run_1' as RunId, state: 'done', text: '', question: null, error: null, reason: null, resetsAt: null, waits: null, isClean: true, stopAsked: false, files: [] }, ...over })
 const turn = (files: string[]): Reading['turns'][number] => ({ runId: 'run_1' as RunId, number: 1, at: '2026-12-30T10:00:00.000Z', agent: 'claude', state: 'done', message: 'Go', answer: 'Done.', writer: null, quotes: false, reason: null, resetsAt: null, leftOut: false, files, later: [] })
 
@@ -52,11 +52,13 @@ const ONE: Record<string, (name: string) => string> = {
   'a question': question => checked({ state: 'waiting_input', question }),
   'what one said at its end': said => checked({ state: 'stopped', said }),
   'a file that went along as it was': path => asItWasText([path]),
-  'the title of a stopped one': title => stoppedText({ name: 'A1', title }, true),
-  'the title of one that had ended': title => stoppedText({ name: 'A1', title }, false),
+  'the title of a stopped one': title => stoppedText({ name: 'A1', title }, { isStopped: true, unread: 0 }),
+  'the title of one that the person works with': title => stoppedText({ name: 'A1', title }, { isStopped: false, unread: 2, isPersons: true }),
+  'the title of one that had ended': title => stoppedText({ name: 'A1', title }, { isStopped: false, unread: 0 }),
   'the title of one with a message': title => messagedText({ name: 'A1', title }),
   'the title of one with the same message': title => messagedAgainText({ name: 'A1', title }),
-  'the title of one that works': title => stillWorks({ name: 'A1', title }),
+  'the title of one that works': title => waitsText({ name: 'A1', title }),
+  'the title of one that a message waits for already': title => waitsAgainText({ name: 'A1', title }),
   'the title of one that asks the person': title => forThePerson({ name: 'A1', title }),
   'the title in the next turn': title => partsOf([part({ title })])[0]!.says,
   'the title in a later turn': title => beforeOf([part({ title })])[0]!.says,

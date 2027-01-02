@@ -50,9 +50,10 @@ test('a name that is no switch, and a When without one side, stop the build', ()
 test('the agent page explains suggested moves only when sub-agents are open', () => {
   const page = readFileSync(join(import.meta.dirname, '../content/docs/product/agent.mdx'), 'utf8')
   const shown = subagents => mdxToMarkdown(page, { open: { subagents } })
-  assert.doesNotMatch(shown(false), /Move to Office desktop|dismisses the suggestion/)
+  assert.doesNotMatch(shown(false), /Move to Office desktop|dismisses the suggestion|sub-agent/i)
   assert.match(shown(false), /Move to another computer/)
   assert.match(shown(true), /Move to Office desktop….*dismisses the suggestion/)
+  assert.match(shown(true), /A sub-agent keeps working on its original computer/)
 })
 
 test('the agent page and the Teams page say what the conversation reads only once it is open', () => {
@@ -122,4 +123,28 @@ test('the daily note is on no page until its own switch is on, also when the con
     assert.match(after, /\*\*Daily note\*\*/, name)
   }
   assert.match(page('your-conversation', { conversation: true, notices: true, mailNotices: true, dailyNote: false }), /Legan sets no reminders at a time you choose/)
+})
+
+test('the guides name Factory for Members only once the workspace can give it, and until then keep that only the Owner builds', () => {
+  const page = (path, factoryMembers) => mdxToMarkdown(readFileSync(join(import.meta.dirname, '../content/docs', path), 'utf8'), { open: { invitations: true, factoryMembers } })
+  for (const path of ['admin/people.mdx', 'software-factory/index.mdx', 'software-factory/quickstart.mdx', 'software-factory/build-a-work-order.mdx']) {
+    assert.doesNotMatch(page(path, false), /with Factory|Members with Factory|You don’t have Factory|Always on/, path)
+  }
+  assert.match(page('software-factory/build-a-work-order.mdx', false), /only the Owner can build, run tests and deliver work/)
+  const people = page('admin/people.mdx', true)
+  assert.match(people, /## Choose who has Factory/)
+  for (const who of ['Admin', 'Member with Factory', 'Member without Factory']) assert.match(people, new RegExp(`\\*\\*${who}\\*\\*`))
+  assert.doesNotMatch(page('software-factory/build-a-work-order.mdx', true), /only the Owner can build/)
+  assert.match(page('software-factory/index.mdx', true), /\[Members\]\(\/admin\/people#choose-who-has-factory\)/)
+})
+
+test('the guide explains which other chats agents can use and when the web stays off', () => {
+  const page = readFileSync(join(import.meta.dirname, '../content/docs/product/agent.mdx'), 'utf8')
+  const shown = subagents => mdxToMarkdown(page, { open: { ...OPEN, subagents } })
+  assert.match(shown(false), /Legan reads only what you give it/)
+  assert.doesNotMatch(shown(false), /can also read your other chats|can’t use the web from then on/)
+  assert.doesNotMatch(shown(true), /Legan reads only what you give it/)
+  assert.match(shown(true), /can also read your other chats/)
+  assert.match(shown(true), /asks them questions and gives them work/)
+  assert.match(shown(true), /can’t use the web from then on/)
 })

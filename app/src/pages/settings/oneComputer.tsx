@@ -6,12 +6,13 @@ import { factoryOn } from '../../lib/available.ts'
 import { navigate } from '../../lib/router.ts'
 import { recentText } from '../../lib/when.ts'
 import { api, remote } from '../../lib/remote/index.ts'
-import { AGENTS, can, setComputer } from '../../lib/agent/computer.ts'
+import { AGENTS, AGENT_IDS, can, setComputer } from '../../lib/agent/computer.ts'
 import { addRepository, leganCommand, sandboxRepair, sandboxSteps } from '../../lib/agent/fixes.ts'
 import { Badge, Button, CodeBlock, EmptyState, Icon, ModelLogo, Select, SettingsCard, SettingsRow, SettingsSection, Toggle, toast } from '../../design-system/index.ts'
 import { Page, confirmDialog } from './kit.tsx'
 import { useDates } from './dates.ts'
 import { DetailSection, State, readiness, type DetailProps } from './computerList.tsx'
+import { SlowEnd } from './slowEnd.tsx'
 import { namesApart, readyWithoutSignIn, useAccounts } from '../../lib/accounts/accounts.ts'
 import { installedView } from '../../lib/accounts/accountStates.ts'
 import { ComputerAccounts } from './accounts.tsx'
@@ -21,7 +22,10 @@ import { savedComputer } from './workRoutes.ts'
 import { SameComputer } from './sameComputer.tsx'
 import { HubReach, OtherComputers } from './otherComputers.tsx'
 import { Readable } from './readable.tsx'
+import { InRouter } from './computers.tsx'
 import { failureOf } from './remoteChannels.ts'
+import { WhoItsFor } from './sharing.tsx'
+import { aiWords, detailsMine, isShared, listLine } from './sharingFacts.ts'
 
 const NONE: Computer[] = []
 const SHOWN_REPOS = 10
@@ -103,7 +107,7 @@ function Use({ computer }: { computer: Computer }) {
             <Toggle size="lg" checked={!paused} label="Take new work" onChange={on => setPaused(!on)} />
           </SettingsRow>
         )}
-        {!isWindows(computer) && computer.atOnce !== undefined && <AtOnce computer={computer} atOnce={computer.atOnce} />}
+        {!isWindows(computer) && computer.atOnce !== undefined && computer.may?.limit !== false && <AtOnce computer={computer} atOnce={computer.atOnce} />}
         {!use(ComputersPlace).defaultOnHome && <DefaultComputer computer={computer} />}
         {computer.updateAvailable && (
           <SettingsRow data-part="update" label={update.title} description={update.text} />
@@ -124,9 +128,11 @@ function AgentRow({ computer, id, builds }: { computer: Computer; id: AgentId; b
   const windows = isWindows(computer)
   const installed = installedView(computer, id, account ?? null, { builds: builds || windows, buildsHere: !windows && can(id, 'builds'), ready: windows ? () => '' : says?.ready })
   const fault = problem || notHereYet(computer, id) ? problemState(computer, id, problem ?? 'missing') : null
+  const version = computer.agents.find(agent => agent.id === id)?.version
+  const note = isShared(computer) ? [version && `Version ${version}.`, can(id, 'builds') ? 'Builds here.' : 'Doesn’t run on a shared computer.'].filter(Boolean).join(' ') : installed.note
   return (
     <SettingsRow className="pc-detail" data-part={problem?.endsWith('_folder') ? `folder:${id}` : undefined} icon={<ModelLogo agent={id} size={DETAIL_ICON} />} label={AGENTS[id].label}
-      description={fault ? readiness(computer, id, through).text : installed.note}>
+      description={fault ? readiness(computer, id, through).text : <>{note}<SlowEnd computer={computer} id={id} /></>}>
       {problem === 'signed_out' && through && !notHereYet(computer, id) ? <State tone="review">Ready</State> : fault
         ? <State tone={fault.tone}>{fault.state}</State>
         : <State tone={installed.tone}>{installed.state}</State>}
@@ -330,8 +336,67 @@ function Freshness({ computer }: { computer: Computer }) {
   return (
     <>
       {computer.os}. Offline, last seen {recentText(computer.lastSeenAt) ?? d.when(computer.lastSeenAt)}. {computer.detailsOld && 'These details may have changed since then. '}
-      Wake it, or start Legan on it again.
+      Wake it up, or start Legan there.
     </>
+  )
+}
+
+function SharedUse({ computer }: { computer: Computer }) {
+  const [paused, setPaused] = useSetting({
+    synced: !!computer.pausedAt,
+    send: on => api().machines.setPaused(computer.id, on),
+    done: on => on ? `“${computer.name}” is paused` : `“${computer.name}” takes new work`,
+    failed: on => `Couldn’t ${on ? 'pause' : 'resume'} “${computer.name}”.`,
+  })
+  if (!computer.may?.pause && !computer.may?.limit) return null
+  return (
+    <SettingsSection className="s-section" aria-label="New work">
+      <SettingsCard flush>
+        {computer.may.pause && (
+          <SettingsRow data-part="take" label="Take new work" description={paused ? 'Paused. Running work finishes. Nothing new starts here.' : 'Work its people start can run here.'}>
+            <Toggle size="lg" checked={!paused} label="Take new work" onChange={on => setPaused(!on)} />
+          </SettingsRow>
+        )}
+        {computer.may.limit && computer.atOnce != null && <AtOnce computer={computer} atOnce={computer.atOnce} />}
+      </SettingsCard>
+    </SettingsSection>
+  )
+}
+
+function SharedRuns({ computer }: { computer: Computer }) {
+  const ai = (id: AgentId) => aiWords(computer.shareSources?.filter(source => source.agent === id))
+  const runs = AGENT_IDS.filter(id => computer.agents.some(agent => agent.id === id))
+  return (
+    <SettingsSection className="s-section" title="What it can run">
+      <SettingsCard flush>
+        {runs.length ? runs.map(id => (
+          <SettingsRow key={id} className="pc-detail" icon={<ModelLogo agent={id} size={DETAIL_ICON} />} label={AGENTS[id].label}
+            description="Builds here.">{ai(id).length > 0 && <State tone="neutral">{ai(id).join(', ')}</State>}</SettingsRow>
+        )) : <SettingsRow label="Nothing yet" description="The person who connected it adds what it runs." />}
+      </SettingsCard>
+    </SettingsSection>
+  )
+}
+
+function SharedComputer({ computer, crumbs, list }: { computer: Computer; crumbs: { to: string; label: string }; list: string }) {
+  const { jobs, leaves } = use(ComputersPlace)
+  const line = listLine(computer.audience)
+  return (
+    <Page title={computer.name} crumbs={crumbs} sub={[line && `${line}.`, computer.status === 'online' ? 'Online.' : 'Offline.'].filter(Boolean).join(' ')}>
+      <SharedUse computer={computer} />
+      <WhoItsFor computer={computer} />
+      {jobs?.(computer.id, rows => <SettingsSection className="s-section" title={computer.status === 'online' ? 'Running now' : 'Waiting for this computer'}><SettingsCard flush>{rows}</SettingsCard></SettingsSection>)}
+      <SharedRuns computer={computer} />
+      {computer.may?.remove && (
+        <SettingsSection className="s-section" aria-label="Remove computer">
+          <SettingsCard flush>
+            <SettingsRow label="Remove computer" description="Stops its work and signs it out.">
+              <Button kind="danger" onClick={() => removeComputer(computer, computer.name, true, list, leaves?.(computer.id), () => undefined)}>Remove</Button>
+            </SettingsRow>
+          </SettingsCard>
+        </SettingsSection>
+      )}
+    </Page>
   )
 }
 
@@ -339,8 +404,8 @@ export function ComputerPage({ id, builds }: { id: string; builds: boolean }) {
   const computers = useStore(s => s.computers) ?? NONE
   const computer = computers.find(c => c.id === id)
   const name = computer && (namesApart(computers).get(id) ?? computer.name)
-  const { list, one, sub, ready, jobs, leaves } = use(ComputersPlace)
-  const crumbs = { to: list, label: jobs ? 'My computers' : 'Computers' }
+  const { list, one, sub, ready, jobs, leaves, router } = use(ComputersPlace)
+  const crumbs = { to: list, label: !jobs ? 'Computers' : computer && isShared(computer) ? 'Shared computers' : 'My computers' }
   const own = computer?.name
   const known = useRef<{ shown: string; name: string; ids: ReadonlySet<string>; next: string | null } | null>(null)
   const leaving = useRef(false)
@@ -358,10 +423,20 @@ export function ComputerPage({ id, builds }: { id: string; builds: boolean }) {
       <EmptyState title="Computer not found" />
     </Page>
   )
+  if (!detailsMine(computer)) return <SharedComputer computer={computer} crumbs={{ to: list, label: isShared(computer) ? 'Shared computers' : jobs ? 'Router' : 'Computers' }} list={list} />
+  if (router) return (
+    <Page title={computer.name} crumbs={crumbs} sub={<>{sub && `${sub.one} `}<Freshness computer={computer} /></>}>
+      {computer.lastSeenAt && ready?.(computer.id)}
+      {computer.lastSeenAt ? <Readable computer={computer} instead={<Unreadable />}><CanRun computer={computer} builds /></Readable> : <NothingYet />}
+      {computer.lastSeenAt && <Readable computer={computer} instead={<Unreadable />}><Repositories computer={computer} /></Readable>}
+      <InRouter to={router(computer.id)} name={computer.name}><DefaultComputer computer={computer} /></InRouter>
+    </Page>
+  )
   return (
     <Page title={computer.name} crumbs={crumbs} sub={<>{sub && `${sub.one} `}<Freshness computer={computer} /></>}>
       <SameComputer computer={computer} />
       <Use computer={computer} />
+      <WhoItsFor computer={computer} />
       {jobs?.(id, rows => <SettingsSection className="s-section" title={computer.status === 'online' ? 'Running now' : 'Waiting for this computer'}><SettingsCard flush>{rows}</SettingsCard></SettingsSection>)}
       {computer.lastSeenAt && builds && ready?.(computer.id)}
       {computer.lastSeenAt ? <Readable computer={computer} instead={<Unreadable />}><CanRun computer={computer} builds={builds} /></Readable> : <NothingYet />}

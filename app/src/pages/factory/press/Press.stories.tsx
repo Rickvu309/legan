@@ -510,7 +510,7 @@ export const InLinePageDark: Story = { ...page('/work-order/WO-1', { setup: fill
 
 const ENDED = 'Claude Code is no longer connected, so this was not built. To build it, press Build again.'
 const LEFT: Made[] = [
-  ['ready', { blockedBy: ['wor-2'], line: { ...waiting({ kind: 'refused', reason: 'connection_ended', text: ENDED }).line!, left: true } }],
+  ['ready', { blockedBy: ['wor-2'], lineEnded: { kind: 'refused', reason: 'connection_ended', text: ENDED } as const }],
   ['delivered'],
   ['ready', { blockedBy: ['wor-2'], ...waiting({ kind: 'merge', orders: ['wor-2'] }) }],
 ]
@@ -537,7 +537,7 @@ export const LeftLinePage: Story = {
   },
 }
 
-const NO_LINE = { line: { ...waiting({ kind: 'refused', reason: 'connection_ended', text: ENDED }).line!, left: true as const } }
+const NO_LINE = { lineEnded: { kind: 'refused', reason: 'connection_ended', text: ENDED } as const }
 
 export const LeftLineMenus: Story = {
   ...list(LEFT),

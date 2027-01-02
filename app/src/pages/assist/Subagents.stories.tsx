@@ -75,14 +75,14 @@ const block = async (canvasElement: HTMLElement) => within(await within(canvasEl
 const fits = (el: HTMLElement) => expect(el.scrollWidth).toBeLessThanOrEqual(el.clientWidth)
 
 export const Waiting: Story = {
-  ...open([main(), HOTELS, FLIGHTS, VISA], { goesOn: 'when_done', ready: 1 }),
+  ...open([main(), HOTELS, FLIGHTS, VISA], { goesOn: 'when_done', ready: 1, used: { all: 1_240_000, cached: 900_000, notCounted: 0, others: 1 } }),
   name: 'A chat waits for its sub-agents, and one can be stopped',
   play: async ({ canvasElement }) => {
     const c = await block(canvasElement)
     await expect(await c.findByText('Waiting for 2 sub-agents.', { selector: 'strong' })).toBeVisible()
     for (const fact of [/^Codex, /, 'Working', 'Waiting for its turn']) await expect(c.getByText(fact)).toBeVisible()
     await expect(c.getAllByText('Studio')).toHaveLength(3)
-    await expect(c.getByText('This request used 1,240,000 tokens so far, 900,000 of them from the cache.')).toBeVisible()
+    await expect(c.getByText('This request used 1,240,000 tokens so far, 900,000 of them from the cache. Other chats are not counted.')).toBeVisible()
     await expect(c.getByRole('link', { name: 'Compare the hotel offers' })).toHaveAttribute('href', expect.stringContaining('/work/sub-hotels'))
     await expect(c.queryByRole('button', { name: 'Stop “Compare the hotel offers”' })).toBeNull()
     await expect(c.getByRole('button', { name: 'Stop all sub-agents' })).toBeVisible()
@@ -271,6 +271,15 @@ export const GoesOnByItself: Story = {
   },
 }
 
+export const SeparateChat: Story = {
+  ...open([main(), HOTELS], {}, { at: 'sub-hotels' }),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Chat options' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Show separately from main chat' }))
+    await waitFor(() => expect(getState().agentSessions.find(one => one.id === 'sub-hotels')?.parent).toBeNull())
+  },
+}
+
 export const ListAndArchive: Story = {
   ...open([main(), HOTELS, sub('sub-visa', 'Read the visa rules', 'done', 'ended')]),
   name: 'The list folds sub-agents that ended, and archive takes them along',
@@ -323,5 +332,48 @@ export const InTheInbox: Story = {
     await userEvent.click(rows[0]!)
     await expect(await within(canvasElement).findByText('Legan needs your input')).toBeVisible()
     await expect(within(canvasElement).getByRole('textbox', { name: 'Reply' })).toBeEnabled()
+  },
+}
+
+const TOLD = (fromMain: NonNullable<AgentSession['fromMain']>) => {
+  const offers = sub('sub-hotels', 'Compare the hotel offers', 'running', 'works')
+  return open([TRIP, { ...offers, session: { ...offers.session, fromMain } }], {}, { at: 'sub-hotels' })
+}
+const quiet = async (canvasElement: HTMLElement) => (await within(canvasElement).findByText(/wait/, { selector: '.ses-note' }))
+
+export const MainChatWaits: Story = {
+  ...TOLD({ later: 1, next: 0 }),
+  name: 'One message of the main chat waits',
+  play: async ({ canvasElement }) => {
+    const line = await quiet(canvasElement)
+    await expect(line).toHaveTextContent('A message from its main chat waits until this work is done.')
+    await expect(within(line).getByRole('link', { name: 'its main chat' })).toHaveAttribute('href', expect.stringContaining('/work/' + MAIN))
+    await expect(within(line).queryByRole('button')).toBeNull()
+    const tell = (fromMain: AgentSession['fromMain']) => update(s => ({ agentSessions: s.agentSessions.map(one => (one.id === 'sub-hotels' ? { ...one, fromMain: fromMain ?? null } : one)) }))
+    tell({ later: 0, next: 1 })
+    await waitFor(() => expect(line).toHaveTextContent('A message from its main chat waits for the next step.'))
+    tell(null)
+    await waitFor(() => expect(line).not.toBeInTheDocument())
+    tell({ later: 1, next: 0 })
+    await quiet(canvasElement)
+    update(s => ({ agentSessions: s.agentSessions.filter(one => one.id !== MAIN) }))
+    await waitFor(async () => expect(within(await quiet(canvasElement)).queryByRole('link')).toBeNull())
+    await expect(await quiet(canvasElement)).toHaveTextContent('A message from its main chat waits until this work is done.')
+  },
+}
+
+export const MainChatWaitsStill: Story = { ...TOLD({ later: 1, next: 0 }), name: 'One message of the main chat waits, still' }
+
+export const MainChatWaitsThree: Story = { ...TOLD({ later: 3, next: 0 }), name: 'Three messages of the main chat wait, still' }
+
+export const MainChatNextStep: Story = { ...TOLD({ later: 0, next: 3 }), name: 'Three messages of the main chat wait for the next step, still' }
+
+export const MainChatWaitsPhone: Story = {
+  ...inFrame('pages-subagents--main-chat-waits-three', 320, 'A message of the main chat waits, on a phone'),
+  name: 'Messages of the main chat wait, on a phone',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-subagents--main-chat-waits-three', found => found.querySelector('.ses-note'))
+    await expect(doc.querySelector('.ses-note')).toHaveTextContent('3 messages from its main chat wait until this work is done.')
+    await fits(doc.documentElement)
   },
 }

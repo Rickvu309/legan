@@ -1,3 +1,4 @@
+import { attemptFor } from '../attempts.ts'
 import type { ReviewGap, WorkAttempt, WorkCheck, WorkDelivery, WorkOrder, WorkReview } from '../../../../../shared/index.ts'
 import { HttpError, type AccountId, type Tx } from '../../../platform/index.ts'
 import type { Caller } from '../actor.ts'
@@ -208,8 +209,9 @@ export function createReadActions(factory: Factory): ReadActions {
     workOrder: whenOn(async (tx, accountId, id: string, openOf: Parameters<ReadActions['workOrder']>[3]) => {
       const found = await readOwn(tx, accountId, 'workOrders', id)
       if (!found) return null
+      const reason = found.data.line?.why ?? found.data.lineEnded
       const blocked = await cannotStart(tx, accountId, id, openOf)
-      return { order: { ...found.data, id }, rev: found.rev, mark: found.mark, textMark: found.textMark, outside: found.outside, hasSteps: tellsSteps(found.data), cannotStart: blocked, inLine: found.data.line ? lineText(found.data.line.why, blocked) : null }
+      return { order: { ...found.data, id }, rev: found.rev, mark: found.mark, textMark: found.textMark, outside: found.outside, hasSteps: tellsSteps(found.data), cannotStart: blocked, inLine: reason ? lineText(reason, blocked) : null }
     }),
 
     textMark: whenOn(async (tx, accountId, kind: 'requirement' | 'blueprint' | 'work_order', id: string) => {
@@ -217,9 +219,12 @@ export function createReadActions(factory: Factory): ReadActions {
       return found && textMarkOf(found.data)
     }),
 
-    attempt: whenOn(async (tx, accountId, id: string) => {
-      const attempt = await factIn(records, tx, accountId, 'workAttempts', id)
-      if (!attempt) return null
+    async attempt(tx, caller, id) {
+      const accountId = caller.workspace
+      await requireOn(off, tx, accountId)
+      const found = await factIn(records, tx, accountId, 'workAttempts', id)
+      if (!found) return null
+      const attempt = await attemptFor(runs, tx, caller, found)
       const review = attempt.review ? await factIn(records, tx, accountId, 'workReviews', attempt.review) : null
       const verdicts = review?.criteria ?? []
       const run = attempt.state === 'waiting_input' ? await runs.buildOf(tx, accountId, { order: attempt.order, attempt: attempt.n }) : null
@@ -227,7 +232,7 @@ export function createReadActions(factory: Factory): ReadActions {
         attempt, verdicts, isJudgedByAgent: !!review?.agent, rev: await revOf(tx, accountId, 'attempt', id), ...await behind(tx, accountId, attempt.order), results: contentMark([attempt.state, attempt.title, attempt.outOfScope, attempt.evidence, attempt.criteria, attempt.review, review?.note, verdicts]), checks: checksOf(attempt),
         gaps: gapsOf(attempt, verdicts, true).map(toldGap), question: run?.question ?? null,
       }
-    }),
+    },
 
     review: whenOn(async (tx, accountId, id: string) => {
       const review = await factIn(records, tx, accountId, 'workReviews', id)

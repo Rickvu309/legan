@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { DecideResult, FactorySuggestion, GuidanceNote, SpecProposal, TestCase, TestResult, TestRun, WorkAttempt, WorkOrder, WorkReview } from '../../../../shared/index.ts'
-import type { AccountId, Module } from '../../platform/index.ts'
-import { identity, type TestSignIn } from '../identity/index.ts'
+import type { Module } from '../../platform/index.ts'
+import type { TestSignIn } from '../identity/index.ts'
+import { membersFor } from '../identity/testing/members.ts'
 import { workspace, type Snapshot, type WorkspaceHandle } from '../workspace/index.ts'
 import { factory } from './index.ts'
 import { markOf } from './revisions.ts'
@@ -15,29 +16,28 @@ const plain = (title: string) => ({ project: 'portal', title })
 const asks = (note: string, after: string | null, more: Record<string, unknown> = {}) => ({ after, decision: 'changes_requested', changesShown: true, note, ...more })
 
 async function shared() {
-  const homes = new Map<AccountId, AccountId>()
   let records: WorkspaceHandle | undefined
   const together: Module<object> = {
     ...factory,
     start(platform, use) {
-      const auth = use(identity)
-      const { requireAccount, requireReader } = auth
-      auth.requireAccount = async c => {
-        const person = await requireAccount(c)
-        return homes.get(person) ?? person
-      }
-      auth.requireReader = async c => {
-        const { person } = await requireReader(c)
-        return { workspace: homes.get(person) ?? person, person }
-      }
       records = use(workspace)
       return factory.start(platform, use)
     },
   }
   const t = await setupOrders(together)
   const home = await t.person('home@example.com')
-  const guest = await t.person('guest@example.com', 'elsewhere')
-  homes.set(guest.accountId, home.accountId)
+  const elsewhere = await t.person('guest@example.com', 'elsewhere')
+  const workspaceId = home.accountId
+  t.platform.config.invitesOpenFor = new Set([workspaceId])
+  t.platform.config.factoryMembersFor = new Set([workspaceId])
+  assert.equal((await t.call(home, 'POST', '/auth/workspace', { name: 'Studio' })).status, 201)
+  const members = membersFor(t.platform.db, workspaceId)
+  await members.allowSeveral()
+  await members.join(elsewhere.accountId, 'Member')
+  const guest = { ...elsewhere, headers: { ...elsewhere.headers, 'x-legan-workspace': workspaceId } }
+  assert.equal((await t.call(home, 'PATCH', '/members/' + guest.accountId, { factory: true })).status, 200)
+  assert.equal((await t.sync(home, { mutationId: 'team', collection: 'teams', id: 'studio', op: 'put', data: { name: 'Studio', access: 'open', members: [home.accountId] } }))?.status, 'applied')
+  assert.equal((await t.sync(home, { mutationId: 'share', collection: 'projects', id: 'portal', op: 'patch', data: { team: 'studio' } }))?.status, 'applied')
   const suggest = async (id: string) => {
     const suggestion: FactorySuggestion = { id, project: 'portal', session: 'chat', run: 'run-1', kind: 'requirement', of: null, why: 'It is missing.', state: 'open', changes: [], record: { title: id, body: [], criteria: [] }, made: null, at: AT, updatedAt: AT, decidedAt: null }
     const [made] = await records!.mutate<string>(home.accountId, 'server:factory', [{ mutationId: `factory:${id}`, collection: 'factorySuggestions', id, op: 'put', data: suggestion }])
@@ -231,6 +231,15 @@ test('an answer kept before is found again by the own account only, and one pers
   assert.equal((await t.all('requirements')).length, 1)
 })
 
+test('an earlier answer still follows its project when the request names another project', async () => {
+  const t = await shared()
+  const kept = { id: 'req-old', key: 'REQ-9', title: 'Earlier work', project: 'old-project' }
+  await t.platform.db.query('insert into factory_requests (account_id, key, response, created_at) values ($1, $2, $3, $4)', [t.home.accountId, 'requirement:old-project', JSON.stringify(kept), t.platform.clock.now()])
+  const asked = await t.post(t.home, '/factory/requirements', plain('Portal work'), 'old-project')
+  assert.deepEqual(asked, { status: 404, body: { error: { code: 'not_found', message: 'Nothing is here.' } } })
+  assert.deepEqual(await t.all('requirements'), [])
+})
+
 const ORDERS = [['home', 'guest'], ['guest', 'home']] as const
 
 test('two people record a test result with the same id, in either order or at once: the second is told that the id is taken, and nothing else', async () => {
@@ -257,8 +266,7 @@ test('two people record a test result with the same id, in either order or at on
   assert.equal(rows.filter(({ key }) => /^test-result-by:@1:[A-Za-z0-9_-]{43}$/.test(key)).length, rows.filter(({ key }) => !key.startsWith('test-result:')).length)
 })
 
-test('two people decide about suggestions with the same request id, in either order or at once: the second is told that the id is taken, and nothing is decided', async () => {
-  const taken = { status: 409, body: { error: { code: 'decision_exists', message: 'Another decision already uses this id. Try again.' } } }
+test('two people decide about suggestions with the same request id and keep their own answers', async () => {
   const t = await shared()
   const reject = (who: TestSignIn, suggestion: string, id: string) => t.post<{ results: DecideResult[] }>(who, '/factory/suggestions/decide', { decision: 'reject', items: [{ suggestion }] }, id)
   const stateOf = async (id: string) => (await t.saved<FactorySuggestion>('factorySuggestions', id)).state
@@ -267,29 +275,30 @@ test('two people decide about suggestions with the same request id, in either or
     await t.suggest(one)
     await t.suggest(two)
     const kept = await reject(t[first], one, first)
-    assert.deepEqual([kept.status, kept.body.results.map(result => result.outcome)], [200, ['rejected']])
-    assert.deepEqual(await reject(t[second], two, first), taken)
-    assert.deepEqual([await stateOf(one), await stateOf(two)], ['rejected', 'open'])
+    const separately = await reject(t[second], two, first)
+    assert.deepEqual([kept.status, separately.status], [200, 200])
+    assert.notEqual(kept.body.results[0]?.decision, separately.body.results[0]?.decision)
+    assert.deepEqual([await stateOf(one), await stateOf(two)], ['rejected', 'rejected'])
     assert.deepEqual(await reject(t[first], one, first), kept)
+    assert.deepEqual(await reject(t[second], two, first), separately)
   }
   await t.suggest('mine')
   await t.suggest('theirs')
   const both = await Promise.all([reject(t.home, 'mine', 'at-once'), reject(t.guest, 'theirs', 'at-once')])
-  assert.deepEqual(both.map(one => one.status).toSorted(), [200, 409])
-  assert.deepEqual(both.find(one => one.status === 409), taken)
-  assert.deepEqual([await stateOf('mine'), await stateOf('theirs')].toSorted(), ['open', 'rejected'])
+  assert.deepEqual(both.map(one => one.status), [200, 200])
+  assert.notEqual(both[0].body.results[0]?.decision, both[1].body.results[0]?.decision)
+  assert.deepEqual([await stateOf('mine'), await stateOf('theirs')], ['rejected', 'rejected'])
 })
 
-test('two people undo two decisions with the same request id: both are undone', async () => {
+test('two people undo their own decisions with the same request id', async () => {
   const t = await shared()
-  for (const id of ['one', 'two']) {
-    await t.suggest(id)
-    await t.other('/factory/suggestions/decide', { decision: 'reject', items: [{ suggestion: id }] })
-  }
-  const { rows } = await t.platform.db.query<{ id: string }>('select id from factory_decisions where account_id = $1 order by id', [t.home.accountId])
-  const [one, two] = rows
-  assert.ok(one && two)
-  await (await t.bothSend('/factory/suggestions/undo', { decision: one.id }, { decision: two.id })).repeated()
+  await t.suggest('one')
+  await t.suggest('two')
+  const pair = await t.bothSend<{ results: DecideResult[] }>('/factory/suggestions/decide', { decision: 'reject', items: [{ suggestion: 'one' }] }, { decision: 'reject', items: [{ suggestion: 'two' }] })
+  const mine = pair.mine.results[0]!.decision
+  const theirs = pair.theirs.results[0]!.decision
+  assert.equal((await t.post(t.guest, '/factory/suggestions/undo', { decision: mine }, 'their-undo')).status, 404)
+  await (await t.bothSend('/factory/suggestions/undo', { decision: mine }, { decision: theirs })).repeated()
   assert.deepEqual((await t.all('factorySuggestions')).map(({ data }) => data?.['state']), ['open', 'open'])
   await t.keysAre('suggestions-undo:')
 })

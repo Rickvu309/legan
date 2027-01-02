@@ -98,23 +98,13 @@ export const PaidPlanNeedsCard = {
 }
 
 export const LeaveOwnTeamUpdatesSidebar = {
-  ...page('/settings/members/mv'),
+  ...page('/person/mv'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
+    const inSidebar = () => [...canvasElement.querySelectorAll('a, button')].filter(el => el.textContent.trim() === 'Operations' && !el.closest('.operson'))
     await userEvent.click(await c.findByRole('switch', { name: 'Member of Operations' }))
-    await userEvent.click(c.getByRole('button', { name: 'Save changes' }))
-    const nav = within(await c.findByRole('navigation', { name: 'Settings sections' }))
-    await waitFor(() => expect(nav.queryByRole('link', { name: 'Operations' })).toBeNull())
-  },
-}
-
-export const MemberFormResetsPerPerson = {
-  ...page('/settings/members/ln'),
-  play: async ({ canvasElement }) => {
-    const c = within(canvasElement)
-    await pick(await c.findByRole('button', { name: /^Workspace role:/ }), 'Admin')
-    navigate('/settings/members/tn')
-    await expect(await c.findByRole('button', { name: 'Workspace role: Member' })).toBeVisible()
+    await waitFor(() => expect(inSidebar()).toHaveLength(0))
+    await expect(c.getByRole('switch', { name: 'Member of Operations' })).not.toBeChecked()
   },
 }
 

@@ -44,7 +44,7 @@ test('after a disconnect the builds on a computer go on, and the orders in line 
   await s.later([run!.id])
   for (const id of s.orders) assert.deepEqual([await s.stage(id), await s.why(id)], ['ready', ENDED])
   assert.deepEqual([await s.ended(), await s.events()], [[true], s.orders.map(id => s.refused(id, 'connection_ended'))])
-  assert.equal((await s.orderOf(s.orders[0])).data.line?.left, true)
+  assert.equal((await s.orderOf(s.orders[0])).data.line, null)
   assert.equal((await s.runOf(working))?.stopRequested, false)
   assert.equal(await s.done(run!), 200)
   assert.equal(await s.stage(working), 'review')
@@ -132,7 +132,7 @@ test('an order of a connection leaves the line with a sentence of its own when c
   s.builds.connections((_who, _order, work) => work('switched_off'))
   await s.later()
   const why = { kind: 'refused', reason: 'connections_off', text: 'Connected agents are turned off for this workspace, so this was not built. To build it, press Build again.' }
-  for (const id of s.orders) assert.deepEqual([(await s.orderOf(id)).data.attempts, await s.why(id), (await s.orderOf(id)).data.line?.left], [0, why, true])
+  for (const id of s.orders) assert.deepEqual([(await s.orderOf(id)).data.attempts, await s.why(id), (await s.orderOf(id)).data.line], [0, why, null])
   assert.deepEqual([await s.ended(), await s.events()], [[true], s.orders.map(id => s.refused(id, 'connections_off'))])
 })
 
@@ -159,7 +159,7 @@ test('a look-up that refuses takes the order out of the line like an ended conne
   for (const id of s.orders) assert.deepEqual([await s.stage(id), (await s.why(id))?.kind], ['ready', 'merge'])
   isDown = false
   await s.later()
-  for (const id of s.orders) assert.deepEqual([await s.stage(id), await s.why(id), (await s.orderOf(id)).data.line?.left], ['ready', ENDED, true])
+  for (const id of s.orders) assert.deepEqual([await s.stage(id), await s.why(id), (await s.orderOf(id)).data.line], ['ready', ENDED, null])
   assert.deepEqual([await s.ended(), await s.events()], [[true], [first, second].map(id => s.refused(id, 'connection_ended'))])
 })
 
@@ -181,7 +181,7 @@ test('an order stays in line when nobody could look whether the connection may b
     if (isDown) throw new HttpError(503, 'too_busy', 'Try again.')
   } })
   await s.merge()
-  for (const id of s.orders) assert.deepEqual([(await s.why(id))?.kind, (await s.orderOf(id)).data.line?.left], ['merge', undefined])
+  for (const id of s.orders) assert.deepEqual([(await s.why(id))?.kind, (await s.orderOf(id)).data.lineEnded ?? null], ['merge', null])
   isDown = false
   await s.later()
   for (const id of s.orders) assert.equal(await s.builtOnce(id), true)

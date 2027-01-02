@@ -1,10 +1,12 @@
 import type { AccountId, Platform, Queryable, RunId, Tx } from '../../platform/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
+import { endsOf } from './askEnds.ts'
 import { roundText } from './askText.ts'
 import { NOT_TAKEN_MS } from './limits.ts'
+import { shutBy, type Shut } from './mayWrite.ts'
 import { standingOf, verdictIn, type Round, type Standing } from './rounds.ts'
 import type { StillGoes } from './stillGoes.ts'
-import type { AskRow, Store } from './store.ts'
+import { filesOf, type AskRow, type Store } from './store.ts'
 import { closedTo } from './titles.ts'
 import { toldOf } from './told.ts'
 
@@ -16,15 +18,18 @@ type Reads = { runs: Pick<RunsHandle, 'asks' | 'closedRuns' | 'chats'> }
 const OVER: ReadonlySet<string> = new Set(['done', 'failed', 'stopped'])
 const NO_POINTS = { isAgreed: false, points: [] }
 
+const knows = (row: AskRow, before: AskRow): boolean => filesOf(before).every(file => filesOf(row).some(({ id, document }) => id === file.id && document === file.document))
+
 export async function roundsOf(q: Queryable, { runs }: Reads, accountId: AccountId, rows: readonly AskRow[], tx?: Tx): Promise<Round[]> {
   const ids = rows.map(({ run }) => run)
   if (!ids.length) return []
   const ends = await runs.asks.read(q, accountId, ids)
   const closed = new Set<string>()
   for (const person of new Set(rows.map(({ startedBy }) => startedBy))) for (const run of await closedTo(runs, { accountId, person, documentId: null }, rows.flatMap(row => (row.startedBy === person ? [row.run] : [])), tx ? { tx } : {})) closed.add(run)
-  return ids.map(run => {
+  return rows.map((row, i) => {
+    const { run } = row
     const end = ends.get(run)
-    return { run, verdict: end?.state !== 'done' ? null : closed.has(run) ? NO_POINTS : verdictIn(end.text ?? '') }
+    return { run, verdict: end?.state !== 'done' ? null : closed.has(run) ? NO_POINTS : verdictIn(end.text ?? ''), forgets: new Set(rows.slice(0, i).flatMap(before => (knows(row, before) ? [] : [before.run]))) }
   })
 }
 
@@ -54,16 +59,18 @@ export async function forgetReviews(tx: Tx, accountId: AccountId, session: strin
 export const stoppedReviews = async (q: Queryable, accountId: AccountId, reviews: readonly string[]): Promise<ReadonlySet<string>> =>
   new Set(!reviews.length ? [] : (await q.query<{ id: string }>('select id from subagents_reviews where account_id = $1 and id = any($2) and stopped_at is not null', [accountId, reviews])).rows.map(({ id }) => id))
 
-export async function reviewNotes(q: Queryable, deps: Reads, accountId: AccountId, main: string, rows: readonly AskRow[], tx?: Tx): Promise<Map<RunId, string>> {
+export async function reviewNotes(q: Queryable, deps: Reads & Parameters<typeof shutBy>[1], accountId: AccountId, main: string, rows: readonly AskRow[], tx?: Tx): Promise<Map<RunId, string>> {
   const reviewed = rows.filter(({ review }) => review)
   if (!reviewed.length) return new Map()
   const rounds = new Map((await roundsOf(q, deps, accountId, reviewed, tx)).map(round => [round.run, round]))
   const stopped = await stoppedReviews(q, accountId, reviewed.map(({ review }) => review!))
+  const closedBy = async ({ review, asked, mainRun, startedBy: person }: AskRow): Promise<'stop' | Shut | null> => (stopped.has(review!) ? 'stop' : shutBy(q, deps, { accountId, main, person, asked, run: mainRun }, tx))
+  const newest = new Map<RunId, Awaited<ReturnType<typeof closedBy>>>()
+  for (const row of new Map(reviewed.map(one => [one.review, one])).values()) newest.set(row.run, await closedBy(row))
   return new Map(reviewed.flatMap(({ run, review }, i): [RunId, string][] => {
     if (!rounds.get(run)?.verdict) return []
-    const isNewest = !reviewed.slice(i + 1).some(row => row.review === review)
     const soFar = reviewed.slice(0, i + 1).flatMap(row => (row.review === review ? [rounds.get(row.run)!] : []))
-    return [[run, roundText(standingOf(soFar), isNewest && stopped.has(review!))]]
+    return [[run, roundText(standingOf(soFar), newest.get(run) ?? null)]]
   }))
 }
 
@@ -85,7 +92,7 @@ export const createTalkStop = ({ platform: { db, clock }, store, runs, stillGoes
     const rows = all.filter(row => row.requestRun === request)
     const last = rows.at(-1)
     if (!last || !request) return false
-    const ends = await runs.asks.read(tx, accountId, rows.map(({ run }) => run))
+    const ends = await endsOf(tx, { runs, clock }, accountId, rows)
     const open = rows.filter(({ run }) => !OVER.has(ends.get(run)?.state ?? 'done')).map(({ run }) => run)
     const isNews = !(await toldOf(tx, accountId, main)).some(({ run }) => run === last.run)
     const failed = isNews && ends.get(last.run)?.state === 'failed' ? [last.run] : []

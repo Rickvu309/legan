@@ -17,7 +17,7 @@ const probeModule: Module = {
     probe.ws.policy('agentRuns', { owner: 'runs', reads: 'sources', serverOwned: true })
     probe.ws.policy('agentSessions', { owner: 'runs', reads: 'sources', serverOwnedFields: ['runs'] })
     probe.ws.policy('settings', { owner: 'runs', reads: 'owner' })
-    probe.ws.policy('workAttempts', { owner: 'factory', reads: 'sources', serverOwned: true })
+    probe.ws.policy('workAttempts', { owner: 'factory', reads: 'place', serverOwned: true })
     return {}
   },
 }

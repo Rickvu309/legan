@@ -1,4 +1,5 @@
 import type { Hono } from 'hono'
+import { z } from 'zod'
 import type { MessagesUsed, SubagentsChat } from '../../../../shared/index.ts'
 import { HttpError, type AccountId, type Env, type Platform } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
@@ -8,6 +9,7 @@ import type { createStop } from './stop.ts'
 import { MESSAGES_PER_REQUEST } from './limits.ts'
 import type { MoveSuggestions } from './moveSuggestions.ts'
 import { firstRequest } from './mayWrite.ts'
+import { messagesOf } from './requestUsage.ts'
 import { requestIn } from './request.ts'
 import type { Store } from './store.ts'
 import type { Waits } from './wake.ts'
@@ -21,7 +23,7 @@ type Deps = {
   platform: Pick<Platform, 'db'>
   accounts: Pick<IdentityHandle, 'requireReader'>
   store: Store
-  runs: Pick<RunsHandle, 'chats'>
+  runs: Pick<RunsHandle, 'chats' | 'line'>
   waits: (accountId: AccountId, person: AccountId, mainSession: string) => Promise<Waits | null>
   moves: MoveSuggestions
   wishes: Pick<Wishes, 'yes' | 'no' | 'shown'>
@@ -30,6 +32,7 @@ type Deps = {
   talkText: ReturnType<typeof createTalkText>
 }
 
+const pressed = z.object({ shows: z.string().max(64) })
 const noTalk = () => new HttpError(404, 'not_here', 'This talk is no longer there.')
 const notHere = () => new HttpError(404, 'not_here', 'This chat has no sub-agents.')
 
@@ -44,14 +47,16 @@ export function createChatRoutes({ moves, platform: { db }, accounts, store, run
     const requestOf = requestIn(turns)
     const request = requestOf(turns.at(-1)!)
     const own = turns.filter(turn => requestOf(turn) === request).map(({ runId }) => runId)
-    return { webEnded, used: await runs.chats.used(db, workspace, [...own, ...await store.runsOf(db, workspace, request)]) }
+    const { runs: started, others } = await store.runsOf(db, workspace, main, own)
+    const used = await runs.chats.used(db, workspace, [...own, ...started], others)
+    return { webEnded, used }
   }
 
   async function messagesUsed(workspace: AccountId, session: string): Promise<MessagesUsed | null> {
     const last = (await runs.chats.newest(db, workspace, [session])).get(session)
     if (!last) return null
     const { run: request } = await firstRequest(db, runs.chats, workspace, last.runId)
-    return await store.ofRequest(db, workspace, request, true) >= MESSAGES_PER_REQUEST ? { run: last.runId, messages: MESSAGES_PER_REQUEST } : null
+    return await messagesOf(db, runs.line, workspace, request) >= MESSAGES_PER_REQUEST ? { run: last.runId, messages: MESSAGES_PER_REQUEST } : null
   }
 
   const startsOf = async ({ workspace, person }: Reader, main: string) => (await store.every(db, workspace, main)).starts.filter(start => start.startedBy === person)
@@ -102,7 +107,8 @@ export function createChatRoutes({ moves, platform: { db }, accounts, store, run
     for (const answer of ['yes', 'no'] as const) app.post(`/subagents/chats/:id/wishes/:wish/${answer}`, async c => {
       const reader = await accounts.requireReader(c)
       const session = c.req.param('id')
-      const said = store.on(reader.workspace) && await isOpen(reader, session) ? await wishes[answer](reader, session, c.req.param('wish')) : null
+      const shows = pressed.safeParse(await c.req.json().catch(() => null)).data?.shows ?? null
+      const said = store.on(reader.workspace) && await isOpen(reader, session) ? await wishes[answer](reader, session, c.req.param('wish'), shows) : null
       if (!said) throw notHere()
       return c.json(said)
     })

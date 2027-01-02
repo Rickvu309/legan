@@ -170,7 +170,7 @@ test('twenty orders report starts, waiting and refusals separately, and a discon
   assert.equal((await s.runOf(free))?.stopRequested, false)
   assert.equal(await s.built(run), 200)
   assert.equal((await s.orderOf(free)).data.stage, 'review')
-  assert.equal((await s.orderOf(waits[1]!)).data.line?.left, true)
+  assert.equal((await s.orderOf(waits[1]!)).data.lineEnded?.kind, 'refused')
 })
 
 test('answers by order and attempt keep wait on the attempt and the next run', async t => {
@@ -314,7 +314,7 @@ const workCalls = (id: string) => [
   ['stop_work', { kind, id }],
 ] as const
 
-test('all work order calls are absent outside the person’s own workspace', async t => {
+test('all work order calls are absent for a Member without Factory', async t => {
   const s = await shop(t)
   const mate = await s.b.c.join(await s.b.c.person(), await s.b.c.person('Beside'))
   const other = await s.b.connect(mate)
@@ -327,7 +327,7 @@ test('every work order call checks Factory access again when it holds the connec
   const s = await shop(t)
   const id = await s.add()
   const { hold } = s.b.c.grants
-  const { opensOwn } = s.b.identity
+  const { mayUseFactory } = s.b.records
   let held = false
   const checks: string[] = []
   s.b.c.grants.hold = async (...args) => {
@@ -335,9 +335,9 @@ test('every work order call checks Factory access again when it holds the connec
     held = true
     return grant
   }
-  s.b.identity.opensOwn = async (...args) => {
+  s.b.records.mayUseFactory = async (...args) => {
     checks.push(held ? 'hold' : 'look')
-    return !held && opensOwn(...args)
+    return !held && mayUseFactory(...args)
   }
   for (const [name, args] of workCalls(id)) {
     held = false
@@ -432,7 +432,7 @@ test('an order outside the project stays missing before a build, in line, withou
   const made = factOf(await s.start([order, waiting], pick))
   assert.deepEqual(made['waiting'], [waiting])
   await hidden(waiting)
-  assert.ok(!(await s.orderOf(waiting)).data.line?.left)
+  assert.ok(!(await s.orderOf(waiting)).data.lineEnded)
   const run = await s.claimed()
   assert.equal((await s.attemptOf(order))?.hold, undefined)
   await hidden(order)
@@ -442,4 +442,28 @@ test('an order outside the project stays missing before a build, in line, withou
   await hidden(order)
   await hidden(`${order}:1`)
   assert.deepEqual(await s.desk.claim(), [])
+})
+
+test('losing Factory ends a Member’s connected build and removes the orders waiting behind it', async t => {
+  const s = await shop(t)
+  const free = await s.add()
+  const waiting = await s.add([s.id])
+  const who = await s.b.c.person('Member')
+  const { desk, close } = await s.member(who.person)
+  const member = await s.b.connect({ workspace: s.owner.workspace, person: who.person })
+  const started = factOf(await member.use('start_work', { kind, ids: [free, waiting], ...pick, computer: 'Laptop' }))
+  assert.deepEqual([started['started'], started['waiting']], [[free + ':1'], [waiting]])
+  const [running] = await desk.claim()
+  assert.ok(running)
+  assert.equal(await desk.report(running, [{ seq: 1, type: 'started' }]), 200)
+  assert.equal((await s.runOf(free))?.state, 'running')
+  assert.equal(await close(), 200)
+  await s.b.runs.sweep()
+  await s.now.outbox.drain()
+  for (const tick of s.timers) await tick()
+  const ended = await s.b.runs.get(s.owner.workspace, running.id)
+  assert.deepEqual([ended?.state, ended?.reason], ['stopped', 'factory_access_lost'])
+  const { data } = await s.orderOf(waiting)
+  assert.deepEqual([data.attempts, data.line, data.lineEnded?.kind], [0, null, 'refused'])
+  assert.ok(!(await member.offered()).includes('run_checks'))
 })

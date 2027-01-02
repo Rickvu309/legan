@@ -1,6 +1,7 @@
-import type { AccountId, Tx } from '../../platform/index.ts'
+import type { Reader } from '../workspace/index.ts'
+import type { Tx } from '../../platform/index.ts'
 import type { Criterion, CriterionVerdict, WorkAttempt, WorkCheck, WorkReview, WorkUnfinished } from '../../../../shared/index.ts'
-import { attemptId } from './attempts.ts'
+import { attemptFor, attemptId } from './attempts.ts'
 import type { Factory } from './context.ts'
 import { factIn } from './feedback.ts'
 import { checksOf } from './gaps.ts'
@@ -19,7 +20,8 @@ type OneBuild = Pick<WorkAttempt, 'id' | 'order' | 'project' | 'n' | 'repository
 
 export type BuildRead = OneBuild & { before: OneBuild | null }
 
-export async function readBuild({ records }: Pick<Factory, 'records'>, tx: Tx, accountId: AccountId, id: string): Promise<BuildRead> {
+export async function readBuild({ records, runs }: Pick<Factory, 'records' | 'runs'>, tx: Tx, reader: Reader, id: string): Promise<BuildRead> {
+  const accountId = reader.workspace
   const one = async ({ id: of, order, project, n, repository, state, reason, error, summary, startedAt, endedAt, target, press, evidence, criteria, checks, review: reviewId, unfinished }: WorkAttempt): Promise<OneBuild> => {
     const review = reviewId ? await factIn(records, tx, accountId, 'workReviews', reviewId) : null
     const verdicts = new Map(review?.criteria.map(item => [item.id, item.verdict]))
@@ -39,5 +41,5 @@ export async function readBuild({ records }: Pick<Factory, 'records'>, tx: Tx, a
   const attempt = await factIn(records, tx, accountId, 'workAttempts', id)
   if (!attempt) throw notFound()
   const before = await factIn(records, tx, accountId, 'workAttempts', attemptId(attempt.order, attempt.n - 1))
-  return { ...await one(attempt), before: before && await one(before) }
+  return { ...await one(await attemptFor(runs, tx, reader, attempt)), before: before && await one(await attemptFor(runs, tx, reader, before)) }
 }

@@ -1,6 +1,7 @@
 sign-in
 subagents-on
 grok-on
+messages-now-on
 go /router
 drawn
 click button Add computer

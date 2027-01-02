@@ -1,3 +1,4 @@
+import { stopWords } from '../../../lib/presentation.ts'
 import type { WorkAttempt, WorkOrderStage, WorkReview } from '../../../../../shared/index.ts'
 import { checkLook } from '../review/words.ts'
 import { checkRows, filesOf } from './checks.ts'
@@ -38,6 +39,7 @@ export function gist(attempt: WorkAttempt): string {
     const reason = reasonOf(attempt)
     return reason && (/[!?…]$/.test(reason) ? reason : `${reason}.`)
   }
+  if (attempt.state === 'stopped' && stopWords(attempt.reason)) return stopWords(attempt.reason)!
   if (attempt.state === 'stopped' && attempt.reason === 'factory_off') return 'The software factory was turned off.'
   if (attempt.state === 'stopped' && attempt.reason === 'build_not_open') return NOT_OPEN
   if (!attempt.evidence) return ''
@@ -50,7 +52,12 @@ export function gist(attempt: WorkAttempt): string {
 
 type Verdicts = Pick<WorkReview, 'note' | 'criteria'>
 
-export function buildNote(n: number, latest: Pick<WorkAttempt, 'n'> | null, computer: string, review: Verdicts | null): string {
+export function buildNote(n: number, latest: Pick<WorkAttempt, 'n'> | null, computer: string, review: Verdicts | null, onto?: number): string {
+  const base = noteOf(n, latest, computer, review)
+  return onto ? `${base} The folder holds the files of pull request #${onto}, including changes other people made.` : base
+}
+
+function noteOf(n: number, latest: Pick<WorkAttempt, 'n'> | null, computer: string, review: Verdicts | null): string {
   if (!latest) return `Starts attempt ${n} on ${computer}.`
   const open = review && sentBack(review.criteria)
   const gets = [...(review?.note.trim() ? ['your note'] : []), ...(open ? [open] : [])]

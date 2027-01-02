@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { viteSingleFile } from 'vite-plugin-singlefile'
+import { hoverGate } from './scripts/hover-gate.mjs'
 import { pageRoutes } from './scripts/page-routes.mjs'
 import { bootFrame } from './scripts/boot-frame.mjs'
 import { PACKAGE_LIST, licences } from './scripts/licences.mjs'
@@ -25,6 +26,8 @@ const demoSignIn = /[\\/]src[\\/]auth[\\/]Auth\.tsx$/
 
 const appDir = fileURLToPath(new URL('.', import.meta.url))
 
+const css = { postcss: { plugins: [hoverGate] } }
+
 const product = {
   plugins: [react(), withoutInlineScripts, bootFrame(appDir, { product: true }), pageRoutes(appDir), licences(appDir)],
   resolve: { alias: [{ find: /^\.\/pagePacks\.ts$/, replacement: fileURLToPath(new URL('src/pagePacks.lazy.ts', import.meta.url)) }] },
@@ -38,11 +41,13 @@ const product = {
       output: { codeSplitting: { groups: [{ name: 'react', test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/ }, { name: 'remote', test: /[\\/]src[\\/]lib[\\/]remote[\\/](?!auth|device|doors|grants|invitations|kept|leave|leftText|nextDoor|places|removed|stored|tabs|takeover)/, includeDependenciesRecursively: false }] } },
     },
     assetsInlineLimit: 0, chunkSizeWarningLimit: 100000, sourcemap: false },
+  css,
   server,
 }
 
 export default defineConfig(({ mode }) => mode === 'product' ? product : {
   plugins: [react(), withoutFontPreload, bootFrame(appDir, { product: false }), viteSingleFile()],
   build: { outDir: 'dist', assetsInlineLimit: 100000000, chunkSizeWarningLimit: 100000 },
+  css,
   server,
 })

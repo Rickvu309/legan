@@ -495,3 +495,22 @@ test('a saved picture uses only the version file address with each id encoded se
   assert.equal(files.downloadUrl(file), '/custom/files/file%20%2F%3F%23%25')
   assert.equal(files.downloadUrl(file, 'entry/1'), '/custom/bot/entries/entry%2F1/files/file%20%2F%3F%23%25')
 })
+
+test('Send and Send now name the displayed revision only when the list includes one', async () => {
+  const { fetch, calls } = recorder(() => json(200, {}))
+  const { waiting } = createApi({ fetch }).runs
+  const old = { state: 'paused' as const, reason: 'stopped' }
+  const current = { ...old, revision: '1767225600001001' }
+  const shown = { ...current, requestId: 'first' }
+  const warning = { state: 'refused' as const, reason: 'costs_now', revision: '1767225600001002' }
+  for (const action of ['send', 'now'] as const) {
+    await waiting[action]('one', old)
+    await waiting[action]('one', shown)
+  }
+  await waiting.send('one', warning)
+  assert.deepEqual(calls.map(({ url, body }) => [url, body]), [
+    ['/api/runs/waiting/one/send', {}], ['/api/runs/waiting/one/send', current],
+    ['/api/runs/waiting/one/now', {}], ['/api/runs/waiting/one/now', current],
+    ['/api/runs/waiting/one/send', warning],
+  ])
+})

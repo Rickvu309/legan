@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorkAttempt } from '../../../../../shared/index.ts'
 import { nowMs } from '../kit/clock.ts'
-import { choiceNote, goesOnFrom, isStuck, unfinishedLine } from './unfinished.ts'
+import { choiceNote, goesOnFrom, isStuck, leftOutNote, startsWhere, unfinishedLine } from './unfinished.ts'
 
 const day = 86_400_000
 const inDays = (days: number) => new Date(nowMs() + days * day).toISOString()
@@ -21,6 +21,19 @@ test('the newest unfinished code is offered, until an attempt finishes, the days
   assert.equal(from([attempt(1, { unfinished: { why: 'change_holds_key' } })]), null)
   const without = (why: string) => attempt(2, { reason: 'unfinished_not_here', builtOn: { attempt: 1, how: 'summary', unfinished: true, why } })
   assert.deepEqual(['proxy_off', 'commit_missing', 'repo_missing', 'commit_gone'].map(why => from([attempt(1, { unfinished: kept() }), without(why)])), [1, 1, 1, null])
+})
+
+test('unfinished code is offered only on the start it was made from', () => {
+  const pull = { number: 7, head: 'a'.repeat(40) }
+  assert.equal(startsWhere(attempt(1), null), true)
+  assert.equal(startsWhere(attempt(2, { onto: pull }), pull), true)
+  assert.equal(startsWhere(attempt(2, { onto: pull }), { ...pull, head: 'b'.repeat(40) }), false)
+  assert.equal(startsWhere(attempt(2, { onto: pull }), null), false)
+  assert.equal(startsWhere(attempt(1), pull), false)
+  assert.equal(startsWhere(attempt(2, { onto: pull }), { ...pull, target: 'main' }), true)
+  assert.equal(startsWhere(attempt(2, { onto: pull }), { ...pull, target: 'release', otherBranch: true }), false)
+  assert.equal(startsWhere(attempt(2, { onto: { ...pull, target: 'main' } }), { ...pull, target: 'release', otherBranch: true }), false)
+  assert.equal(leftOutNote(attempt(2)), 'The pull request changed after attempt 2 started, so the next build can’t go on from what attempt 2 had written.')
 })
 
 test('the line says where the code is and until when, or why it isn’t kept', () => {

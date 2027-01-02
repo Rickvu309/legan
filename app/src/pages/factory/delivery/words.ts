@@ -1,7 +1,12 @@
-import type { AgentRun, Computer, PullRequest, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
+import type { AgentRun, Computer, PullRequest, WorkAttempt, WorkDelivery, WorkOrder, WorkReview } from '../../../../../shared/index.ts'
 import { leganCommand } from '../../../lib/agent/fixes.ts'
 import { repositoryName } from '../kit/repository.ts'
 import { nowMs, whenText } from '../kit/clock.ts'
+
+export function issueTargetWarning(target: string, branch: string | null | undefined, issue: number | undefined): string {
+  if (!issue || !target || target === branch) return ''
+  return branch ? `Merging into ${target} won’t close issue #${issue}. Choose ${branch} to close it.` : `Only a merge into the default branch closes issue #${issue}.`
+}
 
 export const holdsKey = ({ evidence }: Pick<WorkAttempt, 'evidence'>): boolean => evidence?.redacted === true
 
@@ -48,6 +53,20 @@ export const reviewsFirst = (order: Ended, pull: Pull, reader: Reader, newer: bo
 
 export const refusedWords = (error: unknown): string | null => ((error as { code?: unknown } | null)?.code === 'not_starter' ? ONLY_STARTER : null)
 
+export const changesFirst = (pull: Pick<PullRequest, 'checks' | 'review' | 'merge'> | null | undefined): boolean =>
+  pull?.checks?.state === 'failed' || pull?.review === 'changes_requested'
+
+export const NOT_ADDED = 'The last follow-up or request was not added.'
+
+type AddedDelivery = { state: WorkDelivery['state']; reason: WorkDelivery['reason']; attempt: string; pullRequest: { state: PullRequest['state'] } | null }
+
+export function notAdded(stage: WorkOrder['stage'], delivery: AddedDelivery | null | undefined, attempts: readonly Pick<WorkAttempt, 'id' | 'n' | 'onto'>[], review: Pick<WorkReview, 'decision'> | null | undefined): boolean {
+  if (stage !== 'delivered' || !delivery || delivery.pullRequest?.state !== 'merged' || delivery.reason === 'opened_late') return false
+  if (review?.decision === 'changes_requested' || delivery.state === 'failed') return true
+  const deliveredN = attempts.find(one => one.id === delivery.attempt)?.n ?? 0
+  return attempts.some(one => !!one.onto && one.n > deliveredN)
+}
+
 export function pullTrouble(pull: Closing, accepted: string, checks = true): PullTrouble | null {
   const gone = 'The accepted commit is no longer in this pull request'
   const restore = checks ? `Restore commit ${accepted.slice(0, 7)} on the branch, then choose Check GitHub.` : ONLY_STARTER
@@ -69,6 +88,7 @@ export type UnseenWords = { title: string; text: string; command?: string }
 
 export function unseenWords({ reason, error }: Pick<NonNullable<WorkDelivery['unseen']>, 'reason' | 'error'>, { computer, repository }: Omit<Place, 'os'>, checks = true): UnseenWords {
   const title = 'Legan can’t check this pull request now'
+  if (reason === 'factory_access_lost') return { title, text: error }
   if (!checks || reason === 'not_by_itself') return { title, text: 'Follow this pull request on GitHub.' }
   switch (reason) {
     case 'gh_signed_out': return { title, text: `GitHub’s command line is signed out on ${computer}. Sign in there, then choose Check GitHub.`, command: 'gh auth login' }
@@ -95,6 +115,7 @@ function pullAnswer(error: string | null) {
     const title = limit?.[1] ? 'Legan couldn’t confirm the pull request' : 'GitHub’s hourly limit is used up'
     return { title, uncertain: true, hourly: true, prefix: limit?.[1] ?? '', minutes: limit?.[2] ? Number(limit[2]) : undefined }
   }
+  if (error?.startsWith('The branch was pushed, but no pull request was opened.')) return { title: UNFINISHED, uncertain: false }
   if (!error || error.startsWith(REFUSED)) return { title: 'GitHub refused the pull request', uncertain: false }
   if (error.startsWith("The account signed in to gh on this computer can't see ") || /^\S+\/\S+ has no branch on GitHub yet,/.test(error)) return { title: UNFINISHED, uncertain: false }
   if (error.startsWith('GitHub took the pull request') || error.startsWith("GitHub's answer about the pull request on ") || error.startsWith('The computer reported a pull request that isn’t for ')) {
@@ -145,9 +166,15 @@ const WORDS: Record<string, (place: Place, error: string | null, pull: PullReque
   machine_paused: ({ computer }) => ({ title: `${computer} is paused`, text: 'The accepted work is on that computer. Resume it in Settings, Computers, then deliver again.', act: 'deliver' }),
   machine_revoked: ({ computer }) => ({ title: `${computer} was removed`, text: `The accepted work was only on that computer. Build again on another one. ${REVIEWED_AGAIN}`, act: 'build' }),
   repo_missing: ({ computer, repository }, error) => ({ title: `${computer} can’t use ${repositoryName(repository)}`, text: joined(error ?? '', 'Run this in the repository’s folder there, then deliver again.'), command: leganCommand('repo add .'), act: 'deliver' }),
-  pull_request_closed: (_place, error) => ({ title: `${/^Pull request #\d+/.exec(error ?? '')?.[0] ?? 'The pull request'} was closed on GitHub`, text: `Open it again there, then deliver again. Or build again. ${REVIEWED_AGAIN}`, act: 'either' }),
+  pull_request_closed: (_place, error) => {
+    const name = /^Pull request #\d+/.exec(error ?? '')?.[0] ?? 'The pull request'
+    if (/\bis merged,/.test(error ?? '')) return { title: `${name} was merged`, text: 'This follow-up was not added. More changes need a new work order.', act: 'none' }
+    return { title: `${name} was closed on GitHub`, text: `Open it again there, then deliver again. Or build again. ${REVIEWED_AGAIN}`, act: 'either' }
+  },
   opened_late: ({ computer }, _error, pull) => lateWords(computer, pull),
   branch_moved: () => ({ title: 'Someone changed the branch on GitHub', text: `Legan won’t overwrite it. Remove the branch there, then deliver again. Or build again. ${REVIEWED_AGAIN}`, act: 'either' }),
+  target_rewritten: () => ({ title: 'The target branch was rewritten', text: 'Resolve again from the current branches. You’ll review the new result before updating the pull request.', act: 'build' }),
+  pull_request_moved: (_place, error) => / now targets another branch\./.test(error ?? '') ? { title: 'The pull request targets another branch', text: `Nothing was changed on GitHub. Build again for that branch, or set the branch back on GitHub first. ${REVIEWED_AGAIN}`, act: 'build' } : ({ title: 'The pull request has new commits', text: `Nothing was changed on GitHub. Build again on top of them. ${REVIEWED_AGAIN}`, act: 'build' }),
   commit_missing: ({ computer }) => ({ title: `The accepted commit isn’t on ${computer} any more`, text: `Build again to make it. ${REVIEWED_AGAIN}`, act: 'build' }),
   not_github: ({ computer, repository }) => ({ title: `${repositoryName(repository)} isn’t on GitHub`, text: `Legan opens pull requests on GitHub only. The branch is on ${computer}.`, act: 'none' }),
   github_unreachable: ({ computer }) => ({ title: `${computer} can’t reach GitHub`, text: `${NOT_KNOWN} Check the connection of ${computer} first.`, act: 'deliver' }),
@@ -182,7 +209,7 @@ export function pullFacts(pull: PullRequest): PullFact[] {
   if (pull.state !== 'open') return []
   const facts: PullFact[] = []
   if (pull.draft) facts.push({ text: 'Draft' })
-  if (pull.merge === 'conflicts') facts.push({ text: 'Conflicts with the default branch', look: 'bad' })
+  if (pull.merge === 'conflicts') facts.push({ text: pull.otherBranch ? `Conflicts with ${pull.target}` : 'Conflicts with the default branch', look: 'bad' })
   if (pull.review === 'approved') facts.push({ text: 'Approved', look: 'good' })
   else if (pull.review === 'changes_requested') facts.push({ text: 'Changes requested', look: 'bad' })
   else if (pull.review === 'required') facts.push({ text: 'Review required' })

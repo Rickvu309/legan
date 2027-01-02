@@ -150,6 +150,9 @@ const errorOf = (body: unknown): { code?: unknown, message?: unknown } | null =>
 
 const STREAM_AGAIN_MS = [2000, 5000, 15_000, 30_000]
 
+type WaitingChoice = Pick<WaitingAnswer, 'state' | 'reason' | 'revision'>
+const seenOnPage = ({ state, reason, revision }: WaitingChoice) => revision ? { state, reason, revision } : {}
+
 export function createApi({
   fetch = (input, init) => globalThis.fetch(input, init),
   XMLHttpRequest = globalThis.XMLHttpRequest,
@@ -321,6 +324,12 @@ export function createApi({
         await request('POST', `/machines/${segment(machineId)}/same`, { json: { earlier, same } })
       },
       setAtOnce: async (machineId: string, atOnce: number) => (await request<{ computer: Fields }>('PUT', `/machines/${segment(machineId)}/at-once`, { json: { atOnce } })).computer,
+      setAudience: async (machineId: string, audience: { kind: 'person' | 'workspace' } | { kind: 'team'; team: string }) => {
+        await request('PUT', `/machines/${segment(machineId)}/audience`, { json: audience })
+      },
+      answerAudience: async (machineId: string, yes: boolean, requestedAt: string) => {
+        await request('POST', `/machines/${segment(machineId)}/audience/answer`, { json: { yes, requestedAt } })
+      },
       setSource: async (machineId: string, sourceId: string, on: boolean) => {
         await request('PUT', `/machines/${segment(machineId)}/sources/${segment(sourceId)}`, { json: { on } })
       },
@@ -350,8 +359,8 @@ export function createApi({
       },
       waiting: {
         read: (id: string) => request<WaitingText>('GET', `/runs/waiting/${segment(id)}`),
-        send: (id: string) => request<WaitingAnswer>('POST', `/runs/waiting/${segment(id)}/send`),
-        now: (id: string) => request<WaitingAnswer>('POST', `/runs/waiting/${segment(id)}/now`),
+        send: (id: string, seen: WaitingChoice) => request<WaitingAnswer>('POST', `/runs/waiting/${segment(id)}/send`, { json: seenOnPage(seen) }),
+        now: (id: string, seen: WaitingChoice) => request<WaitingAnswer>('POST', `/runs/waiting/${segment(id)}/now`, { json: seenOnPage(seen) }),
         remove: (id: string) => request<WaitingText>('POST', `/runs/waiting/${segment(id)}/remove`),
       },
       get: async (runId: string, options?: ReadOptions) => (await request<{ run: Fields }>('GET', `/runs/${segment(runId)}`, options)).run,

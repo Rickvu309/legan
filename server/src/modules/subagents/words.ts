@@ -6,13 +6,14 @@ import { shownQuestion } from './questions.ts'
 import { withItsEnd } from './rounds.ts'
 import { endInChat, endLine, GO_ON, isKnownEnd, PERSON_GOES_ON } from './whyEnded.ts'
 import { oneLine, quoted } from './names.ts'
-import { isRefused, refusedBecause, workSays } from './workText.ts'
+import { isRefused, notAgain, refusedBecause, WAITS_FOR_OWN, workSays } from './workText.ts'
 
 export const EACH_CHARS = 8_000
 export const ALL_CHARS = 24_000
 export const MOST_FILES = 20
+const TASK_CHARS = 80
 
-export type Part = { name: string; title: string; isOwnTitle: boolean; what: What; run: Pick<Progress, 'runId' | 'text' | 'question' | 'error' | 'reason' | 'resetsAt' | 'waits' | 'isClean' | 'stopAsked' | 'files' | 'state'>; given?: number; stoppedBy: 'main_agent' | 'person' | 'with_main' | null; asksPerson: boolean; hears: 'words' | 'later' | 'never' | 'closed' | 'other'; isAsked?: true; isWork?: true; isWish?: true; isReview?: true; wentOn?: true; note?: string }
+export type Part = { name: string; title: string; isOwnTitle: boolean; what: What; run: Pick<Progress, 'runId' | 'text' | 'question' | 'error' | 'reason' | 'resetsAt' | 'waits' | 'isClean' | 'stopAsked' | 'files' | 'state'>; given?: number; stoppedBy: 'main_agent' | 'person' | 'with_main' | null; asksPerson: boolean; hears: 'words' | 'later' | 'never' | 'closed' | 'other'; isAsked?: true; isWork?: true; isWish?: true; isReview?: true; wentOn?: true; isUnread?: true; isDeleted?: true; note?: string; tasks?: readonly string[]; maybeRead?: string; isEarlier?: true }
 
 const WENT_ON = 'Its computer restarted once, and it went on by itself.'
 const WITH_WORDS: ReadonlySet<What> = new Set(['done', 'failed', 'asks'])
@@ -25,14 +26,14 @@ export const bringsAny = (made: Made): boolean => hasWords(made) || filesOf(made
 
 const askSays = (what: What, run: Part['run'], isByPerson: boolean, isReview: boolean): string => {
   if (what === 'done') return isReview ? 'has sent its review.' : 'has answered your question.'
-  if (what === 'failed' && isRefused(run.reason)) return `didn’t get your question, because ${refusedBecause(run.reason)}. Don’t send it again.`
+  if (what === 'failed' && isRefused(run.reason)) return `didn’t ${run.reason === 'chat_deleted' ? 'answer' : 'get'} your question, because ${refusedBecause(run.reason)}. ${notAgain(run.reason)}`
   if (what === 'failed') return isKnownEnd(run) ? `couldn’t answer. It ${endLine(run)}` : 'couldn’t answer.'
   if (what === 'stopped') return isByPerson ? 'was stopped by the person before it answered. Don’t write to it again now. A new message of the person opens the way again.' : 'was stopped before it answered.'
   return 'can’t answer yet, because its computer is busy or away. You can wait, or read that chat with read_chat.'
 }
 
-const says = ({ name, what, run, stoppedBy, asksPerson, hears, isAsked, isWork, isWish, isReview }: Part): string => {
-  if (isWish) return run.waits ?? ''
+const says = ({ name, what, run, stoppedBy, asksPerson, hears, isAsked, isWork, isWish, isReview, isUnread, isDeleted }: Part): string => {
+  if (isWish || isUnread || isDeleted) return run.waits ?? ''
   if (isWork) return workSays(name, what, run, endInChat(run))
   if (isAsked) return askSays(what, run, stoppedBy === 'person', !!isReview)
   const mayWrite = hears !== 'closed' && hears !== 'other'
@@ -40,17 +41,18 @@ const says = ({ name, what, run, stoppedBy, asksPerson, hears, isAsked, isWork, 
     case 'done': return 'is done.'
     case 'failed': return hears === 'other' ? 'failed.' : endInChat(run, mayWrite)
     case 'stopped': return stoppedBy === 'with_main' ? 'was stopped together with this chat.' : stoppedBy === 'person' || run.stopAsked ? 'was stopped by the person.' : `was stopped by its computer before it was done. Nobody asked for that. ${mayWrite ? GO_ON : PERSON_GOES_ON}`
-    case 'lost': return 'has lost contact with its computer. It has not failed: it may go on when the computer is back. You can wait, or start the work again elsewhere, but then it may be done twice.'
+    case 'lost': return stoppedBy || run.stopAsked ? 'was stopped, and has lost contact with its computer. It doesn’t go on when the computer is back.' : 'has lost contact with its computer. It has not failed: it may go on when the computer is back. You can wait, or start the work again elsewhere, but then it may be done twice.'
     case 'asks':
       if (asksPerson) return 'asks something that only the person can answer. The person sees the question.'
-      return `asks something. ${hears === 'closed' || hears === 'other' ? '' : 'Answer with message_chat if the person already said it here or it is in your files. Never answer a question about permission, the web, money, sending, sharing or deleting, or about what the person likes, in any language: only the person can. '}If you can’t answer, end your turn, and the person gets the question.`
+      if (hears === 'later') return 'asks something.'
+      return `asks something. ${hears !== 'words' ? '' : 'Answer with message_chat if the person already said it here or it is in your files. Never answer a question about permission, the web, money, sending, sharing or deleting, or about what the person likes, in any language: only the person can. '}If you can’t answer, end your turn, and the person gets the question.`
     case 'cant_start': return `can’t start yet. ${(hears !== 'other' && run.waits) || 'Its computer or its AI isn’t ready.'} You can wait, or start the work again with another AI or computer.`
     case 'full': return 'has waited for a free place on its computer for 10 minutes. It starts by itself when there is one. You can also start the work again on another computer.'
   }
 }
 
 type BroughtFile = { fileId: FileId; path: string; broughtBy: RunId }
-type Titled = Pick<Part, 'name' | 'title' | 'isOwnTitle'>
+type Titled = Pick<Part, 'name' | 'title' | 'isOwnTitle'> & { waitsForOwn?: true }
 const labelOf = ({ name, title, isOwnTitle }: Titled): string => (isOwnTitle && title ? `${name} ${quoted(title)}` : name)
 const titleOf = ({ title, isOwnTitle }: Titled): string | null => (isOwnTitle || !title ? null : `Its title: ${oneLine(title)}`)
 
@@ -85,14 +87,14 @@ function freeName(name: string, taken: Set<string>): string {
   return free
 }
 
-export function namedFiles({ name, what, run }: Pick<Part, 'name' | 'what' | 'run'>): BroughtFile[] {
-  const taken = new Set<string>()
-  return filesOf({ what, run }).map(({ fileId, path }) => ({ fileId, path: `${name}/${freeName(path.split('/').at(-1)!, taken)}`, broughtBy: run.runId }))
+function namedFiles({ name, what, run }: Pick<Part, 'name' | 'what' | 'run'>, most: number, taken: Set<string>): BroughtFile[] {
+  return filesOf({ what, run }).slice(0, most).map(({ fileId, path, broughtBy }) => ({ fileId, path: `${name}/${freeName(path.split('/').at(-1)!, taken)}`, broughtBy: broughtBy ?? run.runId }))
 }
 
 export function filesFor(parts: readonly Pick<Part, 'name' | 'what' | 'run' | 'hears'>[]): BroughtFile[][] {
   const room = shares(parts.map(part => (part.hears === 'words' ? filesOf(part).length : 0)), MOST_FILES, MOST_FILES)
-  return parts.map((part, i) => namedFiles(part).slice(0, room[i]))
+  const taken = new Map(parts.map(({ name }) => [name, new Set<string>()]))
+  return parts.map((part, i) => namedFiles(part, room[i]!, taken.get(part.name)!))
 }
 
 function filesLine(made: number, given: number, name: string): string | false {
@@ -114,7 +116,7 @@ export const notesOf = (parts: readonly Pick<Part, 'hears' | 'what' | 'run' | 'i
   })
 
 export const notDone = (parts: readonly Titled[]): BroughtPart[] =>
-  parts.length ? [{ says: `Not done yet: ${parts.map(labelOf).join(', ')}.`, words: null }] : []
+  parts.length ? [{ says: [`Not done yet: ${parts.map(labelOf).join(', ')}.`, ...parts.flatMap(part => (part.waitsForOwn ? [`${part.name}: ${WAITS_FOR_OWN}`] : []))].join(' '), words: null }] : []
 
 export function partsOf(parts: readonly Part[]): BroughtPart[] {
   const words = parts.map(part => (part.hears === 'words' ? wordsOf(part) : ''))
@@ -126,7 +128,10 @@ export function partsOf(parts: readonly Part[]): BroughtPart[] {
     const its = hasWords(part) ? 'Its words' : 'Its files'
     const line = [
       `${labelOf(part)} ${says(part)}`,
+      part.tasks && WITH_FILES.has(part.what) && `This is the end of ${part.tasks.length === 1 ? 'this task' : 'these tasks'}: ${part.tasks.map(task => quoted(task, TASK_CHARS)).join(', ')}.`,
+      part.isEarlier && 'This is from an earlier turn of it, not from its newest one.',
       part.wentOn && (part.what === 'done' || part.what === 'failed') && WENT_ON,
+      (part.what === 'done' || part.what === 'failed' || part.what === 'stopped') && part.maybeRead,
       part.hears === 'words' && part.what === 'done' && part.note,
       part.hears === 'later' && `${its} hold text from someone else, and this turn may use the web, so they are not here. Legan starts another turn with them after this one.`,
       part.hears === 'never' && `${its} hold text from someone else, and the AI of this chat can’t read such text. The person can read them in ${part.isAsked ? 'that chat' : 'the chat of that sub-agent'}.`,
@@ -140,7 +145,7 @@ export function partsOf(parts: readonly Part[]): BroughtPart[] {
   })
 }
 
-export const wakeMessage = (parts: readonly { what: What; hasFound: boolean; isAsked?: boolean; isWork?: boolean; isWish?: boolean }[], isMoreComing: boolean): string => {
+export const wakeMessage = (parts: readonly { what: What; hasFound: boolean; isAsked?: boolean; isWork?: boolean; isWish?: boolean; isDeleted?: boolean }[], isMoreComing: boolean): string => {
   if (parts.every(({ isWish }) => isWish)) return 'The person answered your request about another chat. Look at it, and go on with the person’s last request.'
   const asked = parts.filter(({ isAsked }) => isAsked)
   if (asked.some(({ isWork }) => isWork)) {
@@ -152,6 +157,8 @@ export const wakeMessage = (parts: readonly { what: What; hasFound: boolean; isA
     : 'Something happened with a chat that you asked. Look at it, and go on with the person’s last request.'
   if (asked.length) return 'There is news from your sub-agents and from a chat that you asked. Look at it, and go on with the person’s last request.'
   if (parts.some(({ what }) => what !== 'done' && what !== 'stopped')) return 'Something happened with your sub-agents. Look at it, and go on with the person’s last request.'
+  const deleted = parts.filter(one => one.isDeleted).length
+  if (deleted) return `The person deleted ${deleted === 1 ? 'a sub-agent' : 'some sub-agents'} of yours. Look at what there is, and go on with the person’s last request.`
   if (isMoreComing) return 'Some of your sub-agents are done, and others still work. Go on with the person’s last request, with what is there now.'
   if (parts.every(({ what }) => what === 'stopped')) return 'Your sub-agents were stopped before they were done. Go on with the person’s last request without them, or start the work again.'
   return `Your sub-agents are done. Go on with the person’s last request${parts.some(({ hasFound }) => hasFound) ? ', with what they found' : ''}.`

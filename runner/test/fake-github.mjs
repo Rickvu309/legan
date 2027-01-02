@@ -20,6 +20,7 @@ const flag = name => args[args.indexOf(name) + 1]
 const git = (...a) => execFileSync('git', ['--git-dir', bare, ...a], { encoding: 'utf8' }).trim()
 const fail = (code, text) => { process.stderr.write(text + '\\n'); process.exit(code) }
 const show = pr => {
+  pr.baseRefName ??= state.base
   if (pr.state === 'OPEN' && !state.stale) try { pr.headRefOid = git('rev-parse', 'refs/heads/' + pr.headRefName); git('update-ref', 'refs/pull/' + pr.number + '/head', pr.headRefOid) } catch {}
   return pr
 }
@@ -31,6 +32,7 @@ if (state.trouble.all) fail(...state.trouble.all)
 if (trouble && trouble.when !== 'after') fail(...trouble.fail)
 if (verb === 'view' && args[0] === 'repo') console.log(JSON.stringify({ nameWithOwner: state.name, defaultBranchRef: { name: state.base } }))
 else if (verb === 'list') console.log(JSON.stringify(state.prs.filter(pr => pr.headRefName === flag('--head')).map(show)))
+else if (verb === 'view' && flag('--json') === 'reviewRequests,reviews') console.log(JSON.stringify(state.reviewers ?? { reviewRequests: [], reviews: [] }))
 else if (verb === 'view') {
   const pr = state.prs.find(p => p.number === Number(args[2]))
   if (!pr) fail(1, 'GraphQL: Could not resolve to a PullRequest with the number of ' + args[2])
@@ -40,12 +42,17 @@ else if (verb === 'create') {
   const head = flag('--head')
   if (state.prs.some(pr => pr.headRefName === head && pr.state === 'OPEN' && !pr.isCrossRepository)) fail(1, 'a pull request for branch "' + head + '" already exists')
   const number = state.prs.length + 1
-  const pr = { number, url: 'https://github.com/Acme/app/pull/' + number, title: args.find(a => a.startsWith('--title=')).slice(8), state: 'OPEN', headRefName: head, headRefOid: git('rev-parse', 'refs/heads/' + head), isCrossRepository: false }
+  const pr = { number, baseRefName: flag('--base'), isDraft: args.includes('--draft'), url: 'https://github.com/Acme/app/pull/' + number, title: args.find(a => a.startsWith('--title=')).slice(8), state: 'OPEN', headRefName: head, headRefOid: git('rev-parse', 'refs/heads/' + head), isCrossRepository: false }
   state.prs.push(show(pr))
+  if (state.moveTarget) git('update-ref', 'refs/heads/' + pr.baseRefName, state.moveTarget)
   state.created.push({ base: flag('--base'), body: fs.readFileSync(0, 'utf8') })
   save()
   if (trouble) fail(...trouble.fail)
   console.log(pr.url)
+}
+else if (args[0] === 'api' && verb.endsWith('/requested_reviewers')) {
+  if (state.refuse?.includes(flag('-f').split('=')[1])) fail(1, 'Unknown reviewer')
+  console.log('{}')
 }
 else if (args[0] === 'api' && verb === 'graphql') {
   const fields = {}
@@ -60,6 +67,33 @@ else if (args[0] === 'api' && verb === 'graphql') {
   if (Array.isArray(kept)) save()
   if (answer === 'hang') { setInterval(() => {}, 1000); return }
   if (!answer) return
+  if (typeof answer.raw === 'string') {
+    process.stdout.write(answer.raw)
+    if (answer.exit) process.exit(answer.exit)
+    return
+  }
+  process.stdout.write((typeof answer === 'string' ? answer : JSON.stringify(answer)) + '\\n')
+  if (answer.exit) process.exitCode = answer.exit
+}
+else if (args[0] === 'api') {
+  const path = args.find((arg, i) => i > 0 && !arg.startsWith('-') && args[i - 1] !== '--hostname')
+  const bare = String(path ?? '').split('?')[0]
+  const kept = state.rest && (state.rest[path] ?? state.rest[bare])
+  const answer = Array.isArray(kept) ? kept.shift() : kept
+  if (Array.isArray(kept)) save()
+  if (answer === 'hang') { setInterval(() => {}, 1000); return }
+  if (!answer) return
+  if (typeof answer.raw === 'string') {
+    process.stdout.write(answer.raw)
+    if (answer.exit) process.exit(answer.exit)
+    return
+  }
+  if (answer.status) {
+    const body = typeof answer.body === 'string' ? answer.body : JSON.stringify(answer.body ?? {})
+    process.stdout.write('HTTP/2.0 ' + answer.status + '\\r\\n' + (answer.headers ?? '') + '\\r\\n\\r\\n' + body)
+    if (answer.exit) process.exit(answer.exit)
+    return
+  }
   process.stdout.write((typeof answer === 'string' ? answer : JSON.stringify(answer)) + '\\n')
   if (answer.exit) process.exitCode = answer.exit
 }

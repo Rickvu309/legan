@@ -63,17 +63,19 @@ test('what a main chat has counted stays when a sub-agent or the chat itself is 
   assert.deepEqual(await given(), [1])
 })
 
-test('what a main chat was told of a sub-agent goes with the chat of that sub-agent, and the rest with the main chat', async () => {
+test('what a main chat was told of a sub-agent goes with the chat of that sub-agent, its deletion takes that place, and all of it goes with the main chat', async () => {
   const s = await bench()
-  const { main, session, subs, specs } = await family(s, 2)
+  const { main, session, subs, specs, wakes } = await family(s, 2)
   await s.done(main)
   for (const spec of specs) await s.done(spec)
   await s.drain()
-  const told = async () => (await s.platform.db.query<{ run: string }>('select sub_run as run from subagents_told where account_id = $1 and main_session = $2', [s.me, session])).rows.map(row => row.run)
-  assert.deepEqual((await told()).toSorted(), subs.map(({ run }) => run).toSorted())
+  const [wake] = await wakes()
+  const told = async () => (await s.platform.db.query<{ run: string; what: string; turn: string }>('select sub_run as run, what, told_in as turn from subagents_told where account_id = $1 and main_session = $2 order by sub_run', [s.me, session])).rows
+  const result = (run: string) => ({ run, what: 'done', turn: wake!.id })
+  assert.deepEqual(await told(), subs.map(({ run }) => result(run)))
   await s.write('agentSessions', subs[0]!.session, null)
   await s.drain()
-  assert.deepEqual(await told(), [subs[1]!.run])
+  assert.deepEqual(await told(), [{ run: `gone_${subs[0]!.session}`, what: 'stopped', turn: wake!.id }, result(subs[1]!.run)])
   await s.write('agentSessions', session, null)
   await s.drain()
   assert.deepEqual(await told(), [])

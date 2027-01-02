@@ -1,8 +1,9 @@
+import { accessEnded, recordScope, workStillOpen } from './access.ts'
 import { z } from 'zod'
 import { HttpError, parseId, type MachineId, type Tx } from '../../platform/index.ts'
 import type { RunMove, WorkAttempt } from '../../../../shared/index.ts'
 import { modelName } from '../machines/index.ts'
-import type { RunsHandle } from '../runs/index.ts'
+import { FACTORY_ACCESS_LOST, type RunsHandle } from '../runs/index.ts'
 import { attemptId, createFollow, oneBuild, TRY_AGAIN } from './attempts.ts'
 import { forPage } from './attemptWords.ts'
 import { recordId, requestId } from './content.ts'
@@ -68,8 +69,9 @@ export function createMoves(factory: Factory): Lane {
   const start = (asked: Asked, { order: id, attempt: n, person, session, pick: requested }: Move, prepared: Awaited<ReturnType<typeof starts.prepare>>) => db.tx(async (tx): Promise<Next | null> => {
     const { accountId } = asked
     const order = await orders.lock(tx, accountId, id)
+    if (!await workStillOpen(records, tx, accountId, person, order.project, asked.runId)) throw accessEnded()
     const own = (await runs.buildSessions(tx, accountId, person, [id])).get(id)!
-    const held = await runs.holdBuilds(tx, accountId, person, [session, own], async () => [{ ...own, repository: order.repository ?? '', pick: requested }])
+    const held = await runs.holdBuilds(tx, accountId, person, [session, own], async () => [{ ...own, repository: order.repository ?? '', pick: requested }], { background: true })
     const sessions = await runs.buildSessions(tx, accountId, person, [id])
     const current = sessions.get(id)!
     if (current.sessionId !== own.sessionId || current.openBuilds.some(run => !own.openBuilds.some(old => old.id === run.id && old.session === run.session))) throw new MoveChanged()
@@ -97,7 +99,14 @@ export function createMoves(factory: Factory): Lane {
 
   const take = async (asked: Asked): Promise<void> => {
     const { accountId } = asked
-    const move = await db.tx(tx => moves.find(tx, asked))
+    const move = await db.tx(async tx => {
+      const found = await moves.find(tx, asked)
+      if (!found || found.person === accountId) return found
+      const order = await store.require(accountId, 'workOrders', found.order, tx)
+      if (await workStillOpen(records, tx, accountId, found.person, order.data.project, asked.runId)) return found
+      await moves.refuse(tx, asked, FACTORY_ACCESS_LOST.error)
+      return null
+    })
     if (!move) return
     if (clock.now().getTime() - move.endedAt.getTime() > LONGEST_MS) return refuse(asked, 'The unfinished code didn’t come within seven days, so nothing was started.')
     for (let left = TRIES; left > 0; left--) {
@@ -168,9 +177,20 @@ export function createMoves(factory: Factory): Lane {
     if (own?.sessionId !== attempt.session) throw new HttpError(403, 'not_yours', 'Only the person who started this build can move it.')
     const { machine, account } = input
     const source = !input.pick && account && (await records.get(accountId, 'agentAccounts', account, { tx }))?.data?.source
-    const destination = source ? { ...input, pick: { source, machine, account, model: input.model, pickedAccount: true } } : input
-    const { pick, target, model } = await starts.place(own, attempt.repository, destination, oneBuild(factory, tx, accountId, person))
+    const before = await runs.buildOf(tx, accountId, { order: attempt.order, attempt: attempt.n })
+    const named = source ? { source, machine, account, model: input.model, pickedAccount: true } : runs.readPick(input.pick)
+    const isSame = !!named?.model && named.model === before?.requestedModel
+    const destination = named ? { ...input, pick: isSame ? { ...named, usualModel: !before.choice?.modelChosen } : named } : input
+    const { pick, target, model } = await starts.place(own, attempt.project, attempt.repository, destination, oneBuild(factory, tx, accountId, person))
     if (!input.pick) requireDestination(input, target)
+    if (attempt.onto) {
+      const computer = await records.get(accountId, 'computers', target.machine, { tx })
+      const work = before?.work
+      const answered = work?.action === 'build' && !!work.resumed
+      if (answered && attempt.onto.resolve && !work.code && !work.from && !work.resumed?.waits) throw new HttpError(409, 'unfinished_gone', 'The saved resolution is missing. Resolve the conflicts again from the current branches.')
+      const old = machines.tooOldToFollow(target.machineName, computer?.data, attempt.state !== 'queued' || !!attempt.builtOn || answered, attempt.onto.resolve)
+      if (old) throw new HttpError(409, 'runner_outdated', old)
+    }
     const { machine: holder } = await machines.followed(tx, accountId, person, attempt.target)
     const { machine: first, machineName, accountMachine, accountMachineName } = attempt.target
     await moves.begin(tx, { ...asked, person, pick }, { machine: target.machine, computer: target.machineName, agent: target.agent, account: target.account, model }, async () => {
@@ -199,7 +219,9 @@ export function createMoves(factory: Factory): Lane {
         const id = idIn(c)
         const input = moveBody.parse(await c.req.json())
         const key = `move:${id}:${records.replayKey(reader, input.requestId)}`
-        const attempt = await joined(accountId, key, () => store.once(accountId, key, tx => begin(tx, accountId, reader.person, id, input)))
+        const scope = recordScope('workAttempts', id)
+        await store.forAction(reader, scope, async () => undefined)
+        const attempt = await joined(accountId, key, () => store.onceFor(reader, scope, key, tx => begin(tx, accountId, reader.person, id, input)))
         return c.json({ attempt: forPage(attempt, pageAgents(c)) })
       })
       app.post('/factory/attempts/:id/move/fresh', async c => {
@@ -208,7 +230,9 @@ export function createMoves(factory: Factory): Lane {
         const id = idIn(c)
         const { requestId: request } = actionBody.parse(await c.req.json())
         const key = `move-fresh:${id}:${records.replayKey(reader, request)}`
-        const attempt = await joined(accountId, key, () => store.once(accountId, key, tx => fresh(tx, accountId, reader.person, id)))
+        const scope = recordScope('workAttempts', id)
+        await store.forAction(reader, scope, async () => undefined)
+        const attempt = await joined(accountId, key, () => store.onceFor(reader, scope, key, tx => fresh(tx, accountId, reader.person, id)))
         return c.json({ attempt: forPage(attempt, pageAgents(c)) })
       })
     },

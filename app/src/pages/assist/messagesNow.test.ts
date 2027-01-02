@@ -17,12 +17,22 @@ const shown = (one: Partial<WaitingItem>, { takes = true, state = 'running' as R
   return inside && [inside.text, inside.way ?? '', inside.canEdit, inside.canRemove]
 }
 
+test('only a handed message stays with the agent, also while its computer is away', () => {
+  for (const state of ['running', 'lost'] as const) {
+    const shown = insideTurn(item({ state: 'handed', run: 'run-1' }), { runs: [run(state)] }, true, true)
+    assert.deepEqual([shown?.canEdit, shown?.canRemove], [false, false])
+  }
+  const waiting = insideTurn(item(), { runs: [run()] }, true, true)
+  assert.deepEqual([waiting?.canEdit, waiting?.canRemove], [true, true])
+})
+
 test('each message says where it is, and offers only what can be done with it', () => {
   assert.deepEqual(shown({ state: 'handed', run: 'run-1' }), ['Waits for Legan’s next step.', '', true, true])
   assert.deepEqual(shown({ state: 'handed', run: 'run-1', leaving: true }), ['Taking it back…', '', false, false])
   assert.deepEqual(shown({ state: 'handed', run: 'run-1' }, { state: 'lost' }), ['Not known yet if Legan read this, because its computer lost contact.', '', false, true])
   assert.deepEqual(shown({ state: 'handed', run: 'run-1', leaving: true }, { state: 'lost' }), ['Not known yet if Legan read this, because its computer lost contact. If not, it is taken back.', '', false, false])
   assert.deepEqual(shown({ state: 'unclear' }, { state: 'done' }), ['Legan may have read this. It is sent again only if you choose to.', 'again', false, true])
+  assert.match(String(shown({ state: 'unclear', reason: 'costs_now', says: 'This costs money now.' })?.[0]), /This costs money now/)
   assert.deepEqual(shown({ state: 'unclear', leaving: true }, { state: 'done' }), ['You took this back, but Legan may have read it first.', '', false, true])
   assert.deepEqual(shown({}), ['Waits until Legan is done.', 'now', true, true])
 })
@@ -34,7 +44,7 @@ test('a message that can’t go in now says why, and only a full turn offers Sen
     ['quote', 'This has a quote, so it starts after this work.', ''],
     ['document', 'This has a document, so it starts after this work.', ''],
     ['other_ai', 'This is for another AI, so it starts after this work.', ''],
-    ['costs', 'The AI for this work costs money per use now. This starts after this work.', ''],
+    ['costs', 'The AI for this work costs money per use now. This starts after this work only if the AI costs nothing then.', ''],
     ['stopping', 'This work is about to end. This starts after it.', ''],
     ['full', 'Legan has many messages to read first. This starts after this work.', 'now'],
   ])

@@ -22,7 +22,7 @@ const WHY: Record<Exclude<NotNow, 'agent'>, string> = {
   quote: 'This has a quote, so it starts after this work.',
   document: 'This has a document, so it starts after this work.',
   other_ai: 'This is for another AI, so it starts after this work.',
-  costs: 'The AI for this work costs money per use now. This starts after this work.',
+  costs: 'The AI for this work costs money per use now. This starts after this work only if the AI costs nothing then.',
   stopping: 'This work is about to end. This starts after it.',
   full: 'Legan has many messages to read first. This starts after this work.',
 }
@@ -31,16 +31,16 @@ const LOST = 'Not known yet if Legan read this, because its computer lost contac
 
 const isLost = ({ run }: Item, runs: Chat['runs']): boolean => runs.find(({ id }) => id === run)?.state === 'lost'
 
-export function insideTurn(item: Item, { runs }: Pick<Chat, 'runs'>, takes: boolean): Inside | null {
+export function insideTurn(item: Item, { runs }: Pick<Chat, 'runs'>, takes: boolean, stays = false): Inside | null {
   const { state, notNow, leaving, isSending } = item
   if (isSending) return null
   if (state === 'handed') {
-    if (isLost(item, runs)) return { text: `${LOST}${leaving ? ' If not, it is taken back.' : ''}`, canEdit: false, canRemove: !leaving }
+    if (isLost(item, runs)) return { text: `${LOST}${leaving ? ' If not, it is taken back.' : ''}`, canEdit: false, canRemove: !leaving && !stays }
     if (leaving) return { text: 'Taking it back…', canEdit: false, canRemove: false }
-    return { text: 'Waits for Legan’s next step.', canEdit: true, canRemove: true }
+    return { text: 'Waits for Legan’s next step.', canEdit: !stays, canRemove: !stays }
   }
   if (state === 'unclear' && leaving) return { text: 'You took this back, but Legan may have read it first.', canEdit: false, canRemove: true }
-  if (state === 'unclear') return { text: 'Legan may have read this. It is sent again only if you choose to.', way: 'again', canEdit: false, canRemove: true }
+  if (state === 'unclear') return { text: 'Legan may have read this. ' + (item.says || 'It is sent again only if you choose to.'), way: 'again', canEdit: false, canRemove: true }
   if (state !== 'waiting' || !isLive(latestRun({ runs })) || notNow === 'agent') return null
   if (notNow) return { text: WHY[notNow], ...(notNow === 'full' && takes && { way: 'now' as const }), canEdit: true, canRemove: true }
   return takes ? { text: 'Waits until Legan is done.', way: 'now', canEdit: true, canRemove: true } : null

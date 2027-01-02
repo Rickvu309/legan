@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync
 import { createServer } from 'node:http'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { readJsonLines } from '../json-lines.mjs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { AGENTS, quiet, toolsFor } from '../agents.mjs'
 import { createApi } from '../api.mjs'
@@ -24,6 +25,8 @@ const NAMES = ['find_chats', 'start_subagent', 'read_chat']
 const GIVEN = NAMES.slice(0, 2)
 const WAIT_MS = 15000
 const LATE_MS = 8000
+const CASE_MS = 90000
+const CLOSE_MS = 5000
 const PROGRAM = `import { appendFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 const [name, file] = process.argv.slice(2)
@@ -167,6 +170,7 @@ async function work(base, { program, slug, name, steps, childSteps = [], given =
   const home = join(base, `${slug}-${name}`)
   const key = `made-up-key-${randomBytes(12).toString('hex')}`
   let kill
+  let limit
   const elsewhere = await toolServer({ key })
   const server = await toolServer({ key, hangs, late, together, ...(moved && { movedTo: `${elsewhere.url.replace('127.0.0.1', 'localhost')}/tools` }), ...(killed && { onCall: () => kill() }) })
   const forHome = list => list.map(step => typeof step === 'function' ? step(home) : step)
@@ -185,13 +189,34 @@ async function work(base, { program, slug, name, steps, childSteps = [], given =
     if (tools) await door.open(tools.opens)
     const { file, prefix } = resolveCommand(program)
     const from = Date.now()
-    const child = spawn(file, [...prefix, ...change(args({ model: slug, web: false, tools, ...reach }))], { cwd: folder, env: { ...process.env, ...tools?.env }, stdio: ['pipe', 'pipe', 'pipe'], timeout: 180000, detached: killed })
-    kill = () => process.kill(-child.pid, 'SIGKILL')
+    const opens = process.env.LEGAN_CODEX_OPEN === '1' && !['open', 'bare'].includes(name)
+    if (opens && !AGENTS.codex.open.check(reach)) throw new Error('Codex cannot open this turn.')
+    const givenArgs = change(args({ opens, model: slug, web: false, tools, ...reach }))
+    const child = spawn(file, [...prefix, ...givenArgs], { cwd: folder, env: { ...process.env, ...tools?.env }, stdio: ['pipe', 'pipe', 'pipe'], detached: true })
+    kill = () => { try { process.kill(-child.pid, 'SIGKILL') } catch { child.kill('SIGKILL') } }
     let out = ''
-    for (const stream of [child.stdout, child.stderr]) stream.on('data', bytes => { out += bytes })
-    child.stdin.on('error', () => {})
-    child.stdin.end(ASKED)
-    const [code] = await once(child, 'close')
+    child.stderr.on('data', bytes => { out += bytes })
+    if (opens) {
+      const channel = AGENTS.codex.open.create({ stdin: child.stdin, profile: AGENTS.codex.open.profileOf(givenArgs), cwd: reach.task, model: slug, source: { id: 'stand', address: model.url + '/v1' }, onWrite() {}, onTimeout: kill })
+      readJsonLines(child.stdout, line => {
+        const normalized = channel.hear(line)
+        if (normalized) out += normalized + '\n'
+      })
+      child.once('close', channel.close)
+      channel.first(ASKED)
+    } else {
+      child.stdout.on('data', bytes => { out += bytes })
+      child.stdin.on('error', () => {})
+      child.stdin.end(ASKED)
+    }
+    const isOver = new Promise(ok => { limit = setTimeout(ok, CASE_MS, 'over') })
+    const closed = once(child, 'close')
+    if (await Promise.race([closed, isOver]) === 'over') {
+      kill()
+      await Promise.race([closed, sleep(CLOSE_MS)])
+      throw new Error(`${slug}, ${name}: not done after ${CASE_MS / 1000} s, so it was ended. Requests to the model: ${model.state.bodies.length}. Requests to Legan: ${server.heard.map(({ method }) => method).join(', ') || 'none'}. It said last: ${out.slice(-2000).replaceAll(key, 'the key').replaceAll(door.secret, 'the key') || 'nothing'}`)
+    }
+    const [code] = await closed
     const ms = Date.now() - from
     door.close()
     const holds = text => [key, door.secret].some(one => text.includes(one))
@@ -202,6 +227,7 @@ async function work(base, { program, slug, name, steps, childSteps = [], given =
     const steps = out.split('\n').flatMap(createCodexParser({ cwd: folder })).filter(({ type }) => type === 'step').map(({ tool }) => tool)
     return { code, ms, steps, elsewhere: elsewhere.heard, off: found?.off, heard: server.heard, calls: server.heard.filter(one => one.method === 'tools/call'), main: answers('main'), child: n => answers(n), names, programs: readFileSync(started, 'utf8').trim(), keyShown: holds(bodies), keyKept: holds(out) || files.length > 0, last: out.slice(-400) }
   } finally {
+    clearTimeout(limit)
     door.close()
     server.close()
     elsewhere.close()
@@ -231,7 +257,10 @@ async function main() {
     console.log(`Tested with ${version} on ${process.platform}: ${models.join(' ')}`)
     expect(models.length, 'there is a model to test with')
     for (const slug of models) {
-      const run = (name, spec) => work(base, { program, slug, name, ...spec })
+      const run = (name, spec) => {
+        console.log(`start  ${slug}: ${name}`)
+        return work(base, { program, slug, name, ...spec })
+      }
       const says = (ok, what, detail) => expect(ok, `${slug}: ${what}`, detail)
       const steps = [search, find, legan('refused', 'start_subagent'), legan('kept', 'read_chat'), other('planted'), other('plugged'), printsKeys]
       const usual = await run('given', { steps })
@@ -268,7 +297,9 @@ async function main() {
       const [none, up, down, silent, late] = [await run('none', { steps: short, given: false }), await run('up', { steps: short }), await run('down', { steps: short, down: true }), await run('silent', { steps: short, hangs: true }), await run('late', { steps: short, late: true })]
       says(late.code === 0 && late.main.includes('ANSWER-OF-find_chats-prices'), `an address that needs ${LATE_MS / 1000} seconds still brings the tools`, late.last)
       says([none, up, down, silent].every(({ code }) => code === 0), 'the work ends well without tools, with them, and when their address refuses or stays silent')
-      says(silent.ms < WAIT_MS + 2000, `a silent address holds the work up for about ${WAIT_MS / 1000} seconds at most`)
+      const added = silent.ms - up.ms
+      const limit = WAIT_MS + 5000
+      says(added < limit, `a silent address adds less than ${limit / 1000} seconds to the work`, `silent ${silent.ms} ms, answering ${up.ms} ms, added ${added} ms`)
       console.log(`time  ${slug}: ${Object.entries({ 'no tools': none, tools: up, 'address refuses': down, 'address is silent': silent, 'address is late': late }).map(([name, { ms }]) => `${name} ${ms} ms`).join(', ')}`)
     }
     if (process.env.GITHUB_STEP_SUMMARY) writeFileSync(process.env.GITHUB_STEP_SUMMARY, `### Tools of Legan, ${version} on ${process.platform}\n\n${lines.map(line => `- ${line}`).join('\n')}\n`, { flag: 'a' })

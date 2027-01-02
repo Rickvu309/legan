@@ -1,3 +1,4 @@
+import { specScope } from './access.ts'
 import { z } from 'zod'
 import { HttpError, type AccountId, type Tx } from '../../platform/index.ts'
 import type { Block, Blueprint, BlueprintSection, SpecPin } from '../../../../shared/index.ts'
@@ -96,7 +97,7 @@ export async function approveBlueprintIn(factory: Pick<Factory, 'platform' | 're
   return (await store.patch(tx, accountId, 'blueprints', id, { approved })).data as Blueprint
 }
 
-export function createBlueprints({ requireAccount, requireReader, revisions, actions: { plan } }: WithActions): Lane {
+export function createBlueprints({ records, store, requireReader, revisions, actions: { plan } }: WithActions): Lane {
   return {
     routes(app) {
       app.post('/factory/blueprints', oneRecord, async c => c.json({ blueprint: await plan.createBlueprint(await requireReader(c), await c.req.json()) }))
@@ -104,10 +105,10 @@ export function createBlueprints({ requireAccount, requireReader, revisions, act
       app.post('/factory/blueprints/:id/approve', async c => c.json({ blueprint: await plan.approveBlueprint(await requireReader(c), idIn(c), await c.req.json()) }))
 
       app.get('/factory/revisions/:id/:n', async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
         const id = idIn(c)
         const n = Number(c.req.param('n'))
-        const revision = Number.isSafeInteger(n) && n > 0 && n < 1_000_000 ? await revisions.one(accountId, id, n) : null
+        const revision = Number.isSafeInteger(n) && n > 0 && n < 1_000_000 ? await store.forAction(reader, specScope(records, reader.workspace, id, true), tx => revisions.one(reader.workspace, id, n, tx)) : null
         if (!revision) throw notFound()
         return c.json({ revision })
       })

@@ -3,15 +3,17 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { devNull, homedir, hostname, version as osVersion } from 'node:os'
-import { isAbsolute, join, resolve } from 'node:path'
-import { createInterface } from 'node:readline'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { readJsonLines } from './json-lines.mjs'
 import { firstPart } from './cut.mjs'
 import { ownEnv } from './git.mjs'
 import { codexPrints } from './codex-app.mjs'
+import { codexSignInNow } from './codex-sign-in.mjs'
 import { OLDEST_GROK, grokDefaultModel, grokReason, grokStillLooks, grokThere, grokUse, grokVersion, probeGrok, probeGrokSoon } from './grok-account.mjs'
 import { grokChatArgs, grokChatReach } from './grok-chat.mjs'
 import { drained, keep, resolveCommand } from './launch.mjs'
-import { closedNames, closedToCodex, folderProblem, folderSaid, holdingWork, installOf, leganHomes, leganInCodexPlace, namedEnv, openNames, openedToCodex, secretFiles, tempForRuns, toolFolders, workClosedIn } from './reach.mjs'
+import { untilStopped } from './left-programs.mjs'
+import { closedNames, closedToCodex, folderProblem, folderSaid, holdingWork, installOf, leganHomes, leganInCodexPlace, namedEnv, openNames, openedToCodex, programFile, secretFiles, tempForRuns, toolFolders, workClosedIn } from './reach.mjs'
 import { NAMES_OF_A_SOURCE, aroundProxies, hasProxies, settingsOfPerson } from './source.mjs'
 import { usesOwnProvider } from './codex-app.mjs'
 import { createCodexParser } from './codex-json.mjs'
@@ -21,12 +23,17 @@ import { createGrokParser, grokServiceFailed, grokTrouble } from './grok-json.mj
 import { grokPrompt, isSigned } from './grok-prompt.mjs'
 import { grokWallProblem } from './grok-wall.mjs'
 import { QUESTION, withoutNoQuestion } from './limits.mjs'
+import { CODEX_OPEN, codexDiagnostic } from './codex-open.mjs'
 import { CLAUDE_OPEN } from './open-input.mjs'
 import { hiding, redact, shownError } from './redact.mjs'
 import { createStreamParser } from './stream-json.mjs'
 import { skillsOff } from './turn-skills.mjs'
 import { claudeTools as toolsInClaude, codexTools, givenTools, grokTools } from './tools.mjs'
+import { isVersion } from './restart.mjs'
 import { newer } from './update.mjs'
+import { contained } from './sandbox.mjs'
+import { SHARED_PATH, sharedHome } from './shared.mjs'
+import { sharedSourceDoor } from './shared-network.mjs'
 
 const TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite']
 
@@ -58,7 +65,10 @@ export function claudeArgs({ model = 'sonnet', sessionId, tools, closed = false,
   ]
 }
 
-const CODEX_PROFILE = 'legan_document'
+const documentProfile = () => `legan_task_${randomUUID().replaceAll('-', '')}`
+
+export const codexProfileOf = args => JSON.parse(args.find(arg => arg.startsWith('default_permissions=')).slice('default_permissions='.length))
+
 const CODEX_CLOSED = ['features.apps=false', 'features.plugins=false', 'features.hooks=false', 'features.memories=false', 'notify=[]']
 const CODEX_ALONE = ['shell_environment_policy.inherit="core"', 'project_doc_max_bytes=0', ...CODEX_CLOSED]
 const CODEX_NO_SKILLS = ['skills.include_instructions=false']
@@ -70,13 +80,17 @@ export const shellTemp = temp => temp && process.platform === 'darwin' ? [`shell
 
 const distrust = folder => `projects=${toml({ [folder]: { trust_level: 'untrusted' } })}`
 
-export function codexArgs({ model, sessionId, windowsSandbox, closed = false, web = true, task, reads = [], servers = null, source, temp = null, tools, fork = false, skills = [] }) {
+export function codexArgs({ opens = false, model, sessionId, windowsSandbox, closed = false, web = true, task, reads = [], servers = null, source, temp = null, tools, fork = false, skills = [] }) {
   const off = servers?.length ? [`mcp_servers={${servers.map(name => `${JSON.stringify(name)}={enabled=false}`).join(',')}}`] : []
-  return [
-    'exec', ...(sessionId ? [fork ? 'fork' : 'resume'] : []), '--json', '--skip-git-repo-check', '--ignore-rules', ...(servers ? [] : ['--ignore-user-config']),
+  const shared = [
     ...settings(['approval_policy="never"', 'model_reasoning_summary="detailed"', ...(windowsSandbox ? [`windows.sandbox=${windowsSandbox}`] : [])]),
-    ...codexProfile(CODEX_PROFILE, reads, closed ? { [task]: 'read' } : { ':tmpdir': 'write', [task]: 'write' }),
-    ...settings([distrust(task), ...CODEX_ALONE, ...skills, ...(closed || !web ? CODEX_NO_WEB : []), ...off, ...(closed ? [] : shellTemp(temp)), ...(source?.codex() ?? [])]), ...(tools?.args ?? []), ...(model ? ['-m', model] : []), ...(sessionId ? [sessionId] : []), '-',
+    ...codexProfile(documentProfile(), reads, closed ? { [task]: 'read' } : { ':tmpdir': 'write', [task]: 'write' }),
+    ...settings([distrust(task), ...CODEX_ALONE, ...skills, ...(closed || !web ? CODEX_NO_WEB : []), ...off, ...(closed ? [] : shellTemp(temp)), ...(source?.codex() ?? [])]), ...(tools?.args ?? []),
+  ]
+  if (opens) return [...shared, 'app-server']
+  return [
+    'exec', '-C', task, ...(sessionId ? [fork ? 'fork' : 'resume'] : []), '--json', '--skip-git-repo-check', '--ignore-rules', ...(servers ? [] : ['--ignore-user-config']),
+    ...shared, ...(model ? ['-m', model] : []), ...(sessionId ? [sessionId] : []), '-',
   ]
 }
 
@@ -92,7 +106,7 @@ function serverNames(listed) {
 async function codexReach({ command, cwd, signal, prompt, noSkills = null }) {
   const task = await realpath(cwd)
   const without = noSkills && await skillsOff(task, prompt, { named: noSkills, signal })
-  const { failed, stdout } = await quiet(command, [...settings([distrust(task), 'features.plugins=false']), 'mcp', 'list', '--json'], cwd, 30000, signal)
+  const { failed, stdout } = await untilStopped(command, signal, () => quiet(command, [...settings([distrust(task), 'features.plugins=false']), 'mcp', 'list', '--json'], cwd, 30000))
   return { task, ...(without && { skills: [...CODEX_NO_SKILLS, ...without.settings], request: without.prompt + without.note, missedSkills: without.missed }), reads: installOf(command), servers: failed ? null : serverNames(stdout), temp: await realpath(await mkdtemp(join(tempForRuns(), 'legan-run-'))) }
 }
 
@@ -170,9 +184,11 @@ function grokSettles({ outcome, parse, reach, sessionId, source, since }) {
   return null
 }
 
+const FORKS_FROM = { codex: '0.177.3' }
+
 export const AGENTS = {
-  claude: { name: 'Claude Code', args: claudeArgs, reachOf: ({ fork }) => ({ grants: personalGrants(), ...(fork && { newSession: randomUUID() }) }), tools: toolsInClaude, parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', envOf: claudeEnv, open: CLAUDE_OPEN },
-  codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, leaveSkills: skillsOff, tools: codexTools, parser: createCodexParser, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'], outsideByVersion: true },
+  claude: { name: 'Claude Code', args: claudeArgs, reachOf: ({ fork }) => ({ grants: personalGrants(), ...(fork && { newSession: randomUUID() }) }), tools: toolsInClaude, parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', envOf: claudeEnv, open: CLAUDE_OPEN, sharedBuild: { from: '2.1.358', path: '/v1/messages', source: sharedClaudeSource, env: { CLAUDE_CODE_SAFE_MODE: '1' } } },
+  codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, leaveSkills: skillsOff, tools: codexTools, parser: createCodexParser, open: { ...CODEX_OPEN, profileOf: codexProfileOf, from: FORKS_FROM.codex }, signalDiagnostic: codexDiagnostic, defaultModel: null, signInCheck: ['login', 'status'], signInNow: codexSignInNow, modelList: ['debug', 'models'], outsideByVersion: true, sharedBuild: { from: '0.180.0', path: '/responses', source: sharedCodexSource, env: {} } },
   grok: { name: 'Grok Build', onlyOn: 'linux', args: run => run.chat ? grokChatArgs(run) : grokArgs(run), promptOf: grokPrompt, reachOf: grokReachOf, tools: grokTools, parser: grokParser, defaultModel: null, wall: grokWallProblem, versionOf: grokVersion, probe: probeGrokSoon, wholeProbe: probeGrok, probing: grokStillLooks, settles: grokSettles, stopSignal: 'SIGINT', endsAfterFailure: true, unheld: GROK_UNHELD, goesOn: GROK_GOES_ON, useOf: grokUse, shutOut: GROK_SHUT_OUT, saidAtLast: (said, source) => grokReason(said, { source }) ?? { error: grokTrouble(said, source) }, usualModel: grokDefaultModel, silentMs: 15 * 60 * 1000 },
 }
 
@@ -243,10 +259,26 @@ export async function changedVersion({ agent, allowed, command, cwd, signal }) {
   return version === allowed ? null : `${name} on this computer is now version ${version}, and this work was given to ${allowed ? `version ${allowed}` : 'another version'}. So it didn’t start. Try again.`
 }
 
-const FORKS_FROM = { codex: '0.177.3' }
 export const forks = ({ id, version, noSandbox }) => !!version && !noSandbox && worksOn(id) && ![oldestOf(id), FORKS_FROM[id]].some(oldest => oldest && newer(oldest, version))
 
-export const takesMessages = ({ id, version, noSandbox }) => !!AGENTS[id].open && !!version && !noSandbox && worksOn(id) && !newer(oldestOf(id), version)
+export function takesMessages({ id, version, noSandbox }, system = process.platform) {
+  const open = AGENTS[id]?.open
+  return !!open && !!version && (!open.from || isVersion(version)) && !noSandbox && worksOn(id) && (!open.systems || open.systems.includes(system)) && !newer(open.from ?? oldestOf(id), version)
+}
+
+export function opensFor(spec) {
+  if (spec.opens !== true || spec.ask != null || spec.work || typeof spec.agent !== 'string') return false
+  const open = AGENTS[spec.agent]?.open
+  return !!open && (!open.accepts || open.accepts(spec))
+}
+
+export async function canOpen(run, command, reach, agent) {
+  const open = AGENTS[run.agent].open
+  if (!open.check) return true
+  if (!agent || !takesMessages(agent)) return false
+  const version = await versionOf(command, run.cwd, run.work.signal)
+  return version === agent.version && open.check(reach)
+}
 
 const tooOld = (agent, version) => !version || newer(oldestOf(agent), version)
 
@@ -314,18 +346,36 @@ export const packageEnv = home => home ? {
 } : {}
 
 const WITHOUT_OWN_GIT = `shell_environment_policy.set.GIT_CONFIG_GLOBAL=${JSON.stringify(devNull)}`
+const SHARED_KEY = '/run/legan-model-key'
+
+function sharedCodexSource(source, address) {
+  return { codex: () => source.codex({ at: address, keyAt: SHARED_KEY }) }
+}
+
+function sharedClaudeSource(source, address) {
+  return {
+    env: source.env,
+    settings: own => JSON.stringify({
+      ...own, apiKeyHelper: `/usr/bin/cat ${SHARED_KEY}`, env: { ANTHROPIC_BASE_URL: address, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' },
+      permissions: { ...own.permissions, deny: [...own.permissions.deny ?? [], `Read(//${SHARED_KEY.slice(1)})`, 'Read(//proc/**)'] },
+      sandbox: { ...own.sandbox, filesystem: { ...own.sandbox.filesystem, denyRead: [...own.sandbox.filesystem.denyRead, SHARED_KEY, '/proc'] } },
+    }),
+  }
+}
 
 export const codexBuild = ({ model, folder, profile, own }) => [
   'exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', ...settings(['approval_policy="never"', 'model_reasoning_summary="detailed"']),
   ...profile, ...settings([distrust(folder), ...CODEX_CLOSED, ...CODEX_NO_SKILLS, ...CODEX_NO_WEB, WITHOUT_OWN_GIT, ...own]), ...(model ? ['-m', model] : []), '-',
 ]
 
-export function buildArgs({ agent, model, skills = [], commands = false, reads = [], alsoDeny = [], names = [], packages = null, source, folder, temp = null }) {
+export function buildArgs({ agent, model, skills = [], commands = false, reads = [], alsoDeny = [], names = [], packages = null, source, folder, temp = null, shared = false }) {
   const open = [...names, ...Object.keys(packageEnv(packages)), ...(shellTemp(temp).length ? ['TMPPREFIX'] : [])]
   if (agent === 'codex') {
     if (!commands) throw Object.assign(new Error('Codex works only through commands, and they have no sandbox here.'), { reason: 'sandbox_unavailable' })
+    const ownFiles = { ':tmpdir': 'write', ':workspace_roots': { '.': 'write' } }
+    const profile = shared ? settings(['default_permissions="legan_build"', `permissions.legan_build.filesystem=${toml({ ':minimal': 'read', ...Object.fromEntries(reads.map(path => [path, 'read'])), ...ownFiles, [SHARED_KEY]: 'deny' })}`, 'permissions.legan_build.network.enabled=false']) : codexProfile('legan_build', reads, ownFiles)
     return codexBuild({
-      model, folder, profile: codexProfile('legan_build', reads, { ':tmpdir': 'write', ':workspace_roots': { '.': 'write' } }),
+      model, folder, profile,
       own: [
         'shell_environment_policy.inherit="all"', `shell_environment_policy.include_only=${JSON.stringify([...new Set([...openNames(), ...open, 'GIT_CONFIG_GLOBAL'])])}`, ...(source?.codex() ?? []), ...shellTemp(temp),
         ...skills, ...Object.entries(packageEnv(packages)).map(([name, home]) => `shell_environment_policy.set.${name}=${JSON.stringify(home)}`), ...(packages ? [`developer_instructions=${JSON.stringify(withPackages(packages).trim())}`] : []),
@@ -342,21 +392,47 @@ export function buildArgs({ agent, model, skills = [], commands = false, reads =
 
 export const buildEnv = (agent, env = process.env, source = null) => ({ ...namedEnv(ownEnv(source ? source.env(env) : env)), ...AGENTS[agent].envOf?.(), ...(agent === 'claude' && { CLAUDE_CODE_SAFE_MODE: '1' }) })
 
-export function localAgent({ commands, sandboxed, killGraceMs, source, onKept, refusalIn = () => null }) {
+export function localAgent({ commands, sandboxed, killGraceMs, source, onKept, refusalIn = () => null, shared }) {
   return async ({ agent, model, prompt, cwd, reads = [], names = [], packages = null, temp, signal, secrets = [], onLine, onStderr }) => {
     const { name, stopSignal } = AGENTS[agent]
     const folder = await realpath(cwd)
     signal.throwIfAborted()
     const found = resolveCommand(commands[agent])
     if (!found) throw new Error(`Couldn't start ${name}: it isn't installed on this computer in a way Legan can start.`)
-    const { settings: skills = [], prompt: request = prompt, missed } = await AGENTS[agent].leaveSkills?.(folder, prompt, { signal }) ?? {}
+    const { settings: skills = [], prompt: request = prompt, missed } = (shared ? { settings: ['skills.config=[]', 'features.multi_agent=false', 'features.shell_snapshot=false'] } : await AGENTS[agent].leaveSkills?.(folder, prompt, { signal })) ?? {}
     if (missed) onStderr(`Not every folder with Codex skills could be read: ${missed}\n`)
-    const args = buildArgs({ agent, model, skills, commands: sandboxed, names, packages, reads: agent === 'codex' ? [...reads, ...installOf(commands[agent])] : reads, source, folder, temp })
-    const kept = keep({ file: found.file, args: [...found.prefix, ...args], cwd, env: { ...buildEnv(agent, process.env, source), ...packageEnv(packages), ...(agent === 'codex' && temp && { TMPDIR: temp }) }, stdin: 'pipe', stopSignal: stopSignal ?? 'SIGTERM', graceMs: killGraceMs, onKept(record) { source?.usedBy(record.child.pid); onKept(record) } })
+    const buildReads = shared || agent === 'codex' ? [...reads, ...installOf(commands[agent])] : reads
+    const common = { agent, model, skills, commands: sandboxed, names, packages, reads: buildReads, source, folder, temp }
+    let door
+    let start
+    let kept
+    try {
+      if (shared) {
+        const supports = AGENTS[agent].sharedBuild
+        if (!supports || !source?.shared || !sandboxed) throw Object.assign(new Error('A shared build needs a supported agent, an AI address, and the safety sandbox.'), { reason: 'shared_sandbox' })
+        const program = programFile(found.file)
+        if (!program) throw new Error(`Couldn't start ${name}: it isn't installed on this computer in a way Legan can start.`)
+        const { address, keyFile } = source.shared
+        door = await sharedSourceDoor(address, temp, supports.path)
+        signal.throwIfAborted()
+        const args = buildArgs({ ...common, shared: true, source: supports.source(source, door.address) })
+        start = contained(`${door.start}exec "$@"`, {
+          folder, temp, ownHome: sharedHome(shared.home, shared.starter), reads: [...buildReads, program, process.execPath], writes: [temp], shared: true, nested: true, sharedFiles: [[keyFile, SHARED_KEY]],
+          words: [program, ...found.prefix, ...args], names, env: { ...packageEnv(packages), ...supports.env, PATH: `${dirname(process.execPath)}:${SHARED_PATH}` },
+        })
+      } else {
+        const args = buildArgs(common)
+        start = { file: found.file, args: [...found.prefix, ...args], cwd, env: { ...buildEnv(agent, process.env, source), ...packageEnv(packages), ...(agent === 'codex' && temp && { TMPDIR: temp }) } }
+      }
+      kept = keep({ ...start, stdin: 'pipe', stopSignal: stopSignal ?? 'SIGTERM', graceMs: killGraceMs, onKept(record) { source?.usedBy(record.child.pid); onKept(record) } })
+    } catch (error) {
+      door?.close()
+      throw error
+    }
     let stderr = ''
     signal.addEventListener('abort', kept.stop, { once: true })
     let refused = null
-    createInterface({ input: kept.child.stdout }).on('line', line => {
+    readJsonLines(kept.child.stdout, line => {
       if (refused) return
       refused = refusalIn(line)
       if (refused) return kept.stop()
@@ -368,7 +444,7 @@ export function localAgent({ commands, sandboxed, killGraceMs, source, onKept, r
       onStderr(String(chunk))
     })
     kept.child.stdin.end(request)
-    const { code, signal: killedBy, error, left } = await drained(kept)
+    const { code, signal: killedBy, error, left } = await drained(kept).finally(() => door?.close())
     signal.removeEventListener('abort', kept.stop)
     if (refused) throw Object.assign(new Error(refused.error), { reason: refused.reason })
     if (error) throw new Error(`Couldn't start ${name}: ${shownError(error, { secrets })}`)
@@ -485,8 +561,11 @@ async function sandboxOf(command, scratch) {
     const around = await realpath(await mkdtemp(join(scratch, '.sandbox-check-')))
     const [task, secret, escape] = ['task', 'secret.txt', 'escape.txt'].map(name => join(around, name))
     const inside = join(task, 'inside.txt')
-    const args = [...settings(mode ? [`windows.sandbox=${mode}`] : []), ...codexProfile(CODEX_PROFILE, installOf(command), { [task]: 'write' }), 'sandbox', '-P', CODEX_PROFILE, '--', ...shell]
-    const run = line => quiet(command, [...args, line], task, 30000)
+    const run = line => {
+      const profile = documentProfile()
+      const args = [...settings(mode ? [`windows.sandbox=${mode}`] : []), ...codexProfile(profile, installOf(command), { [task]: 'write' }), 'sandbox', '-P', profile, '--', ...shell]
+      return quiet(command, [...args, line], task, 30000)
+    }
     try {
       await mkdir(task)
       await writeFile(secret, 'outside')

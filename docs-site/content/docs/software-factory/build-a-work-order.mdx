@@ -7,7 +7,12 @@ icon: bot
 A build is one try at a work order. Legan calls it an attempt. The agent works in its own copy of your repository, so you can keep working in yours.
 
 <When open="invitations">
+<When held="factoryMembers">
 In a shared workspace, only the Owner can build, run tests and deliver work.
+</When>
+<When open="factoryMembers">
+In a shared workspace, the Owner, Admins and Members with Factory can build, run tests and deliver work in the projects they can open. A Member without Factory doesn’t see Factory.
+</When>
 </When>
 
 ## Start it
@@ -70,7 +75,12 @@ Lists use shorter words for some of these: **Waiting**, **Needs you** and **Revi
 When the agent finishes, Legan saves its changes as one commit on a new branch. Its name starts like `legan/wo-1-attempt-1` and ends with six more characters. Then it runs your checks. The agent knows from the start which checks these are. It's also asked to say what it did for each criterion, and you see that in [the review](/software-factory/review-and-accept#read-what-the-agent-says). The branch stays on your computer until you deliver it.
 
 <When open="invitations">
-Anyone who can open the Owner’s finished build can see its changes and the output of its checks. If the build failed, stopped or lost contact, only the Owner can see those details.
+<When held="factoryMembers">
+Anyone who can open the Owner’s finished build can see its changes and the output of its checks. The workspace Owner and the person who started the build can see its errors and unfinished work.
+</When>
+<When open="factoryMembers">
+Anyone with Factory who can open the project can see a finished build’s changes and the output of its checks. The workspace Owner and the person who started the build can see its errors and unfinished work.
+</When>
 </When>
 
 ## Answer a question
@@ -121,12 +131,17 @@ Each new build is a new attempt. The earlier ones stay on the page with their fi
 | A failed or stopped build | **Build again** | The same work order, with your earlier answers and what you asked for in earlier reviews. Edit the text first if it needs to change |
 | A build that left unfinished code | **Go on from the unfinished code** | The same, and the files as the earlier build left them. It's told that nobody checked them |
 | The same, but you don't want that code | **Start fresh** | The same as **Build again** |
-| The install command failed in a build that went on from earlier code | **Build again** or **Start fresh** | **Start fresh** starts from the default branch as it is now. Select it if the install command needs a file that only the newer default branch has |
+| The install command failed in a build that went on from earlier code | **Build again** or **Start fresh** | **Start fresh** uses the open pull request’s files if this work order has one. Otherwise it uses the latest default branch |
 | You asked for changes | **Build attempt 2** | Your note, the criteria that still aren't met or clear, each check that didn't pass with the end of its log, and the files of the attempt you reviewed |
+| You asked for changes on an open pull request | **Build attempt 2** | The files of that pull request, including commits other people added, and your note |
 
-An attempt after a review goes on from the files you reviewed. When you build on another of your computers, that computer gets them straight from the first one, over Tailscale. This needs [the proxy](/software-factory/use-an-account-on-another-computer) on the first computer, and both computers on. The step **Getting the code of attempt 1** shows how much has arrived, and **Stop** ends it.
+After a review, Legan tries to use the files you reviewed. On an open pull request, the first follow-up starts with the pull request’s files, including commits other people added. If you send that follow-up back before delivery and the pull request hasn’t changed, the next attempt keeps the edits you reviewed. **Start fresh** leaves those edits out.
 
-If the code can't come, the attempt starts from the default branch with the report of the earlier one, and the page says why. The build doesn't fail for that. **Go on from the unfinished code** is different: it never starts without that code. If the code can't come, nothing is built, the page says why, and the code stays where it is. Fix the reason and go on again, or select **Start fresh**.
+When you build on another of your computers, that computer gets them straight from the first one, over Tailscale. This needs [the proxy](/software-factory/use-an-account-on-another-computer) on the first computer, and both computers on. The step **Getting the code of attempt 1** shows how much has arrived, and **Stop** ends it.
+
+If the reviewed code can't come, Legan uses the open pull request’s files or, without an open pull request, the default branch. The attempt tells you which changes are missing. If the pull request changed before Legan could fetch those files, select **Check GitHub** and build again.
+
+**Go on from the unfinished code** is different: it never starts without that code. If the code can't come, nothing is built, the page says why, and the code stays where it is. Fix the reason and go on again, or select **Start fresh**. If the attempt was updating a pull request and that pull request got new commits since, its unfinished code no longer fits. The page says so, and **Build again** starts from the files of the pull request.
 
 To see the work order as an attempt got it, with your answers and requests, select **See what it was given**.
 

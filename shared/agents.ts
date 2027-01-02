@@ -190,6 +190,7 @@ export type AgentSession = {
   web?: WebAnswer | null
   talks?: SubagentsTalkSign[]
   line?: WaitingItem[]
+  fromMain?: { later: number; next: number } | null
   seenAt?: string
   doneAt?: string | null
   snooze?: string | null
@@ -259,6 +260,7 @@ export type AgentRun = {
   interrupted: boolean
   moving?: RunMove
   takesMessages?: true
+  messagesStay?: true
   lostWhile: 'running' | 'stopping' | null
   writtenBy?: MessageWriter
   sources: string[]
@@ -364,10 +366,27 @@ export type Computer = {
   proxy?: MachineProxy | null
   github?: MachineGitHub | null
   runnerVersion: string | null
+  pullOptions?: true
+  readsGithub?: true
+  readsIssues?: true
   updateAvailable: boolean
   notTaken?: { version: string; why: 'went_back' | 'not_started' | 'needs_command' }
   updateCommand?: string
   sameAs?: SameComputer
+} & ComputerSharing
+
+export type ComputerAudienceKind = 'person' | 'team' | 'workspace'
+export type SharingText = { code: string; text: string }
+export type ComputerSharing = {
+  audience?: { kind: ComputerAudienceKind; team?: string | null; teamName: string | null }
+  connectedBy?: string | null
+  may?: { share: boolean; pause: boolean; limit: boolean; remove: boolean; answer: boolean }
+  shareMode?: 'request' | 'set' | null
+  mayMakePersonal?: boolean
+  shareRequest?: { kind: Exclude<ComputerAudienceKind, 'person'>; team: string | null; teamName: string | null; requestedAt: string } | null
+  shareBlock?: SharingText | null
+  shareSources?: { agent: AgentId; kind: 'key' | 'local'; ready: boolean }[]
+  keepsSharing?: SharingText
 }
 
 export type SameComputer = { id: string; lastSeenAt: string; holds: boolean; hub: boolean }
@@ -454,6 +473,6 @@ export type TargetAsk = { machine: string; account: string; repository: string; 
 
 export type TargetAnswer = { target: WorkTarget; warning: string | null } | { target: null; block: WorkBlock }
 
-export type TargetComputer = WorkAvailability & { id: string; accounts: Record<string, WorkAvailability> }
+export type TargetComputer = WorkAvailability & { resolveBlock?: WorkBlock; id: string; accounts: Record<string, WorkAvailability> }
 
-export type WorkTargets = { repository: string | null; computers: TargetComputer[]; accounts: Record<string, WorkAvailability> }
+export type WorkTargets = { repository: string | null; computers: TargetComputer[]; accounts: Record<string, WorkAvailability>; sharedSources?: import('./router.ts').AiSource[] }

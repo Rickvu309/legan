@@ -1,7 +1,7 @@
 import type { Blueprint, DataOf, FactoryRecordKind, FactorySuggestion, Feedback, FeedbackTheme, GuidanceNote, Need, Requirement, SpecProposal, TestCase, TestResult, TestRun, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage } from '../../../../shared/index.ts'
 import type { AccountId, Platform, Tx } from '../../platform/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
-import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
+import type { Reader, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import { approvalOf } from './approval.ts'
 import { written } from './blueprints.ts'
 import { comesToNothing } from './fix.ts'
@@ -25,7 +25,7 @@ const FIELDS = {
   blueprints: ['project', 'key', 'title', 'body', 'criteria', 'requirements', 'approved', 'revision', 'revisionMark', 'createdAt', 'updatedAt', 'archivedAt'],
   factoryRevisions: ['mark'],
   workOrders: ['project', 'key', 'title', 'stage', 'repository', 'blockedBy', 'latestAttempt', 'latestDelivery', 'createdAt', 'updatedAt', 'archivedAt'],
-  workAttempts: ['project', 'n', 'state', 'reason', 'session', 'run', 'target', 'startedAt'],
+  workAttempts: ['project', 'n', 'state', 'reason', 'session', 'run', 'target', 'startedAt', 'onto'],
   workDeliveries: ['run', 'pullRequest', 'startedAt', 'reason'],
   factorySuggestions: ['project', 'kind', 'of', 'state', 'changes', 'at', 'updatedAt'],
   specProposals: ['project', 'kind', 'of', 'order', 'attempt', 'state', 'at'],
@@ -62,7 +62,7 @@ const STEPS: Partial<Record<WorkOrderStage, string>> = {
 
 const BUILDING: ReadonlySet<WorkOrderStage> = new Set(['queued', 'running', 'delivering'])
 const DELIVERY: ReadonlySet<WorkOrderStage> = new Set(['delivering', 'delivery_failed', 'delivered', 'closed'])
-const NEEDS_BUILD: ReadonlySet<string | null | undefined> = new Set(['machine_revoked', 'commit_missing'])
+const NEEDS_BUILD: ReadonlySet<string | null | undefined> = new Set(['machine_revoked', 'commit_missing', 'pull_request_moved'])
 const STOPPED_BY_SERVER: ReadonlySet<string | null> = new Set(['factory_off', 'build_not_open'])
 
 const recordPath = (kind: FactoryRecordKind, key: string): string => `/${LISTS[kind].path}/${key}`
@@ -96,8 +96,8 @@ type Place = {
 }
 
 const pullOf = ({ deliveries }: Place, order: WorkOrder | undefined): WorkDelivery | undefined => {
-  const delivery = order?.stage === 'delivered' && order.latestDelivery ? deliveries.get(order.latestDelivery) : undefined
-  return delivery?.pullRequest?.state === 'merged' ? delivery : undefined
+  const delivery = order?.latestDelivery ? deliveries.get(order.latestDelivery) : undefined
+  return delivery?.pullRequest?.state === 'merged' && !delivery.pullRequest.otherBranch ? delivery : undefined
 }
 
 const lastAttempt = ({ attempts }: Place, order: WorkOrder): WorkAttempt | undefined => (order.latestAttempt ? attempts.get(order.latestAttempt) : undefined)
@@ -139,17 +139,19 @@ function orderRow(place: Place, order: WorkOrder): Row[] {
   const ask = stage === 'delivered' ? pullAsk(latestDelivery ? place.deliveries.get(latestDelivery)?.pullRequest : undefined) : null
   if (ask) return row('waiting', PULL_STEP[ask], changedAt(order), ask === 'lost' ? undefined : ask)
   if ((stage === 'accepted' || stage === 'delivery_failed') && order.repository && !order.repository.startsWith('github.com/')) return row('waiting', 'See the branch')
-  const step = STEPS[stage]
+  const step = stage === 'accepted' && attempt?.onto ? 'Update the pull request' : STEPS[stage]
   if (!step) return []
   if (stage === 'failed' && attempt?.state === 'stopped' && !STOPPED_BY_SERVER.has(attempt.reason) && !place.lastRun.get(attempt.session)?.interrupted) return row('waiting', 'You stopped it. Build it again')
+  if (stage === 'delivery_failed' && latestDelivery && place.deliveries.get(latestDelivery)?.reason === 'target_rewritten') return row('failed', 'Resolve again')
   if (stage === 'delivery_failed' && latestDelivery && NEEDS_BUILD.has(place.deliveries.get(latestDelivery)?.reason)) return row('failed', 'Build it again')
   return row(stage === 'failed' || stage === 'delivery_failed' ? 'failed' : 'waiting', step)
 }
 
 function buildingStep(stage: WorkOrderStage, attempt: WorkAttempt | undefined, run: Run | undefined): string {
-  if (stage === 'delivering') return 'Opening the pull request'
+  if (stage === 'delivering') return attempt?.onto ? 'Updating the pull request' : 'Opening the pull request'
   if (stage === 'queued') return run?.queuedCause === 'plan_limit' ? 'Waiting for the AI account' : 'Waiting for a computer'
   if (attempt?.state === 'stopping') return attempt.moving && isOnTheMove(attempt) ? `${attempt.moving.waits ? 'Waiting to move' : 'Moving'} to ${attempt.moving.computer}` : 'Stopping'
+  if (attempt?.onto?.resolve) return `Resolving conflicts on pull request #${attempt.onto.number}`
   return attempt?.target.machineName ? `Building on ${attempt.target.machineName}` : 'Building'
 }
 
@@ -339,11 +341,16 @@ function perProject<T extends { id: string; project?: string | null }>(list: rea
 
 const recordsIn = <C extends string>(list: readonly WorkspaceRecord<C>[]): (DataOf<C> & { id: string })[] => list.flatMap(({ id, data }) => (data ? [{ ...data, id }] : []))
 
-export const createNeeds = ({ db }: Pick<Platform, 'db'>, records: WorkspaceHandle) => async (accountId: AccountId, { latest, sessions, settings }: Known): Promise<Need[]> => {
-  if (!factoryOn((settings?.data as { value?: unknown } | null)?.value)) return []
+export const createNeeds = ({ db }: Pick<Platform, 'db'>, records: WorkspaceHandle) => async (accountId: AccountId, { latest, sessions, settings }: Known, reader?: Reader): Promise<Need[]> => {
+  if (!reader && !factoryOn((settings?.data as { value?: unknown } | null)?.value)) return []
   const found = await db.tx(async (tx: Tx) => {
     await tx.query('set transaction isolation level repeatable read, read only')
-    const read = async <C extends Collection>(collection: C) => recordsIn(await records.list(accountId, collection, { tx, fields: FIELDS[collection] }))
+    if (reader) {
+      if (!await records.mayUseFactory(tx, reader, [])) return null
+      const preferences = settings ?? await records.get(accountId, 'storeValues', 'settings', { tx })
+      if (!factoryOn(preferences?.data?.['value'])) return null
+    }
+    const read = async <C extends Collection>(collection: C) => recordsIn(await records.list(reader ?? accountId, collection, { tx, fields: FIELDS[collection] }))
     return {
       projects: await read('projects'),
       requirements: perProject(await read('requirements')),
@@ -362,6 +369,7 @@ export const createNeeds = ({ db }: Pick<Platform, 'db'>, records: WorkspaceHand
       themes: perProject(await read('feedbackThemes')),
     }
   })
+  if (!found) return []
   const chats = perProject(recordsIn(sessions) as Chat[])
   const lastRun = new Map(latest.map(run => [run.sessionId, run]))
   return found.projects.flatMap(({ id: project }) => rowsOf({

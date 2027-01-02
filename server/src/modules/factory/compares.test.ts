@@ -3,12 +3,12 @@ import { test } from 'node:test'
 import type { FitsUnknown, WorkDelivery, WorkSpec } from '../../../../shared/index.ts'
 import { HttpError } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
-import { COMPARES_FROM, oneBefore } from '../machines/testing/install.ts'
+import { COMPARES_FROM, oneBefore, SHARED_REPORT } from '../machines/testing/install.ts'
 import { setStarter } from '../runs/testing/kept.ts'
 import { evidence, HEAD, REPO } from './testing/builds.ts'
 import { pullRequest } from './testing/deliveries.ts'
 import { setupPresses } from './testing/presses.ts'
-import { giveDeskTo, jobsOf, somebodyElse } from './testing/twoPeople.ts'
+import { factoryMember, giveDeskTo, jobsOf } from './testing/twoPeople.ts'
 
 type Compare = Extract<WorkSpec, { action: 'compare' }>
 
@@ -110,6 +110,35 @@ test('after a merge the results that wait in the same repository are compared ag
   assert.deepEqual([stage, updatedAt], ['review', updated], 'the order keeps its stage and its place in a list')
   assert.equal(await s.later(24 * 60), null)
   assert.equal(s.runsMade(), 1)
+})
+
+test('comparisons wait without retrying while their computer is shared', async () => {
+  const s = await bench(2, { paired: false })
+  const { accountId } = s.person
+  const { machineId } = s.desk
+  s.platform.config.ownSourcesFor = { mode: 'on', accounts: new Set() }
+  await s.desk.claim([], SHARED_REPORT)
+  assert.equal(await s.machines.setAudience(accountId, machineId, 'workspace', null), true)
+  const start = s.runs.start
+  let asked = 0
+  s.runs.start = async (...args) => {
+    if (args[1].work?.action === 'compare') asked++
+    return start(...args)
+  }
+  assert.equal(await s.round(), null)
+  assert.deepEqual([asked, await s.minutesLeft(), (await s.row())?.run], [0, null, null])
+  for (const id of s.results) assert.equal((await s.allOf(id))?.wait, 'shared_compare')
+  const writes = await Promise.all(s.results.map(id => s.orderOf(id)))
+  assert.equal(await s.later(10), null)
+  assert.equal(asked, 0)
+  assert.deepEqual(await Promise.all(s.results.map(id => s.orderOf(id))), writes)
+  assert.equal(await s.machines.setAudience(accountId, machineId, 'person', null), true)
+  await s.platform.outbox.drain()
+  const job = await s.round()
+  assert.ok(job)
+  assert.equal(asked, 1)
+  assert.equal(await s.answer(job), 200)
+  for (const id of s.results) assert.equal((await s.allOf(id))?.wait, undefined)
 })
 
 test('an answer that was asked for before the last merge leaves the result marked as old, and it is asked again', async () => {
@@ -378,6 +407,51 @@ test('a work order that has no room left for an answer never stops a merge from 
 
 const askedPairs = ({ results }: Compare) => results.flatMap(one => (one.with ?? []).map(other => [one.key, other].toSorted().join(' '))).toSorted()
 
+async function inTwoProjects(s: Awaited<ReturnType<typeof bench>>, team?: string) {
+  const [one = '', two = ''] = s.results
+  assert.equal((await s.sync(s.person, { mutationId: 'other-project', collection: 'projects', id: 'another', op: 'put', data: { name: 'Another project', ...(team && { team }) } }))?.status, 'applied')
+  const [moved] = await s.records.mutate(s.person.accountId, 'server:factory', [{
+    mutationId: 'factory:move-to-project', collection: 'workOrders', id: two, op: 'patch', data: { project: 'another' },
+  }])
+  assert.equal(moved?.status, 'applied')
+  return [one, two] as const
+}
+
+test('a person on their own sees the comparison between their projects in one repository', async () => {
+  const s = await bench(2, { paired: false })
+  const [one, two] = await inTwoProjects(s)
+  const job = await s.round()
+  assert.ok(job)
+  assert.deepEqual(askedPairs(job.work), ['WO-1 WO-2', 'WO-1 WO-3', 'WO-2 WO-3'])
+  assert.equal(await s.answer(job), 200)
+  assert.deepEqual((await s.allOf(one))?.others?.map(result => result.order).toSorted(), [s.id, two].toSorted())
+  assert.deepEqual((await s.allOf(two))?.others?.map(result => result.order).toSorted(), [s.id, one].toSorted())
+})
+
+test('a comparison shows the pair only to a reader who may open both projects', async () => {
+  const s = await bench(2, { paired: false })
+  const member = await s.someone('member@example.com', 'their-project')
+  await factoryMember(s, member.accountId)
+  Object.assign(member.headers, { 'x-legan-workspace': s.person.accountId })
+  assert.equal((await s.sync(s.person, { mutationId: 'private-team', collection: 'teams', id: 'private', op: 'put', data: { name: 'Private team', access: 'private', members: [s.person.accountId] } }))?.status, 'applied')
+  const [one, two] = await inTwoProjects(s, 'private')
+  const job = await s.round()
+  assert.ok(job)
+  assert.equal(await s.answer(job, undefined, (a, b) => [a, b].includes('WO-3') ? { answer: 'no', files: ['private.ts'] } : { answer: 'yes' }), 200)
+  const fits = await s.allOf(one)
+  assert.ok(fits?.others)
+  assert.ok(fits.others.some(result => result.order === two && result.answer === 'no' && result.files.includes('private.ts')))
+  const since = s.clock.now().toISOString()
+  const [saved] = await s.records.mutate(s.person.accountId, 'server:factory', [{
+    mutationId: 'factory:stale-comparison', collection: 'workOrders', id: one, op: 'patch', data: { fits: { ...fits, old: { since, merged: two } } },
+  }])
+  assert.equal(saved?.status, 'applied')
+  assert.equal((await s.allOf(one))?.old?.merged, two)
+  const visible = await s.record(member, 'workOrders', one)
+  assert.deepEqual(visible?.data?.['fits'], { ...fits, old: { since }, others: fits.others.filter(result => result.order === s.id) })
+  assert.equal(await s.record(member, 'workOrders', two), undefined)
+})
+
 test('results that wait are compared with each other, each pair once, and both keep the answer', async () => {
   const s = await bench(3, { paired: false })
   const [a = '', b = '', c = ''] = s.results
@@ -600,7 +674,7 @@ for (const same of [true, false]) {
     const s = await bench()
     await s.merge()
     const next = await linkAgain(s)
-    const starter = somebodyElse()
+    const starter = await factoryMember(s)
     await setStarter(s.platform.db, s.person.accountId, starter, { build: true })
     await giveDeskTo(s, starter)
     if (same) await giveDeskTo(s, starter, next.machineId)

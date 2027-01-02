@@ -17,7 +17,7 @@ const STAGES: Record<WorkOrderStage, StageFacts> = {
   delivery_failed: { words: 'Delivery failed', short: 'Not delivered', group: 'Needs you', tone: 'danger', is: ['starts', 'delivery', 'openResult'] },
   closed: { words: 'Closed without a merge', short: 'Closed', group: 'Needs you', tone: 'warning', is: ['starts', 'buildNext', 'delivery'] },
   review: { words: 'Ready for review', short: 'Review', group: 'Needs you', tone: 'review', is: ['takesRevision', 'openResult'] },
-  changes_requested: { words: 'Changes requested', short: 'Changes', group: 'Needs you', tone: 'warning', is: ['starts', 'buildNext', 'takesRevision'] },
+  changes_requested: { words: 'Changes requested', short: 'Changes', group: 'Needs you', tone: 'warning', is: ['starts', 'buildNext', 'takesRevision', 'openResult'] },
   accepted: { words: 'Accepted, not delivered', short: 'Accepted', group: 'Needs you', tone: 'review', is: ['delivery', 'openResult'] },
   delivering: { words: 'Delivering', group: 'Working', tone: 'progress', is: ['delivery', 'openResult', 'reviewLocked', 'cannotCancel'] },
   running: { words: 'Building', group: 'Working', tone: 'progress', is: ['beingBuilt', 'takesRevision'] },

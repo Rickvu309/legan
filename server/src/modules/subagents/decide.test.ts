@@ -215,3 +215,9 @@ test('nothing is looked at later for work that the main chat did not ask for', (
   assert.equal(look({}, sub('lost', { lostAt: ago(1), isAsked: false })).lookAt, null)
   assert.notEqual(look({}, sub('lost', { lostAt: ago(1) })).lookAt, null)
 })
+
+test('an unread result covered by Stop is no news after a failed wake even when nobody stopped the sub-agent', () => {
+  const failed = { state: 'failed', isWake: true } as const
+  assert.equal(look(failed, sub('done')).report, true)
+  assert.equal(look(failed, sub('done', { mainStop: 'run_main' as RunId })).report, false)
+})

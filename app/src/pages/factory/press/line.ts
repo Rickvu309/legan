@@ -9,18 +9,21 @@ export function reviewLimitOf(project: Pick<Project, 'reviewLimit'> | null | und
   return limit !== undefined && Number.isInteger(limit) && limit >= 1 && limit <= MOST_REVIEWS ? limit : REVIEW_LIMIT
 }
 
-export const isInLine = ({ line }: Pick<WorkOrder, 'line'>): boolean => !!line && !line.left
-
 export const inReview = (orders: readonly WorkOrder[], project: string): number => orders.filter(one => one.project === project && one.stage === 'review' && !one.archivedAt).length
 
 function ended(order: WorkOrder | undefined, deliveries: readonly WorkDelivery[]): boolean {
   if (!order || order.canceledAt || order.archivedAt || order.stage === 'closed') return true
-  return order.stage === 'delivery_failed' && deliveries.find(one => one.id === order.latestDelivery)?.reason === 'pull_request_closed'
+  const delivery = deliveries.find(one => one.id === order.latestDelivery)
+  if (delivery?.pullRequest?.state === 'merged' && delivery.pullRequest.otherBranch) return true
+  return order.stage === 'delivery_failed' && delivery?.reason === 'pull_request_closed'
 }
 
 export function waitOf(order: Pick<WorkOrder, 'blockedBy'>, orders: ReadonlyMap<string, WorkOrder>, deliveries: readonly WorkDelivery[]): LineReason | null {
   const unmerged = unmergedOf(order, orders, deliveries)
   const over = unmerged.find(id => ended(orders.get(id), deliveries))
-  if (over !== undefined) return { kind: 'not_merged', order: over }
+  if (over !== undefined) {
+    const pull = deliveries.find(one => one.id === orders.get(over)?.latestDelivery)?.pullRequest
+    return { kind: 'not_merged', order: over, ...(pull?.state === 'merged' && pull.otherBranch && pull.target && { target: pull.target }) }
+  }
   return unmerged.length ? { kind: 'merge', orders: unmerged } : null
 }

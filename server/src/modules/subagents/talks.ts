@@ -1,11 +1,14 @@
+import { waitingForConsent } from './workConsent.ts'
 import type { SubagentsEarlierTalks, SubagentsTalk, SubagentsTalkSign } from '../../../../shared/index.ts'
 import { createHash } from 'node:crypto'
 import { newId, type AccountId, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { Reader, WorkspaceHandle } from '../workspace/index.ts'
+import { endsOf } from './askEnds.ts'
 import { TALKS_SHOWN } from './limits.ts'
-import { firstRequest } from './mayWrite.ts'
+import { firstRequest, shutBy } from './mayWrite.ts'
 import { requestIn } from './request.ts'
+import { reachIn } from './rights.ts'
 import type { StillGoes } from './stillGoes.ts'
 import { roundsOf, stoppedReviews } from './reviews.ts'
 import { standingOf, type Standing } from './rounds.ts'
@@ -14,14 +17,16 @@ import { createOwnPairs, isThere as isChatThere } from './talkPairs.ts'
 import { rowsOfTalks, talksIn, type Pair, type Talk, type TalkRow } from './talkRows.ts'
 import { askEnd, isGoing, shownOf, workEnd, type Asking, type RowEnd, type Shown } from './talkState.ts'
 import { closedTo } from './titles.ts'
-import { synthetic, workItems, type WorkItem } from './work.ts'
+import { synthetic, workItems, type WorkDeps, type WorkItem } from './work.ts'
+import type { Follow } from './workEnds.ts'
 
 type Deps = {
   platform: Pick<Platform, 'db' | 'clock' | 'outbox'>
-  store: Pick<Store, 'on' | 'hold' | 'works' | 'askersOf'>
+  store: Pick<Store, 'on' | 'hold' | 'works' | 'begun' | 'goesOnIn' | 'askersOf' | 'latest'>
   records: Pick<WorkspaceHandle, 'get'>
   stillGoes: StillGoes
-  runs: Pick<RunsHandle, 'chats' | 'asks' | 'line' | 'closedRuns' | 'get'>
+  follow: Follow
+  runs: Pick<RunsHandle, 'chats' | 'asks' | 'line' | 'closedRuns' | 'get' | 'search'>
 }
 export type Seen = { talk: Talk; shown: Shown; standing: Standing | null; at: Date; closed: string }
 
@@ -29,6 +34,7 @@ export const TALKS_TOPIC = 'subagents.talks'
 export const CLOSED_TOPIC = 'subagents.talks.closed'
 const NEEDS = '(needs_you and main_session = $2)'
 const CHOSEN = `account_id = $1 and (main_session = $2 or asked_session = $2) order by goes_on or ${NEEDS} desc`
+type Settings = Parameters<typeof reachIn>[0]
 type TalksChanged = { accountId: AccountId; main: string; closed?: true }
 
 const runsBehind = ({ run, mainRun }: TalkRow, works: ReadonlyMap<string, WorkItem>): string[] => [mainRun, works.get(run)?.progress.runId ?? run]
@@ -38,31 +44,36 @@ function markOf(rows: readonly TalkRow[], works: ReadonlyMap<string, WorkItem>, 
   return runs.length ? createHash('sha256').update(runs.join('\n')).digest('hex').slice(0, 16) : ''
 }
 
-export async function worksIn(q: Queryable, deps: { store: Pick<Store, 'works'>; runs: Pick<RunsHandle, 'chats' | 'line' | 'get'> }, accountId: AccountId, rows: readonly TalkRow[], options: { tx?: Tx } = {}): Promise<ReadonlyMap<string, WorkItem>> {
+export async function worksIn(q: Queryable, deps: WorkDeps & { runs: Pick<RunsHandle, 'get'> }, accountId: AccountId, rows: readonly TalkRow[], options: { tx?: Tx } = {}): Promise<ReadonlyMap<string, WorkItem>> {
   const items = new Map<string, WorkItem>()
-  for (const main of new Set(rows.map(row => row.main))) for (const item of await workItems(q, deps, accountId, main, rows.filter(row => row.main === main))) if (item.isNewest) items.set(item.line, item)
+  for (const main of new Set(rows.map(row => row.main))) for (const item of await workItems(q, deps, accountId, main, { these: rows.filter(row => row.main === main), isShown: true, ...options })) if (item.isNewest) items.set(item.line, item)
   for (const main of new Set(rows.flatMap(row => (items.has(row.run) ? [] : [row.main])))) for (const line of await deps.runs.line.of(q, accountId, main)) {
     const run = line.run && !items.has(line.id) && rows.some(row => row.run === line.id) ? await deps.runs.get(accountId, line.run, options) : null
     if (run) items.set(line.id, { line: line.id, progress: synthetic(line, { runId: run.id, state: run.state, text: run.text, error: run.error, reason: run.reason, endedAt: run.endedAt ? new Date(run.endedAt) : null }), isNewest: true, stoppedBy: null })
   }
+  await waitingForConsent(q, accountId, items)
   return items
 }
 
-export function createTalks({ platform: { db, clock, outbox }, store, records, runs, stillGoes }: Deps) {
+export function createTalks({ platform: { db, clock, outbox }, store, records, runs, stillGoes, follow }: Deps) {
   const isThere = (accountId: AccountId, session: string, options: { tx?: Tx }): Promise<boolean> => isChatThere({ records }, accountId, session, options)
   const ownPairs = createOwnPairs({ records, runs })
 
   async function askingOf(q: Queryable, accountId: AccountId, main: string, last: TalkRow, is: Standing['is'] | undefined, tx?: Tx): Promise<Asking> {
     const goes = (at: Tx) => stillGoes(at, accountId, { main, request: last.requestRun, by: last.mainRun })
-    if (is === 'open') return { goesOn: await (tx ? goes(tx) : db.tx(goes)), isSameRequest: false }
+    if (is === 'open') {
+      const shut = await shutBy(q, { db, records, runs, store }, { accountId, main, person: last.startedBy, asked: last.asked, run: last.mainRun }, tx)
+      const goesOn = shut !== 'no' && await (tx ? goes(tx) : db.tx(goes))
+      return { goesOn: goesOn && !shut, isSameRequest: false, ...(shut && (goesOn || shut === 'no') && { shutBy: shut }) }
+    }
     const now = is === 'undecided' ? (await runs.chats.newest(q, accountId, [main])).get(main) : undefined
     return { goesOn: false, isSameRequest: !!now && (await firstRequest(q, runs.chats, accountId, now.runId)).run === last.requestRun }
   }
 
   async function seen(q: Queryable, accountId: AccountId, talks: readonly Talk[], options: { tx?: Tx } = {}): Promise<Seen[]> {
     const rows = [...new Map(talks.flatMap(({ latest, review }) => [...latest, ...review]).map(row => [row.run, row])).values()]
-    const works = await worksIn(q, { store, runs }, accountId, rows.filter(({ kind }) => kind === 'work'), options)
-    const asks = await runs.asks.read(q, accountId, rows.flatMap(({ kind, run }) => (kind === 'ask' ? [run] : [])))
+    const works = await worksIn(q, { store, runs, follow }, accountId, rows.filter(({ kind }) => kind === 'work'), options)
+    const asks = await endsOf(q, { runs, clock }, accountId, rows.filter(({ kind }) => kind === 'ask'))
     const about = [...asks.keys(), ...[...works.values()].flatMap(({ line, progress: { runId } }) => (runId === line ? [] : [runId]))]
     const closed = new Set<string>()
     for (const person of new Set(talks.map(talk => talk.person))) for (const run of await closedTo(runs, { accountId, person, documentId: null }, [...new Set([...about, ...rows.map(({ mainRun }) => mainRun)])], options)) closed.add(run)
@@ -128,7 +139,7 @@ export function createTalks({ platform: { db, clock, outbox }, store, records, r
     const known = await db.query<{ id: string; closed: string }>('select id, closed from subagents_talks where account_id = $1', [accountId])
     if (!known.rows.length) return moved
     const rows = await rowsOfTalks(db, accountId, only)
-    const works = await worksIn(db, { store, runs }, accountId, rows.filter(({ kind }) => kind === 'work'))
+    const works = await worksIn(db, { store, runs, follow }, accountId, rows.filter(({ kind }) => kind === 'work'))
     const lines = new Set(rows.flatMap(({ kind, run }) => (kind === 'work' ? [run as string] : [])))
     const closed = new Map<AccountId, ReadonlySet<string>>()
     for (const [person, theirs] of Map.groupBy(rows, row => row.startedBy)) closed.set(person, await closedTo(runs, { accountId, person, documentId: null }, [...new Set(theirs.flatMap(row => runsBehind(row, works)))].filter(run => !lines.has(run)) as RunId[]))
@@ -188,6 +199,12 @@ export function createTalks({ platform: { db, clock, outbox }, store, records, r
       if (store.on(accountId) && (await tx.query('select 1 from subagents_talks where account_id = $1 limit 1', [accountId])).rows.length) await outbox.add(tx, CLOSED_TOPIC, newId('req'), { accountId })
     },
 
+    async settingsWritten(tx: Tx, accountId: AccountId, before: Settings, after: Settings): Promise<void> {
+      if (!store.on(accountId) || reachIn(before) === reachIn(after)) return
+      const { rows } = await tx.query<{ main: string }>("select distinct main_session as main from subagents_talks where account_id = $1 and (goes_on or shown::jsonb -> 0 ->> 'state' = 'stopped') order by main", [accountId])
+      await outbox.addAll(tx, TALKS_TOPIC, rows.map(({ main }) => ({ key: newId('req'), payload: { accountId, main } satisfies TalksChanged })))
+    },
+
     lookAgain,
 
     listen(): void {
@@ -221,6 +238,7 @@ export function createTalks({ platform: { db, clock, outbox }, store, records, r
     async removed(accountId: AccountId, session: string): Promise<void> {
       await db.tx(async tx => {
         await store.hold(tx, accountId, session)
+        if (await isThere(accountId, session, { tx })) return sign(tx, accountId, [session])
         const { rows } = await tx.query<{ asked: string }>('delete from subagents_talks where account_id = $1 and main_session = $2 returning asked_session as asked', [accountId, session])
         await sign(tx, accountId, rows.map(({ asked }) => asked))
       })

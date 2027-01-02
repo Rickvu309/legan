@@ -2,12 +2,13 @@ import type { AgentSession, WaitingAnswer, WaitingItem, WaitingText } from '../.
 import { isLive, latestRun } from '../../lib/agent/agentSession.ts'
 import { isOwnChat } from '../../lib/rights/rights.ts'
 import { getState, update, type AppState } from '../../lib/store.ts'
+import { paused } from './waitingActions.ts'
 import { insideTurn } from './messagesNow.ts'
 import type { Reason } from './threadVoice.ts'
 
 type Chat = Pick<AgentSession, 'id' | 'runs'> & { activities?: AgentSession['activities']; line?: WaitingItem[]; mine?: unknown }
 
-export type KnownText = { session: string; text?: string; files: string[]; id?: string; at: string; isNew?: boolean; insteadOf?: string[]; refused?: string; inside?: Pick<WaitingItem, 'state' | 'run' | 'notNow'> }
+export type KnownText = NonNullable<AppState['waitingTexts']>[string]
 
 export type Shown = WaitingItem & { isSending?: boolean }
 
@@ -26,7 +27,10 @@ export const knowText = (requestId: string, text: KnownText): void => keepText(r
 
 export const forgetText = (requestId: string): void => keepText(requestId, () => undefined)
 
-export const nowWaits = (requestId: string, { id, state, run, notNow }: WaitingAnswer): void => keepText(requestId, before => before && { ...before, id, isNew: true, ...((state === 'handed' || notNow) && { inside: { state: state === 'handed' ? state : 'waiting', ...(run && { run }), ...(notNow && { notNow }) } }) })
+export function nowWaits(requestId: string, { id, state, requestId: _requestId, ...more }: WaitingAnswer): void {
+  if (state === 'removed' || state === 'read' || state === 'started' || state === 'question') return forgetText(requestId)
+  keepText(requestId, before => before && !before.id ? { ...before, id, isNew: true, inside: { ...more, state } } : before)
+}
 
 export const readText = (session: string, item: Shown, { id, text, sent }: WaitingText): void => keepText(item.requestId, before => ({
   session, id, at: item.at, text, files: (sent.files ?? []).flatMap(({ name }) => name ?? []),
@@ -47,10 +51,10 @@ function tended(text: KnownText, requestId: string, chat: Chat | undefined): Kno
   const item = chat.line?.find(one => one.requestId === requestId)
   if (!item) return text.id && !text.isNew ? null : text
   const refused = refusedFor(item)
-  if (!text.isNew && text.refused === refused) return text
+  if (text.id === item.id && !text.isNew && text.refused === refused) return text
   const { text: words, refused: _refused, inside: _inside, ...others } = text
   const isStale = refused !== undefined && text.refused !== refused
-  return { ...others, isNew: false, files: isStale ? [] : text.files, ...(!isStale && words !== undefined && { text: words }), ...(refused !== undefined && { refused }) }
+  return { ...others, id: item.id, isNew: false, files: isStale ? [] : text.files, ...(!isStale && words !== undefined && { text: words }), ...(refused !== undefined && { refused }) }
 }
 
 export function tendLine(state: AppState): void {
@@ -69,18 +73,14 @@ export function lineOf(chat: Chat, { waitingTexts = {}, takenBack = [] }: Pick<A
 }
 
 const startsAfter = ({ interrupted, moving, reason }: AgentSession['runs'][number]): boolean =>
-  reason === 'withdrawn' || (!interrupted && moving?.state !== 'refused' && reason !== 'source_closed')
+  reason === 'withdrawn' || (!interrupted && moving?.state !== 'refused' && reason !== 'source_closed' && reason !== 'factory_access_lost')
 
 export function whyWaits(item: Shown, chat: Pick<Chat, 'runs'>, line: readonly Shown[]): { text: string; canSend: boolean } {
   if (item.isSending) return { text: 'Sending…', canSend: false }
   if (item.state === 'refused') return { text: `Not sent. ${item.says || 'Legan couldn’t start it.'}`, canSend: true }
   const run = latestRun(chat)
+  if (item.state === 'paused') return paused(item, run)
   if (run?.state === 'waiting_input') return { text: 'Waits until you answer.', canSend: false }
-  if (item.state === 'paused') {
-    if (item.reason === 'away') return { text: 'Waits, because Legan was away for a while. Send it if you still want it.', canSend: true }
-    const isBehind = line.slice(0, line.indexOf(item)).some(({ state }) => state === 'refused')
-    return { text: isBehind ? 'Waits, because a message before it wasn’t sent.' : 'Waits, because you stopped Legan.', canSend: true }
-  }
   if (isLive(run)) return { text: 'Waits until Legan is done.', canSend: false }
   const canSend = line.find(({ state }) => state === 'waiting') === item
   if (run?.state === 'lost') return { text: 'Waits, because the computer lost contact.', canSend }
@@ -91,7 +91,7 @@ export function whyWaits(item: Shown, chat: Pick<Chat, 'runs'>, line: readonly S
 
 export const othersLine = (count: number): string => (count === 1 ? 'A message waits.' : `${count} messages wait.`)
 
-const aloud = (text: string, count: number): string => (count === 1 ? text.replace(/^Waits/, 'Your message waits') : text.replace(/^Waits/, 'Your messages wait').replace('before it', 'before them').replace('Send it if you still want it', 'Send them if you still want them'))
+const aloud = (text: string, count: number): string => (count === 1 ? text.replace(/^Waits/, 'Your message waits') : text.replace(/^Waits/, 'Your messages wait').replace('before it', 'before them').replace('to start it', 'to start them').replace('to put it', 'to put them'))
 
 export function lineAloud(chat: Pick<Chat, 'runs'>, line: readonly Shown[]): Reason[] {
   const refused = line.filter(({ state }) => state === 'refused')
@@ -99,8 +99,11 @@ export function lineAloud(chat: Pick<Chat, 'runs'>, line: readonly Shown[]): Rea
   const [first] = waiting
   const text = first && whyWaits(first, chat, line).text
   const count = waiting.filter(item => whyWaits(item, chat, line).text === text).length
+  const message = first?.state === 'paused' && first.reason === 'stopped'
+    ? paused(first, latestRun(chat), count).text
+    : text?.startsWith('Waits') ? aloud(text, count) : null
   return [
     ...refused.map(({ requestId, reason, says }) => ({ key: `${requestId}\nrefused\n${reason}`, text: `A message wasn’t sent. ${says ?? ''}`.trim() })),
-    ...(text?.startsWith('Waits') && !refused.length ? [{ key: `${latestRun(chat)?.id}\n${text}`, text: aloud(text, count) }] : []),
+    ...(message && !refused.length ? [{ key: `${latestRun(chat)?.id}\n${text}`, text: message }] : []),
   ]
 }

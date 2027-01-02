@@ -1,9 +1,7 @@
-import { Suspense, lazy, useLayoutEffect, useMemo, useState, type MouseEvent, type ComponentProps, type ReactNode } from 'react'
+import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useState, type MouseEvent, type ComponentProps, type ReactNode } from 'react'
 import type { AgentRun } from '../../../../shared/index.ts'
 import { Button, Crumbs, Icon, Panel, SettingsCard, SettingsPage, SettingsRow, SettingsSection, confirmDialog, hasOpenLayer, useHotkey } from '../../design-system/index.ts'
-import { useAccounts } from '../../lib/accounts/accounts.ts'
 import { computersOf } from '../../lib/agent/computer.ts'
-import { docsUrl } from '../../lib/docs/docs.ts'
 import { api, type ApiError } from '../../lib/remote/index.ts'
 import { hrefTo, navigate } from '../../lib/router.ts'
 import { useOrder } from '../../lib/order/useOrder.ts'
@@ -13,18 +11,19 @@ import { factoryOn } from '../../lib/available.ts'
 import { useTime } from '../../lib/presentation.ts'
 import { recentText, whenText } from '../../lib/when.ts'
 import { happened, type Past } from './happened.ts'
-import { headlineOf } from './headline.ts'
 import { HubHome } from './hub.tsx'
 import { UsedHubPage } from './hubUsed.tsx'
 import { thisWeek } from './hubTokens.ts'
-import { Tokens, useHubWeek } from './hubUsage.tsx'
+import { Tokens, useHubWeek, type WeekRead } from './hubUsage.tsx'
 import { crumbLabel, removalText } from './hubFacts.ts'
 import { JOB_GROUPINGS, JOB_WORDS } from './jobTokens.ts'
-import { jobFocus, jobsOn, runningNow, type Job } from './jobs.ts'
-import { useMyComputers, useMyHubUses, useMyHubs } from './mine.ts'
-import { MODELS, ROUTER, computerPath, detailsMovedTo, hubPath, movedTo, usedHubPath } from './moved.ts'
+import { jobFocus, jobsOn, type Job } from './jobs.ts'
+import { useHomeHub, useMyComputers, useMyHubUses, useMyHubs, useSharedComputers } from './mine.ts'
+import { MODELS, ROUTER, computerPath, detailsMovedTo, hubPath, usedHubPath } from './moved.ts'
 import { OrderRows, openOrder } from './order/AtItsLimit.tsx'
 import { RouterSidebar } from './RouterSidebar.tsx'
+import { pointAt } from '../../lib/pointAt.ts'
+import { whenThere } from '../../lib/whenThere.ts'
 
 type Route = { params: Record<string, string>; query: Record<string, string>; path: string }
 
@@ -34,6 +33,7 @@ actions.sidebars['router'] = RouterSidebar
 actions.OrderRows = OrderRows
 actions.openOrder = openOrder
 
+const HomeScreen = lazy(() => import('./hubTable/HomeScreen.tsx').then(module => ({ default: module.HomeScreen })))
 const HubScreen = lazy(() => import('./hubTable/HubScreen.tsx').then(module => ({ default: module.HubScreen })))
 const HubHead = lazy(() => import('./hubTable/HubScreen.tsx').then(module => ({ default: module.HubHead })))
 
@@ -52,7 +52,7 @@ function restoreJobFocus(control: HTMLElement) {
   const link = row?.querySelector<HTMLElement>('.pc-link')
   const links = card && link ? [...card.querySelectorAll<HTMLElement>('.pc-link')] : []
   const heading = card?.closest('.setlist-section')?.querySelector<HTMLElement>('h2')
-  const page = card?.closest('.setlist-page')?.querySelector<HTMLElement>('h1')
+  const page = (card?.closest('.hubt') ?? card?.closest('.setlist-page'))?.querySelector<HTMLElement>('h1')
   return () => requestAnimationFrame(() => {
     if (control === link && row?.isConnected) return
     if (hasOpenLayer() || document.activeElement !== document.body && document.activeElement !== control) return
@@ -122,9 +122,7 @@ function useNewestEnd(): string {
   return useStore(s => (s.agentRuns ?? NONE).reduce((newest, { endedAt }: AgentRun) => endedAt && endedAt > newest ? endedAt : newest, ''))
 }
 
-function Work() {
-  const current = thisWeek()
-  const now = useHubWeek('', current, 'jobs', useNewestEnd())
+function Work({ current, now }: { current: string; now: WeekRead }) {
   const hub = [useMyHubs(), useMyHubUses()].some(hubs => hubs.length)
   return (
     <>
@@ -162,33 +160,43 @@ const AT: ComputersAt = {
   leaves: id => removalText(id, getState().hubs ?? NONE, getState().hubUses ?? NONE),
 }
 const COMPUTERS_AT: ComputersAt = { ...AT, part: 'computers' }
+const SHARED_AT: ComputersAt = { ...AT, part: 'shared' }
 const AI_AT: ComputersAt = { ...AT, part: 'ai' }
 const WORK_AT: ComputersAt = { ...AT, part: 'work' }
 const MODELS_AT: ComputersAt = { ...AT, part: 'models' }
 
-function Home({ Parts }: { Parts: NonNullable<typeof actions.Computers> }) {
-  const computers = useMyComputers()
-  const accounts = useStore(s => s.agentAccounts) ?? NONE
-  const running = useStore(s => runningNow(s.computers ?? NONE, s.agentRuns ?? NONE))
-  const { title, text } = headlineOf(computers, accounts, running, useAccounts())
-  const none = !computers.length
+function Home({ Parts, back }: { Parts: NonNullable<typeof actions.Computers>; back: string | null }) {
+  const none = !useMyComputers().length
+  const shared = useSharedComputers()
+  const hub = useHomeHub()
   const ran = useStore(s => !!s.agentRuns?.length)
+  const current = thisWeek()
+  const week = useHubWeek('', current, 'jobs', useNewestEnd())
+  const head = hub ? <Suspense fallback={null}><HubHead id={hub.machine} /></Suspense> : !none && <Button size="sm" icon="computerAdd" onClick={() => actions.addComputer?.()}>Add computer</Button>
   return (
-    <SettingsPage className="s-page" title={title} description={none ? <>{text} <a className="s-learn" href={docsUrl('connectComputer')} target="_blank" rel="noreferrer">Learn more</a></> : text}
-      actions={<Button kind={none ? 'primary' : 'secondary'} onClick={() => actions.addComputer?.()}>Add computer</Button>}>
-      {!none && (
-        <SettingsSection className="s-section" title="My computers">
-          <SettingsCard flush>
-            <Parts at={COMPUTERS_AT} id={null} />
-            <SettingsRow size="sm" to={MODELS} label="Models and permissions"><Icon name="chevronRight" /></SettingsRow>
-          </SettingsCard>
-        </SettingsSection>
-      )}
-      {!none && <Parts at={AI_AT} id={null} />}
-      {!none && <Parts at={WORK_AT} id={null} />}
-      <HubHome />
-      {(!none || ran) && <Work />}
-    </SettingsPage>
+    <Panel title="Router" actions={<>{back && <BackTo to={back} />}{head}</>}>
+      <Suspense fallback={<div aria-busy="true" />}>
+        <HomeScreen week={week}>
+          {(!none || ran || shared) && (
+            <SettingsPage className="s-page">
+              {!none && (
+                <SettingsSection className="s-section" title="My computers">
+                  <SettingsCard flush>
+                    <Parts at={COMPUTERS_AT} id={null} />
+                    <SettingsRow size="sm" to={MODELS} label="Models and permissions"><Icon name="chevronRight" /></SettingsRow>
+                  </SettingsCard>
+                </SettingsSection>
+              )}
+              <Parts at={SHARED_AT} id={null} />
+              {!none && <Parts at={AI_AT} id={null} />}
+              {!none && <Parts at={WORK_AT} id={null} />}
+              <HubHome />
+              <Work current={current} now={week} />
+            </SettingsPage>
+          )}
+        </HomeScreen>
+      </Suspense>
+    </Panel>
   )
 }
 
@@ -204,24 +212,36 @@ function HubScreenPage({ params: { id }, query }: Pick<Route, 'params' | 'query'
   )
 }
 
-function Router({ params, path }: Omit<Route, 'query'>) {
+const backOf = (query: Route['query']): string | null => query['back']?.startsWith('/factory/') ? query['back'] : null
+
+function BackTo({ to }: { to: string }) {
+  const project = useStore(s => s.projects.find(one => one.id === to.split('/')[2])?.name)
+  return <Button size="sm" icon="arrowLeft" to={to}>{project ? `Back to ${project}` : 'Back'}</Button>
+}
+
+function Router({ params, path, query }: Route) {
   const { id } = params
+  const back = backOf(query)
+  const pointed = query['at']
+  useEffect(() => {
+    if (pointed && id) whenThere('.s-panel h1', () => pointAt(pointed, '.s-panel'))
+  }, [pointed, id])
   const synced = useStore(s => computersOf(s).synced)
   const name = useStore(s => s.computers?.find(computer => computer.id === id)?.name)
   const owner = useStore(s => s.hubUses?.find(use => use.machine === id)?.name)
   const used = !!id && path === usedHubPath(id)
-  useHotkey('escape', () => navigate(ROUTER), { enabled: path !== ROUTER })
+  useHotkey('escape', () => navigate(back ?? ROUTER), { enabled: path !== ROUTER || !!back })
   const { Computers: Parts } = actions
   if (!Parts) return <Panel title="Router" aria-busy="true" />
+  if (path === ROUTER && synced) return <Home Parts={Parts} back={back} />
   let title: ReactNode = 'Router'
   if (path !== ROUTER) title = <Crumbs items={[{ label: 'Router', to: ROUTER }, { label: used ? crumbLabel(owner, 'of') : id ? name ?? 'Computer' : 'Models and permissions' }]} />
   return (
-    <Panel key={path} title={title} bodyClassName="s-panel">
+    <Panel key={path} title={title} bodyClassName="s-panel" actions={back && <BackTo to={back} />}>
       {used ? <UsedHubPage id={id} />
         : id ? <Parts at={AT} id={id} />
         : !synced ? <Parts at={AT} id={null} />
-          : path === MODELS ? <Parts at={MODELS_AT} id={null} />
-            : <Home Parts={Parts} />}
+          : <Parts at={MODELS_AT} id={null} />}
     </Panel>
   )
 }
@@ -230,8 +250,6 @@ function Moves({ to }: { to: string }) {
   useLayoutEffect(() => navigate(to, { replace: true }), [to])
   return <Panel title="Router" aria-busy="true" />
 }
-
-const Moved = ({ params }: Pick<Route, 'params'>) => <Moves to={movedTo(params)} />
 
 const HubDetailsMoved = ({ params: { id }, query: { part } }: Route) => <Moves to={detailsMovedTo(id!, part)} />
 
@@ -243,7 +261,4 @@ export const routes = [
   { path: '/router/hub/:id', area: 'router', layout: 'router', Component: HubScreenPage },
   { path: '/router/hub/:id/details', area: 'router', layout: 'router', Component: HubDetailsMoved },
   { path: '/router/used-hub/:id', area: 'router', layout: 'router', Component: Router },
-  { path: '/settings/agents/computer', area: 'router', Component: Moved },
-  { path: '/settings/computer', area: 'router', Component: Moved },
-  { path: '/settings/computer/:id', area: 'router', Component: Moved },
 ]

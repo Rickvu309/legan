@@ -7,8 +7,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { createApi, Unreachable } from '../api.mjs'
-import { MAX_FILE, withResult } from '../files.mjs'
+import { createApi, LeaseLost, Refused, Revoked, Unreachable } from '../api.mjs'
+import { FileChanged, MAX_FILE, withResult } from '../files.mjs'
 import { filesFirst } from '../files-first.mjs'
 import { doorTo } from './door-to.mjs'
 import { fakeToolUser } from './fake-tool-users.mjs'
@@ -136,7 +136,7 @@ test('a sending that takes too long or fails ends the call with a sentence, and 
   await assert.rejects(give('plan.md'), /couldn’t send .* within 0\.2 seconds\. So this call did nothing\. .*Legan has it when this turn ends\./)
   assert.ok(performance.now() - began < 2000)
   how = async () => { throw new Error('No.') }
-  await assert.rejects(give('plan.md'), /couldn’t send "plan\.md"\. So this call did nothing\. Try it again\./)
+  await assert.rejects(give('plan.md'), /couldn’t send "plan\.md", because this computer couldn’t read it \(Error\)\. So this call did nothing\. Try it again\./)
   how = async () => {}
   assert.deepEqual(filesIn(await give('plan.md')), ['file_one'])
   assert.equal(tries.length, 3)
@@ -149,6 +149,69 @@ test('a short break of the connection is tried once more, and another version th
   const moving = folder(t, { 'plan.md': 'one' }, { send: async () => ({ fileId: 'file_two', sha256: shaOf('two') }) })
   await assert.rejects(moving.give('plan.md'), /because something still writes to it\. So this call did nothing\./)
   assert.equal(moving.first.before('plan.md', shaOf('one')), null, 'the end of the turn does not take it for this version')
+})
+
+test('a file that changed while it was sent is sent once more as it is now, with the same call', async t => {
+  const tries = []
+  const { give, write } = folder(t, { 'plan.md': 'half', 'offer.md': 'other' }, { send: async ({ path, sha }) => {
+    tries.push([path, sha])
+    if (path === 'plan.md' && sha === shaOf('half')) {
+      write(path, 'whole')
+      throw new FileChanged('It changed.')
+    }
+    return { fileId: `file_${sha.slice(0, 8)}`, sha256: sha }
+  } })
+  assert.deepEqual(filesIn(await give('plan.md', 'offer.md')), [idOf('whole'), idOf('other')])
+  assert.deepEqual(tries.toSorted(), [['plan.md', shaOf('half')], ['offer.md', shaOf('other')], ['plan.md', shaOf('whole')]].toSorted())
+})
+
+test('a file that changes again in the second try is refused', async t => {
+  let n = 0
+  const moving = folder(t, { 'plan.md': 'one' }, { send: async ({ path }) => { moving.write(path, `version ${++n}`); throw new FileChanged('It changed.') } })
+  await assert.rejects(moving.give('plan.md'), /couldn’t send "plan\.md", because something still writes to it\. So this call did nothing\. Try it again\./)
+  assert.equal(n, 2)
+})
+
+test('a file that is gone for a moment, because a program saves it that way, goes along with the same call', async t => {
+  let n = 0
+  const one = folder(t, { 'plan.md': 'one' }, { send: async ({ path, sha }) => {
+    if (++n > 1) return { fileId: `file_${sha.slice(0, 8)}`, sha256: sha }
+    rmSync(join(one.cwd, path))
+    setTimeout(() => one.write(path, 'two'), 50)
+    throw Object.assign(new Error('No file.'), { code: 'ENOENT' })
+  } })
+  assert.deepEqual(filesIn(await one.give('plan.md')), [idOf('two')])
+  assert.equal(n, 2)
+})
+
+test('a file that is deleted while it is tried again is refused with that reason', async t => {
+  const one = folder(t, { 'plan.md': 'one' }, { send: async () => { rmSync(join(one.cwd, 'plan.md')); throw new FileChanged('It changed.') } })
+  await assert.rejects(one.give('plan.md'), /couldn’t send "plan\.md", because it was deleted or moved\./)
+})
+
+const REASONS = {
+  'this computer couldn’t reach Legan': () => new Unreachable('Gone.'),
+  'Legan had a problem of its own (error 500)': () => new Unreachable('Legan answered 500.', 500),
+  'Legan answered “A result file may be at most 50 MB.”': () => new Refused(413, 'file_too_large', 'A result file may be at most 50 MB.'),
+  'it was deleted or moved': () => new Error('It was deleted.', { cause: Object.assign(new Error('No file.'), { code: 'ENOENT' }) }),
+  'it is a link or not a plain file now': () => Object.assign(new Error('A link.'), { code: 'NOT_REAL' }),
+  'this computer couldn’t read it (EACCES)': () => Object.assign(new Error('Not allowed.'), { code: 'EACCES' }),
+}
+test('every refused sending says why, and the log of the computer has the error itself', async t => {
+  for (const [reason, error] of Object.entries(REASONS)) {
+    const lines = []
+    const { give } = folder(t, { 'plan.md': 'one' }, { log: line => lines.push(line), send: async () => { throw error() } })
+    const { message } = await give('plan.md').catch(caught => caught)
+    assert.ok(message.startsWith(`Legan couldn’t send "plan.md", because ${reason}. So this call did nothing. Try it again.`), message)
+    assert.deepEqual(lines, [`couldn’t send "plan.md" with a call: ${error().message}`])
+  }
+})
+
+test('when the turn is over or the computer is disconnected, the refusal asks for nothing that can’t work', async t => {
+  for (const [reason, error] of [['this computer is no longer connected to Legan', new Revoked('No.')], ['this turn is over for Legan', new LeaseLost('No.')]]) {
+    const { give } = folder(t, { 'plan.md': 'one' }, { send: async () => { throw error } })
+    await assert.rejects(give('plan.md'), { message: `Legan couldn’t send "plan.md", because ${reason}. So this call did nothing.` })
+  }
 })
 
 test('a file whose sending failed goes up again as it is now, also when it is back to what Legan had before', async t => {
@@ -171,7 +234,7 @@ test('a file whose sending failed goes up again as it is now, also when it is ba
 test('a file that Legan did not keep counts as not sent', async t => {
   let sha256 = ''
   const { give } = folder(t, { 'plan.md': 'one' }, { send: async ({ sha }) => ({ fileId: sha256 ? 'file_one' : 'not_kept', sha256: sha256 && sha }) })
-  await assert.rejects(give('plan.md'), /couldn’t send "plan\.md"\. So this call did nothing\./)
+  await assert.rejects(give('plan.md'), /couldn’t send "plan\.md", because Legan no longer takes files from this turn\. So this call did nothing\./)
   sha256 = 'kept'
   assert.deepEqual(filesIn(await give('plan.md')), ['file_one'])
 })

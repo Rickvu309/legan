@@ -26,6 +26,8 @@ const AS_BEFORE: Reach = { mode: 'work', web: true, projectFiles: 'all' }
 
 export const heldReach = (reach: Reach): Reach => (outsideRules.on || reach.mode === 'chat' ? reach : AS_BEFORE)
 
+export const losesWeb = ({ mode, web }: { mode: RunMode | null; web: boolean | null }, sawChats: boolean): boolean => !!web && (mode ?? 'outside') === 'outside' && sawChats
+
 export const needsClaude = (run: { work: unknown; mode: RunMode | null }): boolean =>
   outsideRules.on && !run.work && (run.mode ?? 'outside') === 'outside'
 

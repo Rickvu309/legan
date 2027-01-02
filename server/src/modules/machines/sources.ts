@@ -5,6 +5,7 @@ import type { AgentId, DetectedAccount, SourceComputer, SourceFacts, SourcePlace
 import type { AccountId, Queryable } from '../../platform/index.ts'
 import { needsCommand } from '../../platform/updates/updates.ts'
 import { isBehind, MARKS_FROM } from './install.ts'
+import type { CredentialKind } from './credential.ts'
 import type { Computer } from './store.ts'
 
 const WITH_A_TOKEN = new Set(['oauth_token', 'api_key', 'api_key_helper'])
@@ -35,7 +36,7 @@ export const sourceKey = ({ id, version, agent, mark }: SignInRow): string => (m
 
 export const holds = (row: SignInRow, key: string): boolean => sourceKey(row) === key || `${row.id}/${row.version}` === key
 
-export type SignInFacts = { id: string; version: number; machine: string; agent: AgentId; mark: string | null | undefined; label: string; on: boolean; refusal: WorkFailure | null; unnamed?: SourcePlace['unnamed'] | null; lostName?: true; buildRefusal: WorkFailure | null }
+export type SignInFacts = { id: string; version: number; machine: string; agent: AgentId; mark: string | null | undefined; label: string; credential?: CredentialKind; on: boolean; refusal: WorkFailure | null; unnamed?: SourcePlace['unnamed'] | null; lostName?: true; buildRefusal: WorkFailure | null }
 
 const REFUSED: Partial<Record<WorkFailure, SourceState>> = { account_signed_out: 'signed_out', account_expired: 'expired', account_changed: 'changed', account_disconnected: 'disconnected', account_unnamed: 'agent_not_ready' }
 
@@ -45,6 +46,11 @@ export const uncheckedAt = (computer: Computer, agent: AgentId): Pick<SourcePlac
   computer.agents.some(({ id, problem }) => id === agent && problem === 'unchecked') ? { unchecked: true } : {}
 
 export const commandAt = (computer: Computer): Pick<SourcePlace, 'needsCommand'> => (needsCommand(computer) ? { needsCommand: true } : {})
+
+const modelsAt = (computer: Computer, agent: string): Pick<SourcePlace, 'models'> => {
+  const models = computer.agents.find(({ id }) => id === agent)?.models
+  return models?.length ? { models } : {}
+}
 
 const checkingAt = (computer: Computer): Pick<SourceComputer, 'checking'> => {
   const checking = AGENT_IDS.filter(agent => uncheckedAt(computer, agent).unchecked)
@@ -69,15 +75,15 @@ export function placeState(computer: Computer, signIn: Pick<SignInFacts, 'agent'
 
 export function sourceFacts(computers: readonly Computer[], signIns: readonly SignInFacts[]): SourceFacts {
   return {
-    computers: computers.map(c => ({ id: c.id, name: c.name, owner: c.owner, state: computerState(c), repositories: c.repos?.filter(repo => !repo.problem).map(repo => repo.key) ?? [], ...checkingAt(c), ...signedOutAt(c) })),
+    computers: computers.map(c => ({ id: c.id, name: c.name, owner: c.planPerson ?? c.owner, ...(c.audience && { audience: c.audience }), ...(c.audience && c.audience.kind !== 'person' && { os: c.os, commands: c.commands, runnerVersion: c.runnerVersion, sharedLinux: c.sharedLinux ?? null, sharedAgentVersions: Object.fromEntries(c.agents.map(program => [program.id, program.version])) }), state: computerState(c), repositories: c.repos?.filter(repo => !repo.problem).map(repo => repo.key) ?? [], ...checkingAt(c), ...signedOutAt(c) })),
     places: computers.flatMap(computer => signIns.filter(signIn => signIn.machine === computer.id).map((signIn): SourcePlace => {
-      const { id, version, agent, label, on } = signIn
+      const { id, version, agent, label, on, credential } = signIn
       const state = placeState(computer, signIn, signIn.refusal)
       const old = state === 'agent_outdated' && { version: computer.agents.find(a => a.id === agent)?.version ?? null }
       const unmarked = !signIn.mark && label.includes('•') && isBehind(computer.runnerVersion ?? null, MARKS_FROM) && { unmarked: true }
       const off = signIn.refusal === 'account_disconnected' && { off: true as const }
       const unnamed = signIn.unnamed && signIn.refusal === 'account_unnamed' && state === 'agent_not_ready' && { unnamed: signIn.unnamed }
-      return { source: sourceKey(signIn), own: `${id}/${version}`, agent, label, machine: computer.id, machineName: computer.name, owner: computer.owner, state, buildState: placeState(computer, signIn, signIn.buildRefusal), on, ...off, ...old, ...unmarked, ...unnamed, ...uncheckedAt(computer, agent), ...commandAt(computer), shares: !!computer.proxy }
+      return { source: sourceKey(signIn), own: `${id}/${version}`, agent, label, machine: computer.id, machineName: computer.name, owner: computer.planPerson ?? computer.owner, ...(computer.audience && { audience: computer.audience }), ...(credential && { credential }), state, buildState: placeState(computer, signIn, signIn.buildRefusal), on, ...off, ...old, ...unmarked, ...unnamed, ...uncheckedAt(computer, agent), ...commandAt(computer), ...modelsAt(computer, agent), shares: !!computer.proxy }
     })),
   }
 }

@@ -1,8 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentSession, RunState, WaitingAnswer, WaitingItem, WaitingText } from '../../../../shared/index.ts'
-import { update } from '../../lib/store.ts'
+import type { AgentSession, Computer, RunState, WaitingAnswer, WaitingItem, WaitingText } from '../../../../shared/index.ts'
+import { getState, update } from '../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
+import { scriptWillRun } from './workTarget.ts'
 import { scriptRuns } from './replies.ts'
 
 const meta = { title: 'Pages/Work, messages that wait in line', id: 'pages-waiting-line', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
@@ -10,8 +11,8 @@ const meta = { title: 'Pages/Work, messages that wait in line', id: 'pages-waiti
 export default meta
 
 type Story = StoryObj<typeof meta>
-type Message = Partial<WaitingItem> & { text: string; files?: string[] }
-type Options = { end?: string; others?: boolean; holds?: boolean; edited?: boolean; remove?: 'started' | 'fails'; unread?: boolean; before?: string }
+type Message = Partial<WaitingItem> & { text: string; files?: string[]; model?: string }
+type Options = { choices?: boolean; end?: string; others?: boolean; holds?: boolean; edited?: boolean; remove?: 'started' | 'fails'; unread?: boolean; before?: string; answer?: Partial<WaitingItem>; onIssue?: boolean; ran?: string; model?: string }
 
 const ID = 'ses-trip'
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 18, 9, minute)).toISOString()
@@ -21,26 +22,34 @@ const LINE: Message[] = [{ text: TRAIN }, { text: PRICE, files: ['offers.xlsx'] 
 
 const EDITED = 'You already changed this message in another window. This text wasn’t sent.'
 
-const itemOf = ({ text: _text, files: _files, ...more }: Message, i: number): WaitingItem => ({ id: `wait-${i}`, requestId: `req-${i}`, at: at(3 + i), state: 'waiting', ...more })
+const itemOf = ({ text: _text, files: _files, model: _model, ...more }: Message, i: number): WaitingItem => ({ id: `wait-${i}`, requestId: `req-${i}`, at: at(3 + i), state: 'waiting', ...more })
 
 let asked: [what: string, id: string][] = []
+const DESK: Computer = { id: 'mach_desk', name: 'Desktop', os: 'Ubuntu 24.04', status: 'online', lastSeenAt: at(12), runnerVersion: '0.3.0', updateAvailable: false, agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: null }] }
+const OPUS = { agent: 'claude', machine: DESK.id, source: 'claude/mark/studio', model: 'opus' } as const
+let seen: WaitingItem | undefined
 let reads = 0
-let sent: { message: string; insteadOf?: string[]; waits?: boolean }[] = []
+let sent: { message: string; insteadOf?: string[]; waits?: boolean; run?: string; pick?: { model?: string | null } }[] = []
 
 const change = (line: (before: WaitingItem[]) => WaitingItem[], runs?: (before: AgentSession['runs']) => AgentSession['runs']) =>
   update(s => ({ agentSessions: s.agentSessions.map(one => (one.id === ID ? { ...one, line: line(one.line ?? []), ...(runs && { runs: runs(one.runs) }) } : one)) }))
 
-function open(state: RunState, messages: readonly Message[] = LINE, { end, others = false, holds = false, edited = false, remove, unread = false, before: first }: Options = {}) {
+function open(state: RunState, messages: readonly Message[] = LINE, { choices, end, others = false, holds = false, edited = false, remove, unread = false, before: first, answer, onIssue = false, ran = 'sonnet', model }: Options = {}) {
   const line = messages.map(itemOf)
   const textOf = (id: string): WaitingText => {
     const i = line.findIndex(one => one.id === id)
-    return { id, requestId: line[i]!.requestId, state: line[i]!.state, text: messages[i]!.text, sent: { files: (messages[i]!.files ?? []).map(name => ({ fileId: `file-${name}`, name, size: 2048 })) } }
+    return { id, requestId: line[i]!.requestId, state: line[i]!.state, text: messages[i]!.text, sent: { ...(choices && { pick: { ...OPUS, model: messages[i]!.model ?? OPUS.model }, agent: OPUS.agent, model: messages[i]!.model ?? OPUS.model, machineId: DESK.id }), files: (messages[i]!.files ?? []).map(name => ({ fileId: `file-${name}`, name, size: 2048 })) } }
   }
   return page('/work', {
     beforeEach: () => {
       asked = []
       sent = []
       reads = 0
+      seen = undefined
+      if (choices) scriptWillRun(async ({ pick }) => {
+        const changed = pick?.model === 'haiku'
+        return { chosen: pick ? { ...OPUS, model: pick.model ?? null, source: changed ? 'claude/mark/office' : OPUS.source, label: changed ? 'Office' : 'Studio', account: null, reason: 'picked', because: 'picked' } : null, waiting: null, refused: null }
+      })
       const start = async (input: { requestId: string; message: string; insteadOf?: string[]; waits?: boolean }) => {
         sent.push(input)
         if (holds) await new Promise(() => {})
@@ -49,13 +58,22 @@ function open(state: RunState, messages: readonly Message[] = LINE, { end, other
         change(before => [...before, { ...waiting, state: 'waiting', at: at(10) }])
         return { waiting }
       }
+      const toQuestion = async (run: string, { text, insteadOf, pick }: { text: string; insteadOf?: string[]; pick?: { model?: string | null } }) => {
+        sent.push({ message: text, ...(insteadOf && { insteadOf }), ...(pick && { pick }), run })
+        return { id: 'run-answer', state: 'queued' }
+      }
       const waiting = {
         read: async (id: string) => {
           if (unread) throw new Error('offline')
           return { ...textOf(id), ...(first && reads++ === 0 && { text: first }) }
         },
-        send: async (id: string): Promise<WaitingAnswer> => {
+        send: async (id: string, shown: WaitingItem): Promise<WaitingAnswer> => {
+          seen = shown
           asked.push(['send', id])
+          if (answer) {
+            change(before => before.map(one => (one.id === id ? { ...one, ...answer } : one)))
+            return { ...textOf(id), ...answer }
+          }
           change(before => before.map(one => (one.id === id ? { id, requestId: one.requestId, at: one.at, state: 'waiting' } : one)))
           return { ...textOf(id), state: 'waiting' }
         },
@@ -67,15 +85,17 @@ function open(state: RunState, messages: readonly Message[] = LINE, { end, other
           return { ...textOf(id), state: 'removed' }
         },
       }
-      scriptRuns({ start, stop: start, answer: start, rerun: start, waiting } as unknown as Parameters<typeof scriptRuns>[0])
-      return () => scriptRuns(null)
+      scriptRuns({ start, stop: start, answer: toQuestion, rerun: start, waiting } as unknown as Parameters<typeof scriptRuns>[0])
+      return () => { scriptRuns(null); if (choices) scriptWillRun(null) }
     },
     setup: () => {
+      const issue = onIssue ? getState().issues.find(one => one.team === 'mkt')!.id : null
       update(s => ({
+        ...(choices && { computers: [DESK] }),
         linesUp: true, waitingTexts: {}, takenBack: [], composerDrafts: {}, ...(others && { workspace: { ...s.workspace, isShared: true } }),
         agentSessions: [{
-          id: ID, title: 'Lên kế hoạch cho chuyến công tác tại Đà Nẵng', issue: null, document: null, project: null, creator: s.session.me, createdAt: at(0), seenAt: at(50), agent: 'claude', sessionId: ID, plan: null, folder: 'work-trip', line,
-          runs: [{ id: 'run-1', state, startedAt: at(0), claimedAt: at(0), ...(state !== 'running' && { endedAt: at(9) }), agent: 'claude', model: 'sonnet' }],
+          id: ID, title: 'Lên kế hoạch cho chuyến công tác tại Đà Nẵng', issue, ...(model && { model }), document: null, project: null, creator: s.session.me, createdAt: at(0), seenAt: at(50), agent: 'claude', sessionId: ID, plan: null, folder: 'work-trip', line,
+          runs: [{ id: 'run-1', state, startedAt: at(0), claimedAt: at(0), ...(state !== 'running' && { endedAt: at(9) }), agent: 'claude', model: ran }],
           activities: [
             { id: 'ask', runId: 'run-1', at: at(0), type: 'prompt', body: 'Plan the trip and compare the three hotel offers.' },
             { id: 'step', runId: 'run-1', at: at(1), type: 'action', action: { tool: 'Read', label: 'Read offers.pdf', detail: '', state: 'done' } },
@@ -83,7 +103,7 @@ function open(state: RunState, messages: readonly Message[] = LINE, { end, other
           ],
         }],
       }))
-      return '/work/' + ID
+      return issue ? '/issue/' + issue : '/work/' + ID
     },
   })
 }
@@ -136,7 +156,7 @@ export const Sends: Story = {
 }
 
 export const Edits: Story = {
-  ...open('running'),
+  ...open('running', LINE, { choices: true }),
   name: 'Edit puts a message back into the box, and sending it names what it replaces',
   play: async ({ canvasElement }) => {
     const c = await list(canvasElement)
@@ -145,8 +165,28 @@ export const Edits: Story = {
     await expect(await box(canvasElement)).toHaveFocus()
     await expect(within(canvasElement).getByText('offers.xlsx')).toBeVisible()
     await expect(c.queryByText(PRICE)).toBeNull()
+    const view = within(canvasElement)
+    await expect(await view.findByText('Uses Studio on Desktop')).toBeVisible()
+    await userEvent.click(await view.findByRole('button', { name: 'Model: Opus' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Haiku' }))
+    await expect(await view.findByText('Uses Office on Desktop')).toBeVisible()
     await userEvent.type(await box(canvasElement), ' In euros.{Enter}')
     await waitFor(() => expect(sent.map(({ message, insteadOf }) => [message, insteadOf])).toEqual([[`${PRICE} In euros.`, ['req-1']]]))
+    await expect(sent[0]).toMatchObject({ pick: { model: 'haiku', source: 'claude/mark/office', machine: DESK.id }, model: 'haiku', machineId: DESK.id })
+    await expect(await view.findByRole('button', { name: 'Model: Sonnet' })).toBeVisible()
+    await expect(view.queryByText('Uses Office on Desktop')).toBeNull()
+  },
+}
+
+export const EditKeepsDraft: Story = {
+  ...open('running', [{ text: PRICE }], { remove: 'fails' }),
+  name: 'Edit saves the draft before taking the message back',
+  play: async ({ canvasElement }) => {
+    const c = await list(canvasElement)
+    await userEvent.click(await button(c, 'Edit', PRICE))
+    await waitFor(() => expect(screen.getByText('Your draft is saved. Check the chat to see if the message still waits.')).toBeVisible())
+    await expect(await box(canvasElement)).toHaveValue(PRICE)
+    await expect(c.getByText(PRICE)).toBeVisible()
   },
 }
 
@@ -166,19 +206,19 @@ export const EditedElsewhere: Story = {
 }
 
 export const SentAfterStop: Story = {
-  ...open('stopping', [{ text: TRAIN, state: 'paused' }, { text: PRICE }]),
+  ...open('stopping', [{ text: TRAIN, state: 'paused', reason: 'stopped' }, { text: PRICE }]),
   name: 'What is sent after Stop starts by itself, and what waited before stays for the person',
   play: async ({ canvasElement }) => {
     const c = await list(canvasElement)
     await expect(await button(c, 'Send', TRAIN)).toBeVisible()
-    await expect(c.getByText('Waits, because you stopped Legan.')).toBeVisible()
+    await expect(c.getByText('Paused when you stopped Legan. Press Send to put it in line.')).toBeVisible()
     await expect(c.getByText('Waits until Legan is done.')).toBeVisible()
     await expect(c.getAllByRole('button', { name: /^Send:/ })).toHaveLength(1)
   },
 }
 
 export const RemovesByKeyboard: Story = {
-  ...open('running', [{ text: TRAIN }]),
+  ...open('running', [{ text: TRAIN }], { choices: true }),
   name: 'Remove by keyboard takes a message away at once, and Edit in the notice brings its words back',
   play: async ({ canvasElement }) => {
     const c = await list(canvasElement);
@@ -189,6 +229,8 @@ export const RemovesByKeyboard: Story = {
     await waitFor(() => expect(screen.getByText('Message removed')).toBeVisible())
     await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
     await waitFor(async () => expect(await box(canvasElement)).toHaveValue(TRAIN))
+    await expect(await within(canvasElement).findByText('Uses Studio on Desktop')).toBeVisible()
+    await expect(await within(canvasElement).findByRole('button', { name: 'Model: Opus' })).toBeVisible()
   },
 }
 
@@ -214,24 +256,25 @@ export const RemoveFails: Story = {
 }
 
 export const AfterStop: Story = {
-  ...open('stopped', LINE.map(one => ({ ...one, state: 'paused' as const })), { end: 'Stopped.' }),
+  ...open('stopped', LINE.map(one => ({ ...one, state: 'paused' as const, reason: 'stopped' })), { end: 'Stopped.' }),
   name: 'After Stop the messages wait for the person, and Send starts one',
   play: async ({ canvasElement }) => {
     const c = await list(canvasElement)
-    await expect(c.getAllByText('Waits, because you stopped Legan.')).toHaveLength(2)
+    await expect(c.getAllByText('Paused when you stopped Legan. Press Send to start it.')).toHaveLength(2)
     await userEvent.click(await button(c, 'Send', TRAIN))
     await waitFor(() => expect(asked).toEqual([['send', 'wait-0']]))
   },
 }
 
 export const AfterAWhileAway: Story = {
-  ...open('done', LINE.map(one => ({ ...one, state: 'paused' as const, reason: 'away' }))),
+  ...open('done', LINE.map(one => ({ ...one, state: 'paused' as const, reason: 'away', revision: '17' }))),
   name: 'After Legan was away for a while the messages wait for the person, and Send starts one',
   play: async ({ canvasElement }) => {
     const c = await list(canvasElement)
-    await expect(c.getAllByText('Waits, because Legan was away for a while. Send it if you still want it.')).toHaveLength(2)
+    await expect(c.getAllByText('Waits, because more than an hour passed. Press Send to start it.')).toHaveLength(2)
     await userEvent.click(await button(c, 'Send', TRAIN))
     await waitFor(() => expect(asked).toEqual([['send', 'wait-0']]))
+    await expect(seen).toMatchObject({ state: 'paused', reason: 'away', revision: '17' })
   },
 }
 
@@ -256,11 +299,11 @@ export const StoppedAloud: Story = {
     const said: string[] = []
     const listen = new MutationObserver(() => said.push(status.textContent))
     listen.observe(status, { childList: true, subtree: true, characterData: true })
-    change(before => before.map(one => ({ ...one, state: 'paused' })), runs => runs.map(run => ({ ...run, state: 'stopped', endedAt: at(9) })))
-    await expect(await c.findAllByText('Waits, because you stopped Legan.')).toHaveLength(2)
-    await waitFor(() => expect(status).toHaveTextContent('Your messages wait, because you stopped Legan.'))
+    change(before => before.map(one => ({ ...one, state: 'paused', reason: 'stopped' })), runs => runs.map(run => ({ ...run, state: 'stopped', endedAt: at(9) })))
+    await expect(await c.findAllByText('Paused when you stopped Legan. Press Send to start it.')).toHaveLength(2)
+    await waitFor(() => expect(status).toHaveTextContent('Your messages were paused when you stopped Legan. Press Send on a message to start it.'))
     listen.disconnect()
-    await expect(said.join(' ').match(/because you stopped Legan/g)).toHaveLength(1)
+    await expect(said.join(' ').match(/when you stopped Legan/g)).toHaveLength(1)
     await expect(canvasElement.querySelector('.ses-line [aria-live], .ses-line [role="status"]')).toBeNull()
   },
 }
@@ -278,12 +321,37 @@ export const QuoteClosed: Story = {
 }
 
 export const NotSent: Story = {
-  ...open('done', [{ text: TRAIN, state: 'refused', reason: 'file_not_found', says: 'One of the files is gone. Attach it again.' }, { text: PRICE, state: 'paused' }], { end: 'The plan is ready. The second hotel is the best offer.' }),
+  ...open('done', [{ text: TRAIN, state: 'refused', reason: 'file_not_found', says: 'One of the files is gone. Attach it again.' }, { text: PRICE, state: 'paused', reason: 'earlier_refused' }], { end: 'The plan is ready. The second hotel is the best offer.' }),
   name: 'A message that could not start says why, and the next one waits behind it',
   play: async ({ canvasElement }) => {
     const c = await list(canvasElement)
     await expect(c.getByText('Not sent. One of the files is gone. Attach it again.')).toBeVisible()
     await expect(c.getByText('Waits, because a message before it wasn’t sent.')).toBeVisible()
+  },
+}
+
+const GONE = 'One of the files is gone. Attach it again.'
+const COSTS = 'This account now costs money for each use. Press Send to use it.'
+
+export const RefusedAgain: Story = {
+  ...open('done', [{ text: TRAIN, state: 'refused', reason: 'file_not_found', says: GONE, revision: '17' }], { answer: { state: 'refused', reason: 'file_not_found', says: GONE, revision: '18' } }),
+  name: 'Send says the reason again when it is still the same',
+  play: async ({ canvasElement }) => {
+    const c = await list(canvasElement)
+    await userEvent.click(await button(c, 'Send', TRAIN))
+    await waitFor(() => expect(screen.getByText(GONE)).toBeVisible())
+    await expect(c.getByText(`Not sent. ${GONE}`)).toBeVisible()
+  },
+}
+
+export const CostsNow: Story = {
+  ...open('done', [{ text: TRAIN, state: 'paused', reason: 'stopped' }], { answer: { state: 'refused', reason: 'costs_now', says: COSTS, revision: '18' } }),
+  name: 'Send says it when the account now costs money',
+  play: async ({ canvasElement }) => {
+    const c = await list(canvasElement)
+    await userEvent.click(await button(c, 'Send', TRAIN))
+    await waitFor(() => expect(screen.getByText(COSTS)).toBeVisible())
+    await expect(c.getByText(`Not sent. ${COSTS}`)).toBeVisible()
   },
 }
 
@@ -294,6 +362,69 @@ export const DuringAQuestion: Story = {
     const c = await list(canvasElement)
     await expect(c.getByText('Waits until you answer.')).toBeVisible()
     await expect(c.queryByRole('button', { name: /^Send/ })).toBeNull()
+  },
+}
+
+export const EditedDuringAQuestion: Story = {
+  ...open('waiting_input', [{ text: TRAIN }], { choices: true, end: 'Which day do you want to travel?' }),
+  name: 'Edit while Legan asks something says that the words go as the answer',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await button(await list(canvasElement), 'Edit', TRAIN))
+    await waitFor(async () => expect(await box(canvasElement)).toHaveValue(TRAIN))
+    await expect(await within(canvasElement).findByText('Legan asked you a question. Your edited message goes to Legan as the answer.')).toBeVisible()
+    await expect(await within(canvasElement).findByText('Uses Studio on Desktop')).toBeVisible()
+  },
+}
+
+export const EditedAnswerLeaves: Story = {
+  ...open('waiting_input', [{ text: TRAIN }], { choices: true, end: 'Which day do you want to travel?' }),
+  name: 'An edited message sent as the answer takes the place of the old one',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await button(await list(canvasElement), 'Edit', TRAIN))
+    await waitFor(async () => expect(await box(canvasElement)).toHaveValue(TRAIN))
+    await userEvent.type(await box(canvasElement), '{Enter}')
+    await waitFor(() => expect(sent).toEqual([{ message: TRAIN, insteadOf: ['req-0'], pick: OPUS, run: 'run-1' }]))
+    await waitFor(() => expect(within(canvasElement).queryByText(/goes to Legan as the answer/)).toBeNull())
+  },
+}
+
+const ASKS = 'Which day do you want to travel?'
+
+export const AnswerWithAnotherModel: Story = {
+  ...open('waiting_input', [], { choices: true, end: ASKS, onIssue: true, ran: 'opus', model: 'haiku' }),
+  name: 'On a work item, an answer with another model names it above the box',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText('Your reply goes to Haiku. Opus did the work so far.')).toBeVisible()
+    const reply = within(canvasElement.querySelector<HTMLElement>('.ses-reply-box')!)
+    await userEvent.type(reply.getByRole('textbox'), 'On Monday.')
+    await userEvent.click(reply.getByRole('button', { name: 'Reply' }))
+    await waitFor(() => expect(sent).toEqual([{ message: 'On Monday.', pick: { agent: 'claude', model: 'haiku' }, run: 'run-1' }]))
+  },
+}
+
+export const EditedAnswerWithAnotherModel: Story = {
+  ...open('waiting_input', [{ text: TRAIN, model: 'haiku' }], { choices: true, end: ASKS, onIssue: true, ran: 'opus' }),
+  name: 'On a work item, an edited answer with another model names it above the box',
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).queryByText(/^Your reply goes to/)).toBeNull()
+    await userEvent.click(await button(await list(canvasElement), 'Edit', TRAIN))
+    await expect(await within(canvasElement).findByText('Your reply goes to Haiku. Opus did the work so far.')).toBeVisible()
+    await expect(within(canvasElement).getByText('Legan asked you a question. Your edited message goes to Legan as the answer.')).toBeVisible()
+  },
+}
+
+export const TwoEdits: Story = {
+  ...open('running', [{ text: TRAIN }, { text: PRICE, files: ['offers.xlsx'], model: 'haiku' }], { choices: true }),
+  name: 'A second edit joins the first, and the AI that the box shows stays',
+  play: async ({ canvasElement }) => {
+    const c = await list(canvasElement)
+    await userEvent.click(await button(c, 'Edit', TRAIN))
+    await waitFor(async () => expect(await box(canvasElement)).toHaveValue(TRAIN))
+    await userEvent.click(await button(c, 'Edit', PRICE))
+    await waitFor(async () => expect(await box(canvasElement)).toHaveValue(`${PRICE}\n\n${TRAIN}`))
+    await waitFor(() => expect(screen.getByText('Both messages are in the reply box now. They go together, with the AI that the box shows.')).toBeVisible())
+    await expect(within(canvasElement).getByText('offers.xlsx')).toBeVisible()
+    await expect(await within(canvasElement).findByRole('button', { name: 'Model: Opus' })).toBeVisible()
   },
 }
 

@@ -45,7 +45,7 @@ const account = (id: string, machine: string): AgentAccount => ({ id, machine, a
 const shows = (changes: Partial<Computer>, others: Computer[] = [], path = PATH) => page(path, { setup: () => update({ computers: [{ ...STUDIO, ...changes }, ...others] }) })
 const region = async (canvasElement: HTMLElement, name: string) => within(await within(canvasElement).findByRole('region', { name }))
 const rowOf = (c: ReturnType<typeof within>, label: string) => c.getByText(label).closest('.setlist-row') as HTMLElement
-const NO_WORK = 'Legan doesn’t start work on Windows yet'
+const NO_WORK = 'Legan can’t work on Windows yet'
 const noWork = async (c: ReturnType<typeof within>) => { await c.findByText(NO_WORK); return NO_WORK }
 const greenMarks = (root: Element) => [...root.querySelectorAll('.pc-state')].filter(state => /^(Ready|Online|Shared|Connected)$/.test(state.textContent))
 const noAddress = (root: HTMLElement) => expect(root.textContent).not.toContain('100.64')
@@ -220,7 +220,7 @@ export const ComputerOffline: Story = {
   name: 'One computer, offline',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await expect(await c.findByText('macOS 16.2. Offline, last seen 2 hours ago. Wake it, or start Legan on it again.')).toBeVisible()
+    await expect(await c.findByText('macOS 16.2. Offline, last seen 2 hours ago. Wake it up, or start Legan there.')).toBeVisible()
     await expect(c.getByText('Work you start can run here once it’s online.')).toBeVisible()
     await offline(canvasElement, DETAILS)
     await expect(c.getAllByText('Was installed')).toHaveLength(2)
@@ -353,7 +353,7 @@ export const ComputerWindows: Story = {
   name: 'One computer, Windows',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await expect(rowOf(c, await noWork(c))).toHaveTextContent('Use a Mac or a Linux computer.')
+    await expect(rowOf(c, await noWork(c))).toHaveTextContent('Add a Mac or a Linux computer.')
     await expect(c.queryByRole('switch', { name: 'Take new work' })).toBeNull()
     const run = await region(canvasElement, 'What it can run')
     for (const label of ['Claude Code', 'Codex']) await expect(rowOf(run, label)).toHaveTextContent(/Version [0-9.]+\.\s*Installed$/)
@@ -545,7 +545,7 @@ export const ComputerWindowsWithoutFactory: Story = {
   name: 'One computer, Windows, the software factory is off',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await expect(rowOf(c, await noWork(c))).toHaveTextContent('Use a Mac or a Linux computer.')
+    await expect(rowOf(c, await noWork(c))).toHaveTextContent('Add a Mac or a Linux computer.')
     await expect(c.queryByRole('switch', { name: 'Take new work' })).toBeNull()
     const run = await region(canvasElement, 'What it can run')
     for (const label of ['Claude Code', 'Codex']) await expect(rowOf(run, label)).toHaveTextContent(/Version [0-9.]+\.\s*Installed$/)
@@ -558,7 +558,7 @@ export const ComputerWindowsWithoutFactory: Story = {
 export const ComputerWorstCaseAt320: Story = { ...inFrame('pages--computer-worst-case', 320, 'One computer at 320 pixels'), name: 'One computer, worst case at 320 px', play: fits('pages--computer-worst-case', LONG) }
 
 const LONG_VIETNAMESE = 'Máy tính xách tay của phòng thiết kế và truyền thông, tầng hai, trụ sở Thành phố Hồ Chí Minh'
-const NEXT = ' It takes the next version by itself when it’s online and no Legan work runs on it. You don’t need to do anything.'
+const NEXT = ' It updates by itself when it’s online and no Legan work runs there. You don’t need to do anything.'
 const notTaken = (why: NonNullable<Computer['notTaken']>['why'], name: string, title: string, says: string): Story => {
   const computer = { name: LONG_VIETNAMESE, runnerVersion: '0.2.170', updateAvailable: true, notTaken: { version: '0.2.171', why } }
   return {
@@ -605,10 +605,10 @@ const needsCommand = (os: string, updateCommand: string, name: string): Story =>
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await expect(await c.findByText('This update needs a command')).toBeVisible()
-    await expect(c.getByText('Runner 0.2.171 comes with a newer Node.js, which this computer can’t install by itself. To update, run this command on it while no Legan work runs there. Until then it goes on with 0.2.170.')).toBeVisible()
+    await expect(c.getByText('Runner 0.2.171 comes with a newer Node.js, which this computer can’t install on its own. To update, run this command on it while no Legan work runs there. Until then it goes on with 0.2.170.')).toBeVisible()
     await expect(canvasElement.querySelector('.pc-terminal .cblock')).toHaveTextContent(updateCommand)
     await expect(c.getByText(`Legan on ${LONG_VIETNAMESE} is out of date. Run the command for the update on that computer, then its accounts show here.`)).toBeVisible()
-    await expect(canvasElement.textContent).not.toMatch(/Update available|by itself when/)
+    await expect(canvasElement.textContent).not.toMatch(/Update available|on its own when/)
   },
 })
 
@@ -644,10 +644,10 @@ export const ComputersList: Story = {
     }
     await line('Studio Mac', 'Online', 'macOS 16.2, 2 repositories, 1 account connected')
     await line('Build box', 'Online', 'Ubuntu 24.04, no repositories yet, no account connected')
-    await line('Front desk', 'Online', 'Windows 11. Legan doesn’t start work on Windows yet.')
+    await line('Front desk', 'Online', 'Windows 11. Legan can’t work on Windows yet.')
     await expect((await c.findByRole('link', { name: /^Front desk/ })).querySelectorAll('.pc-state .tone-review')).toHaveLength(0)
     await expect((await c.findByRole('link', { name: /^Build box/ })).querySelectorAll('.pc-state .tone-review')).toHaveLength(1)
-    await line('Máy của Tuấn', 'Offline', 'Last seen 2 hours ago. Wake it, or start Legan on it again.')
+    await line('Máy của Tuấn', 'Offline', 'Last seen 2 hours ago. Wake it up, or start Legan there.')
     await line('Meeting room', 'Paused', 'Paused. Running work finishes. Nothing new starts here.')
     await line('Laptop', 'Not ready', 'Ubuntu 24.04, Claude Code not installed, Codex not signed in')
     await line('New Mac', 'Offline', 'Not connected yet')
@@ -969,5 +969,47 @@ export const ComputerGrokSavedDefault: Story = {
     await userEvent.keyboard('{Enter}')
     await expect(await screen.findByRole('menuitemradio', { name: 'Grok Build' })).toHaveAttribute('aria-disabled', 'true')
     await expect(screen.getByRole('menuitemradio', { name: 'Codex' })).not.toHaveAttribute('aria-disabled', 'true')
+  },
+}
+
+const SLOW = 'Codex 0.177.3 on Linux needs 2 seconds longer to end its work when it uses Legan’s tools. Version 0.178.0 and newer don’t. On that computer, run:'
+const onLinux = (subagentsHere: boolean, version = '0.177.3') => page(PATH, {
+  setup: () => update({ subagentsHere, computers: [{ ...STUDIO, name: 'Build box', os: 'Ubuntu 24.04', agents: STUDIO.agents.map(agent => agent.id === 'codex' ? { ...agent, version } : agent) }] }),
+})
+
+export const ComputerCodexEndsSlowly: Story = {
+  ...onLinux(true),
+  name: 'One computer, its Codex needs longer to end and an update helps',
+  play: async ({ canvasElement }) => {
+    const row = rowOf(await region(canvasElement, 'What it can run'), 'Codex')
+    await expect(row).toHaveTextContent(SLOW)
+    await expect(within(row).getByRole('button', { name: 'Copy npm install -g @openai/codex@latest' })).toBeVisible()
+    await expect(row.querySelector('.pc-state')).toHaveTextContent(/^(Ready|Installed)$/)
+    await expect(row.querySelector('.pc-problem')).toBeNull()
+    update({ subagentsHere: false })
+    await waitFor(() => expect(row).not.toHaveTextContent('longer'))
+    update({ subagentsHere: true })
+    await waitFor(() => expect(row).toHaveTextContent(SLOW))
+  },
+}
+
+export const ComputerCodexEndsSlowlyOnAPhone: Story = {
+  ...inFrame('pages--computer-codex-ends-slowly', 320, 'One computer whose Codex needs an update, on a phone'),
+  name: 'One computer, its Codex needs longer to end, on a phone',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--computer-codex-ends-slowly', found => found.querySelector('.pc-detail .pc-run'))
+    const chip = doc.querySelector('.pc-detail .pc-run .btn')!
+    await expect(chip.getBoundingClientRect().right).toBeLessThanOrEqual(320)
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(320)
+  },
+}
+
+export const ComputerCodexNew: Story = {
+  ...onLinux(true, '0.178.0'),
+  name: 'One computer, its Codex ends at once',
+  play: async ({ canvasElement }) => {
+    const row = rowOf(await region(canvasElement, 'What it can run'), 'Codex')
+    await expect(row).toHaveTextContent('Version 0.178.0')
+    await expect(row).not.toHaveTextContent('longer')
   },
 }

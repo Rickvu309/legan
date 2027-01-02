@@ -57,7 +57,7 @@ Each AI here can start sub-agents and be one. Any of them can start any other.
 | --- | --- |
 | **Claude Code** | On macOS and Linux |
 | **Codex** | On macOS and Linux |
-| **Grok Build** | On Linux, after you chose it once yourself |
+| **Grok Build** | On Linux, once you’ve used it in a chat or while it’s a default in Router |
 | <When open="ownSources">**Your own address or a local model**</When> | <When open="ownSources">With Claude Code or Codex, on macOS and Linux</When> |
 
 Legan doesn't start work on a Windows computer yet, so no sub-agent runs there. Grok Build can't take text or files from someone else.
@@ -99,12 +99,13 @@ The main chat lists them under **Sub-agents**, each with its AI, its computer an
 | **3 sub-agents at once** in a chat | The agent waits until one has ended. |
 | **10 sub-agents** for one request | The agent does the rest itself, or asks you to go on. |
 | **20 messages** for one request, to sub-agents and your other chats together | The agent finishes with what it has, or asks you to go on. |
+| **5 messages** that wait for one sub-agent | The agent waits until the sub-agent has read one, or goes on without sending more. |
 
 The first task of a sub-agent doesn't count as a message. Your next message starts a new count.
 
 ## What it costs
 
-Each sub-agent uses the plan of its own AI, so your plans are used up faster. The main chat shows the tokens of the request. To use less, ask for fewer, or write "Don't use sub-agents."
+Each sub-agent uses the plan of its own AI, so your plans are used up faster. The main chat shows the tokens that it and its sub-agents used. Other chats are not counted. To use less, ask for fewer, or write "Don't use sub-agents."
 
 A new sub-agent uses an account that can cost money for each use only if you chose it next to **Sub-agents** in **Router**, or if the main chat already runs on it. Naming it in a message isn't enough.
 

@@ -192,7 +192,7 @@ export function serverOn(platform: TestPlatform, { isNewer = false } = {}): Serv
       if (rowCount) await at.reached('marked')
     }, inside),
   }
-  const calls = createCalls({ platform: { ...platform, db: seen }, records, runs: work, grants: looking, identity: handleOf(identity), factory: handleOf(factory), log }, tools)
+  const calls = createCalls({ platform: { ...platform, db: seen }, records, runs: work, grants: looking, factory: handleOf(factory), log }, tools)
   const made: Server['made'] = async (place, tool) => {
     if (tool === 'run') return (await work.latest(place)).length
     if (tool === 'papers') return (await records.list<string>(place, 'documents')).filter(({ data }) => data?.['project'] === 'launch').length

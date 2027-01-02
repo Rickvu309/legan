@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { canInvite, hasMemberAddress, leavingBehind, memberAction, memberContact, membershipError } from './membership.ts'
+import { canInvite, hasMemberAddress, leavingBehind, memberAction, memberContact, membershipError, roleWords } from './membership.ts'
 
 test('the Owner keeps the role and other people can leave on their own row', () => {
   for (const role of ['Owner', 'Admin', 'Member'] as const) {
@@ -23,7 +23,7 @@ test('departure names the teams and projects losing their lead and private teams
 })
 
 test('each membership refusal has a short explanation', () => {
-  assert.deepEqual([403, 404, 503].map(status => membershipError({ status })), ['You can’t make this change.', 'Membership unavailable.', 'Nothing changed. Try again.'])
+  assert.deepEqual([403, 404, 503].map(status => membershipError({ status })), ['You can’t make this change.', 'Member not found. Reload the page.', 'Nothing changed. Try again.'])
 })
 
 test('a colleague with only a name appears in Members, search, CSV, profile and access', () => {
@@ -51,4 +51,16 @@ test('the invite window checks known addresses even with a name-only member firs
   const people = [{ name: 'Colleague' }, { name: 'Owner', email: 'Owner@example.test' }]
   assert.equal(hasMemberAddress(people, 'new@example.test'), false)
   assert.equal(hasMemberAddress(people, 'owner@example.test'), true)
+})
+
+test('a refused Factory change says why in plain words', () => {
+  assert.equal(membershipError({ status: 403, code: 'factory_closed' }), 'Members of this workspace can’t have Factory yet.')
+  assert.equal(membershipError({ status: 400, code: 'factory_for_members' }), 'The Owner and Admins always have Factory.')
+})
+
+test('an Admin manages people and teams, and only the Owner changes workspace settings', () => {
+  assert.equal(roleWords('Admin'), 'Can invite people, change roles, remove members and manage teams.')
+  assert.match(roleWords('Owner')!, /Only the Owner changes workspace settings/)
+  for (const role of ['Admin', 'Member', 'Guest']) assert.doesNotMatch(roleWords(role)!, /settings/, role)
+  assert.match(roleWords('Member')!, /open teams/)
 })

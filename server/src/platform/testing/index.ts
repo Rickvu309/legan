@@ -27,6 +27,7 @@ export { intervals } from '../every.ts'
 export { diskFileStore } from '../files.ts'
 export { memoryMail, type MemoryMail } from '../mail.ts'
 export { inThisOrder, untilWaiting } from './holding.ts'
+export { deadlocksIn, meetAtWrite } from './meeting.ts'
 export { assertLinearWork } from './work.ts'
 export { countAccount, emptyRows, eraseAccount, keptTables, ownsAddress, rehearseAccount, type EraseOptions } from '../erase.ts'
 
@@ -333,6 +334,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     ownOrigins: [TEST_SITE_ORIGIN, ...Object.values(apps)],
     ...options.addresses,
     invitesOpenFor: new Set(),
+    factoryMembersFor: new Set(),
     factoryBuilders: builders,
     factoryLimitHold: options.limitHold ?? new Set(),
     windowsTries,

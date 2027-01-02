@@ -1,6 +1,7 @@
+import { requireFactory } from './access.ts'
 import { z } from 'zod'
 import { HttpError, newId, type AccountId, type Tx } from '../../platform/index.ts'
-import type { AgentStep, GuidanceNote, ReviewFinding, SpecProposal, WorkAttempt, WorkOrderStage, WorkReview } from '../../../../shared/index.ts'
+import type { AgentStep, PullRequest, GuidanceNote, ReviewFinding, SpecProposal, WorkAttempt, WorkOrderStage, WorkReview } from '../../../../shared/index.ts'
 import type { Actor, Builder } from './actor.ts'
 import { stepOf, versionTextOf } from './agentSteps.ts'
 import { body, criteria, longText, oneRecord, recordId, requestId, title } from './content.ts'
@@ -8,6 +9,7 @@ import type { Factory, Lane, WithActions } from './context.ts'
 import { prepareText, requireSafeText } from './deliveries.ts'
 import { isReplaced } from './diff.ts'
 import { attemptsOf, factIn, listed, type FactOf, type Facts } from './feedback.ts'
+import { keepPicks, picks } from './githubReviews.ts'
 import { gapsOf } from './gaps.ts'
 import { gapWords } from './pullRequest.ts'
 import { markOf } from './revisions.ts'
@@ -29,6 +31,7 @@ const reviewInput = z.object({
   changesShown: z.boolean(),
   note: longText.transform(text => text.trim()).default(''),
   criteria: z.array(verdict).max(100).refine(list => new Set(list.map(item => item.id)).size === list.length, 'A criterion has two verdicts.').default([]),
+  github: picks.optional(),
   change: change.optional(),
   lesson: z.string().trim().min(1).max(1000).optional(),
 })
@@ -42,13 +45,20 @@ type ReviewInput = Omit<z.infer<typeof reviewInput>, 'acceptUnproved'> & { accep
 const CLOSED: Partial<Record<WorkOrderStage, (key: string) => string>> = {
   canceled: key => `${key} is canceled. Reopen it before you review it.`,
   delivering: key => `${key} is being delivered. Wait for it to end, then decide.`,
-  delivered: key => `${key} is already delivered. Make a new work order for more changes.`,
+}
+
+const deliveredRefusal = (key: string, pull: PullRequest | null, decision: ReviewInput['decision']): string => {
+  if (decision === 'accepted' || !pull) return `${key} is already delivered. Make a new work order for more changes.`
+  if (pull.state === 'merged') return `Pull request #${pull.number} was merged. Make a new work order for more changes.`
+  if (pull.state === 'closed') return `Pull request #${pull.number} was closed. Open it again on GitHub, or make a new work order.`
+  if (pull.lost) return `Pull request #${pull.number} has commits you did not accept. Make a new work order for more changes.`
+  return `${key} is already delivered. Make a new work order for more changes.`
 }
 
 export const COLLECTION = { requirement: 'requirements', blueprint: 'blueprints' } as const
 
-const findingsOf = ({ decision, note, criteria: verdicts, change: proposed, lesson }: ReviewInput): ReviewFinding[] => [
-  ...(decision === 'changes_requested' && (note || verdicts.some(item => item.verdict !== 'met')) ? ['defect' as const] : []),
+const findingsOf = ({ decision, note, criteria: verdicts, github, change: proposed, lesson }: ReviewInput): ReviewFinding[] => [
+  ...(decision === 'changes_requested' && (note || github || verdicts.some(item => item.verdict !== 'met')) ? ['defect' as const] : []),
   ...(proposed ? ['changed_understanding' as const] : []),
   ...(lesson ? ['lesson' as const] : []),
 ]
@@ -93,8 +103,16 @@ export function createReviewSteps(factory: Factory): ReviewSteps {
     const order = await orders.lock(tx, accountId, orderId)
     await store.tell(tx, accountId, 'workOrders', [orderId])
     const attempt = await need(tx, accountId, 'workAttempts', attemptId)
-    const closed = CLOSED[order.stage]
-    if (closed) throw new HttpError(409, `work_order_${order.stage}`, closed(order.key))
+    const latest = order.latestDelivery ? await records.get(accountId, 'workDeliveries', order.latestDelivery, { tx }) : null
+    await requireFactory(records, tx, by, [order.project, attempt.project])
+    const pull = latest?.data?.pullRequest ?? null
+    const openPull = order.stage === 'delivered' && input.decision === 'changes_requested' && latest?.data?.attempt === attempt.id && pull?.state === 'open' && !pull.lost
+    if (order.stage === 'delivered') {
+      if (!openPull) throw new HttpError(409, 'work_order_delivered', deliveredRefusal(order.key, pull, input.decision))
+    } else {
+      const closed = CLOSED[order.stage]
+      if (closed) throw new HttpError(409, `work_order_${order.stage}`, closed(order.key))
+    }
     if (order.latestAttempt !== attempt.id && !isLastFinished(attempt, await attemptsOf(records, tx, accountId, order, ['order', 'n', 'state']))) throw new HttpError(409, 'attempt_superseded', `Attempt ${order.attempts} is newer. Review that one.`)
     if (attempt.state !== 'done') throw new HttpError(409, 'attempt_not_finished', `Attempt ${attempt.n} didn’t finish, so there is nothing to review yet.`)
     if (attempt.review !== input.after) throw new HttpError(409, 'review_changed', `Attempt ${attempt.n} was reviewed meanwhile. Read that review, then decide.`)
@@ -117,6 +135,8 @@ export function createReviewSteps(factory: Factory): ReviewSteps {
     const at = now()
     const agent = stepOf(records, by)?.agent
     const reviewId = id('rvw')
+    if (input.github && !openPull) throw new HttpError(409, 'feedback_changed', 'Choose items on an open pull request when requesting changes.')
+    const githubCount = input.github && pull && await keepPicks(factory, tx, accountId, by.person, attempt, pull.number, reviewId, input.github)
     const n = (await listed(records, tx, accountId, 'workReviews', { fields: ['order'] })).filter(item => item.order === order.id).length + 1
     const proposal = input.change ? await propose(tx, accountId, attempt, input.change) : null
     let guidance: GuidanceNote | null = null
@@ -125,7 +145,8 @@ export function createReviewSteps(factory: Factory): ReviewSteps {
       await store.put(tx, accountId, 'guidanceNotes', guidance.id, guidance)
     }
     const written: WorkReview = {
-      id: reviewId, order: order.id, attempt: attempt.id, n, decision: input.decision, findings, note: input.note, unproved,
+      ...(githubCount && { githubCount }),
+      id: reviewId, project: order.project, order: order.id, attempt: attempt.id, n, decision: input.decision, findings, note: input.note, unproved,
       criteria: input.criteria.map(item => ({ id: item.id, verdict: item.verdict, ...(item.note && { note: item.note }) })),
       proposal: proposal?.id ?? null, guidance: guidance?.id ?? null, at, by: by.person, ...(agent && { agent }),
     }
@@ -144,6 +165,7 @@ export function createReviewSteps(factory: Factory): ReviewSteps {
     const accountId = actor.workspace
     await records.mutate(accountId, ORIGIN, [], { tx })
     const spec = await store.require(accountId, COLLECTION[kind], of, tx)
+    if (spec.data.project !== proposal.project) throw notFound()
     if (markOf(spec.data) !== mark) throw new HttpError(409, 'spec_changed', `${spec.data.key} changed since you opened this. Read it again, then accept.`)
     const requirements = 'approved' in spec.data ? (await revisions.latest(tx, accountId, of))?.requirements ?? [] : []
     const agent = stepOf(records, actor)?.agent

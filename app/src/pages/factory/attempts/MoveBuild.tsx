@@ -7,10 +7,10 @@ import { factoryApi } from '../api.ts'
 import { isRefusal, refusalOf } from '../kit/refusal.ts'
 import { ReasonButton } from '../kit/ReasonButton.tsx'
 import { BuildWith, TargetNote } from '../target/BuildWith.tsx'
-import { sentPick } from '../target/clicks.ts'
+import { isDefaultModel, sentPick } from '../target/clicks.ts'
 import { otherPlace } from '../target/target.ts'
 import { useTarget, useTargetFacts } from '../target/useTarget.ts'
-import { canCancel, isOnTheMove } from './move.ts'
+import { canCancel, isOnTheMove, moveSubject } from './move.ts'
 import { cancelBuildMove } from './runApi.ts'
 import { useSend } from './useSend.ts'
 
@@ -64,6 +64,7 @@ function MoveDialog({ order, attempt, close }: Build & { close: () => void }) {
   const [error, setError] = useState('')
   const to = state.computer?.computer.name ?? 'the other computer'
   const computers = useStore(s => s.computers)
+  const defaults = useStore(s => s.computer?.models)
   const [warned, setWarned] = useState(false)
   const loses = warned || attempt.state !== 'queued' && isApart(attempt) && ![from, attempt.target.accountMachine].every(id => computers?.some(one => one.id === id && handsOver(one)))
   const same = machine === from && account === attempt.target.account && model === attempt.target.model
@@ -72,8 +73,8 @@ function MoveDialog({ order, attempt, close }: Build & { close: () => void }) {
     if (!machine || !account) return
     setError('')
     const source = state.account?.account.source
-    send(`move:${attempt.id}:${machine}:${account}:${model ?? ''}`, async requestId => {
-      await factoryApi().moveAttempt(attempt.id, { requestId, machine, account, model, ...(source && { pick: sentPick(source, { machine, model }, target.clicked) }), ...(loses && { withoutCode: true }) })
+    send(moveSubject(attempt, { machine, account, model }), async requestId => {
+      await factoryApi().moveAttempt(attempt.id, { requestId, machine, account, model, ...(source && { pick: sentPick(source, { machine, model }, target.clicked, !target.modelClicked && isDefaultModel(model, state.account?.account.agent, defaults)) }), ...(loses && { withoutCode: true }) })
       close()
     }, problem => {
       if (isRefusal(problem) && problem.code === 'code_stays') setWarned(true)
@@ -107,7 +108,7 @@ export function MoveActs({ attempt }: { attempt: WorkAttempt }) {
   const { moving } = attempt
   const { busy, send } = useSend(moving?.state)
   const failed = (error: unknown) => void toast(refusalOf(error), { tone: 'error' })
-  if (canCancel(attempt)) return <Button loading={busy} onClick={() => send(`move-cancel:${attempt.run}`, () => cancelBuildMove(attempt.run), failed)}>Cancel the move</Button>
+  if (canCancel(attempt)) return <Button loading={busy} onClick={() => send(`move-cancel:${attempt.run}`, () => cancelBuildMove(attempt.run, moving?.id), failed)}>Cancel the move</Button>
   if (moving?.state !== 'starting') return null
   return <Button loading={busy} onClick={() => send(`move-fresh:${attempt.id}`, requestId => factoryApi().moveFresh(attempt.id, { requestId }), failed)}>{`Start fresh on ${moving.computer}`}</Button>
 }

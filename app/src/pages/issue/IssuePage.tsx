@@ -175,7 +175,7 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
   const buildChoice = runModel({ target: runTarget.target, agentIds: runTarget.agentIds, issue, issueSession: session, record })
   const { agent: buildAgent, model: buildModel } = buildChoice
   const pickBuild = (agent: AgentId, model: string) => beforeBuild(id, agent, () => {
-    patch('issues', id, { build: { agent, model, at: new Date().toISOString() } })
+    patch('issues', id, { build: { agent, model, usualModel: false, at: new Date().toISOString() } })
     if (session && (latestRun(session)?.agent ?? session.agent) === agent) setSessionModel(session.id, model)
   })
   const tooled = canUseTools() && canUseAgent && canAgentRead(issue)

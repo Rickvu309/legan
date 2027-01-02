@@ -36,7 +36,7 @@ const plain: Pick<ActionLog, 'once'> = {
 const partsOf = (now: Grant | null, notes: LogFields[] = []) => {
   const told = async (_tx: Tx, id: string) => (id === grant.id ? now : null)
   const log = createLog({ write: line => void notes.push(JSON.parse(line) as LogFields) })
-  return { platform: { config: { edgeSecret: null }, db, log } as unknown as Platform, grants: { look: told, hold: told }, records: { hasWritten: async () => false, hasWrittenElsewhere: async () => false, watchWrites: async () => ({ written: async () => [], tried: () => [] }) } as unknown as Parts['records'], runs: {} as Parts['runs'], identity: { opensOwn: async () => true }, factory: { lock: async () => {} } }
+  return { platform: { config: { edgeSecret: null }, db, log } as unknown as Platform, grants: { look: told, hold: told }, records: { mayUseFactory: async () => true, hasWritten: async () => false, hasWrittenElsewhere: async () => false, watchWrites: async () => ({ written: async () => [], tried: () => [] }) } as unknown as Parts['records'], runs: {} as Parts['runs'], factory: { lock: async () => {} } }
 }
 
 function setup(now: Grant | null, given: Grant = grant, signal: AbortSignal = new AbortController().signal) {
@@ -94,7 +94,7 @@ test('a Factory tool asks again in its transaction whether the Factory is open t
     answer: async () => ({ text: 'Planned', data: {} }),
   }
   const own = { ...grant, person: grant.workspace }
-  const calls = createCalls({ ...partsOf(own), identity: { opensOwn: async () => false }, log: plain }, [plan])
+  const calls = createCalls({ ...partsOf(own), records: { ...partsOf(own).records, mayUseFactory: async () => false }, log: plain }, [plan])
   assert.deepEqual(await calls.use(own, 'plan', { request_id: 'r-1' }, new AbortController().signal), NO_TOOL)
   assert.deepEqual(wrote, [])
 })

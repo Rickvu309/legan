@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { globSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import type { PullRequest, TestCase, TestResult, TestRun, WorkDelivery, WorkOrder, WorkOrderStage } from '../../../../../shared/index.ts'
+import type { PullRequest, TestCase, TestResult, TestRun, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage } from '../../../../../shared/index.ts'
 import { data } from '../demo.ts'
 import { mayHaveChanged } from '../delivery/duePulls.ts'
 import { orderStep } from '../docs/nextStep.ts'
@@ -62,12 +62,21 @@ test('a failed test is back on Home when its fix was canceled or closed, and in 
   assert.equal(where(stage => comesToNothing({ stage })), 'canceled closed')
 })
 
-test('a closed pull request is shown as closed, blocks what waits for it, and is only asked about again where the order still reads Delivered', () => {
-  assert.equal(where(stage => changeOf(orderAt(stage), [delivery]).state === 'closed'), 'closed delivered')
+test('a closed pull request is shown as closed in every stage but canceled, blocks what waits for it, and is only asked about again where the order still reads Delivered', () => {
+  assert.equal(where(stage => changeOf(orderAt(stage), [delivery]).state === 'closed'), where(stage => stage !== 'canceled'))
   const waits = (stage: WorkOrderStage) => waitingOn([sample.id], new Map([[sample.id, orderAt(stage)]]), [delivery]).map(waitingWords)
   assert.deepEqual(waits('closed'), ['#7 was closed without being merged'])
   assert.equal(where(stage => waits(stage).length === 0), 'canceled')
   assert.equal(where(stage => mayHaveChanged({ stage }, delivery)), 'delivered')
+})
+
+test('an open pull request is checked while the work order is not delivering or canceled', () => {
+  const open = { ...delivery, pullRequest: { ...PULL, state: 'open' as const } }
+  assert.equal(where(stage => mayHaveChanged({ stage }, open)), where(stage => stage !== 'canceled' && stage !== 'delivering'))
+  const merged = { ...delivery, pullRequest: { ...PULL, state: 'merged' as const } }
+  assert.equal(needsYou(homeOf([orderAt('delivered')], { deliveries: [merged] })).length, 0)
+  const attempt = { id: 'a', order: sample.id, onto: { number: 7, head: 'h' } } as WorkAttempt
+  assert.equal(needsYou(homeOf([{ ...orderAt('accepted'), latestAttempt: 'a' }], { attempts: [attempt] }))[0]?.step, 'Update the pull request')
 })
 
 test('Home uses the same delivery for a lost commit and the work waiting for it', () => {
@@ -89,7 +98,7 @@ test('what a person can do follows the stage', () => {
   assert.equal(where(stage => !mayArchiveOrder(stage)), 'delivering needs_input queued running')
   assert.equal(where(mayChangeTarget), 'changes_requested closed delivery_failed draft failed ready')
   assert.equal(where(stage => stageIs(stage, 'delivery')), 'accepted closed delivered delivering delivery_failed')
-  assert.equal(where(stage => stageIs(stage, 'openResult')), 'accepted delivered delivering delivery_failed review')
+  assert.equal(where(stage => stageIs(stage, 'openResult')), 'accepted changes_requested delivered delivering delivery_failed review')
   assert.equal(where(stage => stageIs(stage, 'reviewLocked')), 'canceled delivered delivering')
   const blueprint = { ...all.blueprints[0]!, approved: null }
   const proposal = { state: 'accepted', kind: 'blueprint', of: blueprint.id, revision: 99 } as Parameters<typeof nextStepOf>[0]

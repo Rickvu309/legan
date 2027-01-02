@@ -1,3 +1,4 @@
+import { projectsOf } from './access.ts'
 import { randomBytes } from 'node:crypto'
 import { setImmediate as pause } from 'node:timers/promises'
 import { z } from 'zod'
@@ -291,6 +292,16 @@ type SuggestionSteps = {
   undo(tx: Tx, actor: Actor, decision: string): Promise<void>
 }
 
+const decisionOf = async (tx: Tx, { workspace, person }: Actor, id: string) => {
+  const { rows: [row] } = await tx.query<{ undo: Done; undone_at: Date | null }>(
+    'select undo, undone_at from factory_decisions where account_id = $1 and id = $2 and coalesce(person, account_id) = $3',
+    [workspace, id, person],
+  )
+  if (!row) throw notFound()
+  return row
+}
+
+
 export function createSuggestionSteps(factory: Factory): SuggestionSteps {
   const { platform, records, store, revisions } = factory
   const now = () => platform.clock.now().toISOString()
@@ -300,9 +311,43 @@ export function createSuggestionSteps(factory: Factory): SuggestionSteps {
     return found?.data && !found.deleted ? ({ ...found.data, id } as FactorySuggestion) : null
   }
 
+  const projectsOfSuggestions = async (tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<string[]> => {
+    const waiting = new Set(ids)
+    const seen = new Set<string>()
+    const projects = new Set<string>()
+    for (const candidate of waiting) {
+      seen.add(candidate)
+      const suggestion = await read(tx, accountId, candidate)
+      if (!suggestion) {
+        if (ids.includes(candidate)) throw notFound()
+        continue
+      }
+      const { kind, of, made, record, tests, project } = suggestion
+      if (!project) throw notFound()
+      projects.add(project)
+      const references = [
+        [COLLECTION[kind], of], [COLLECTION[kind], made], [COLLECTION[kind], record?.parent], ['blueprints', record?.blueprint],
+        ...(record?.requirements ?? []).map(id => ['requirements', id]),
+        ...(record?.blockedBy ?? []).map(id => ['workOrders', id]),
+        ...(record?.checks ?? []).map(({ requirement }) => ['requirements', requirement]),
+        ...(tests?.cases ?? []).map(id => ['testCases', id]),
+      ] as const
+      const linked = references.flatMap(([collection, id]) => {
+        if (!id) return []
+        if (isSuggestionId(id)) {
+          if (!seen.has(id)) waiting.add(id)
+          return []
+        }
+        return [[collection!, id] as const]
+      })
+      for (const linkedProject of await projectsOf(records, tx, accountId, { linked })) projects.add(linkedProject)
+    }
+    return [...projects]
+  }
+
   const about: SuggestionSteps['about'] = async (tx, accountId, ids) => {
     const found = await records.list(accountId, SUGGESTIONS, { tx, ids: [...ids], fields: ['kind', 'of', 'made'] })
-    const named: Record<string, readonly string[]> = { [SUGGESTIONS]: ids }
+    const named: Record<string, readonly string[]> = { [SUGGESTIONS]: ids, projects: await projectsOfSuggestions(tx, accountId, ids) }
     for (const [kind, collection] of KINDS) {
       const linked = found.flatMap(({ data }) => (data?.kind === kind ? [data.of, data.made].filter(id => typeof id === 'string') : []))
       if (linked.length) named[collection] = (await records.list(accountId, collection, { tx, ids: linked, fields: ['project'] })).flatMap(({ id, data, deleted }) => (data && !deleted ? [id] : []))
@@ -482,7 +527,7 @@ export function createSuggestionSteps(factory: Factory): SuggestionSteps {
 
   const decide: SuggestionSteps['decide'] = async (tx, actor, decision, asked) => {
     const accountId = actor.workspace
-    const id = actor.agent ? newId('dcs', platform.clock.now().getTime()) : asked.requestId
+    const id = actor.agent || actor.person !== accountId ? newId('dcs', platform.clock.now().getTime()) : asked.requestId
     const items = asked.items.map((item): DecideAsk => ({ suggestion: item.suggestion, ...(item.changes && { changes: item.changes }), ...(item.seen && { seen: item.seen }) }))
     const done: Done = { texts: [], made: [], settled: [] }
     await records.mutate(accountId, ORIGIN, [], { tx })
@@ -507,7 +552,7 @@ export function createSuggestionSteps(factory: Factory): SuggestionSteps {
     }
     for (const { from, ...change } of kept.accepted) await writeVersions(factory, tx, accountId, { ...change, reason: 'suggestion', by: from?.by ?? 'legan', agent: from?.agent, acceptedBy: actor.person, restoredFrom: null })
     for (const item of done.made) item.rev = (await store.require(accountId, COLLECTION[item.kind], item.id, tx)).rev
-    if (done.settled.length) await tx.query('insert into factory_decisions (account_id, id, undo, created_at) values ($1, $2, $3, $4)', [accountId, id, JSON.stringify(done), platform.clock.now()])
+    if (done.settled.length) await tx.query('insert into factory_decisions (account_id, id, undo, created_at, person) values ($1, $2, $3, $4, $5)', [accountId, id, JSON.stringify(done), platform.clock.now(), actor.person])
     return items.flatMap(item => results.get(item) ?? []).map(result => ({ decision: id, ...result }))
   }
 
@@ -529,9 +574,7 @@ export function createSuggestionSteps(factory: Factory): SuggestionSteps {
     const accountId = actor.workspace
     const agent = stepOf(records, actor)?.agent
     await records.mutate(accountId, ORIGIN, [], { tx })
-    const { rows } = await tx.query<{ undo: Done; undone_at: Date | null }>('select undo, undone_at from factory_decisions where account_id = $1 and id = $2', [accountId, id])
-    const [row] = rows
-    if (!row) throw notFound()
+    const row = await decisionOf(tx, actor, id)
     if (row.undone_at) return
     const { texts, made, settled } = row.undo
     for (const { kind, id: of, after } of texts) {

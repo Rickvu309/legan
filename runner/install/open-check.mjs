@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { createInterface } from 'node:readline'
+import { readJsonLines } from '../json-lines.mjs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { claudeArgs } from '../agents.mjs'
 import { startKept } from '../launch.mjs'
@@ -15,6 +15,7 @@ const ARRIVES_MS = 700
 const STARTS_MS = 3000
 const QUESTIONS = 4
 const STOPS = 2
+const TIMED = 9
 const parsed = text => { try { return JSON.parse(text) } catch { return null } }
 const midway = text => `${MIDWAY}\n\n${text}`
 const times = (body, text) => JSON.stringify(body?.messages ?? []).split(JSON.stringify(text).slice(1, -1)).length - 1
@@ -36,7 +37,7 @@ async function work({ program, home, folder, name, isOpen, prompt, steps, text, 
   const input = isOpen ? openInput({ stdin: child.stdin, words: CLAUDE_OPEN, onState: (id, state) => { run.states.push(`${id} ${state}`); run.messages.set(id, { ...run.messages.get(id), state }) }, onWrite: (uuid, id) => { if (id) run.messages.set(id, { state: 'taken', uuid }); else run.opening = uuid } }) : null
   run.input = input
   run.stop = () => kept.stop(input.leave())
-  createInterface({ input: child.stdout }).on('line', line => {
+  readJsonLines(child.stdout, line => {
     input?.hear(line)
     const event = parsed(line)
     if (event?.type === 'system' && event.subtype === 'init') {
@@ -66,6 +67,25 @@ async function cutShort({ program, base, folder, name, text, hold }) {
   const next = await work({ ...each, name: `${name}-next`, isOpen: false, from: run.sessionId, prompt: 'NEXT-REQUEST' })
   const [body] = next.bodies
   return { state, states: run.states, isAsked: JSON.stringify(run.bodies).includes('NOT-THE-ANSWER'), knowsRequest: JSON.stringify(body?.messages ?? []).includes('FIRST-REQUEST'), knowsMessage: JSON.stringify(body?.messages ?? []).includes('NOT-THE-ANSWER'), knowsQuestion: times(body, 'LEGAN_QUESTION: Which one?') === 1, code: next.code, wrong: next.wrong }
+}
+
+async function timed({ program, base, folder }) {
+  const home = join(base, 'timed')
+  mkdirSync(home)
+  const waits = []
+  let from = 0
+  const run = await work({
+    program, home, folder, name: 'timed', isOpen: true, prompt: 'FIRST-REQUEST Ask.',
+    hold({ input }) {
+      if (from) waits.push(performance.now() - from)
+      if (waits.length === TIMED) return
+      from = performance.now()
+      input.say({ id: `timed-${waits.length}`, text: `TIMED-${waits.length}.` })
+    },
+  })
+  const last = run.bodies.at(-1)
+  const isWhole = run.code === 0 && waits.length === TIMED && run.bodies.length === TIMED + 1 && waits.every((_, i) => times(last, midway(`TIMED-${i}.`)) === 1)
+  return { isWhole, waits: waits.map(Math.round), median: Math.round(waits.toSorted((a, b) => a - b)[Math.floor(waits.length / 2)]), code: run.code, wrong: run.wrong, requests: run.bodies.length }
 }
 
 async function main() {
@@ -123,6 +143,9 @@ async function main() {
   row('the chat’s own file names what was read', JSON.stringify(told) === JSON.stringify({ read: ['clear', 'own', 'model'], unread: ['back'], unclear: [] }), told)
   const [one, two] = open.results.map(outputOf)
   row('the counts of each model are a running total', one === 2 && two === 3, [one, two])
+  const time = await timed({ program, base, folder })
+  row('each message that is sent as an answer ends reaches the AI service once', time.isWhole, time)
+  console.log(`time  from the input to the AI service: ${time.waits.join(', ')} ms, median ${time.median} ms`)
   const cut = []
   const leaves = async ({ input }) => {
     input.say({ id: 'left', text: 'NOT-THE-ANSWER' })

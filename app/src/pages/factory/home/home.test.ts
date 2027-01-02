@@ -267,12 +267,12 @@ test('a work order in line asks for nothing, unless only the person can end its 
 })
 
 test('a work order that left the line asks for its own next step, also while it waits for another one', () => {
-  const line: WorkOrder['line'] = { press: 'p', at: '', why: { kind: 'refused', reason: 'connection_ended', text: 'No.' }, left: true }
+  const lineEnded: WorkOrder['lineEnded'] = { kind: 'refused', reason: 'connection_ended', text: 'No.' }
   const before = demo.workOrders[0]!
   const step = (extra: Partial<WorkOrder>) => needsYou(facts({ orders: [before, { ...order, ...extra }], blueprints: [] })).filter(one => one.id === order.id).map(one => one.step)
-  assert.deepEqual(step({ stage: 'ready', line }), ['Build it'])
-  assert.deepEqual([step({ stage: 'ready', blockedBy: [before.id] }), step({ stage: 'ready', blockedBy: [before.id], line })], [[], ['Build it']])
-  assert.deepEqual(step({ stage: 'delivery_failed', repository: 'github.com/k/p', line }), ['Deliver it again'])
+  assert.deepEqual(step({ stage: 'ready', lineEnded }), ['Build it'])
+  assert.deepEqual([step({ stage: 'ready', blockedBy: [before.id] }), step({ stage: 'ready', blockedBy: [before.id], lineEnded })], [[], ['Build it']])
+  assert.deepEqual(step({ stage: 'delivery_failed', repository: 'github.com/k/p', lineEnded }), ['Deliver it again'])
 })
 
 test('accepted work that only a new build can deliver asks for a build', () => {

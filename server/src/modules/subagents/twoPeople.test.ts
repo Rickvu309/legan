@@ -162,7 +162,7 @@ for (const isAsking of [true, false]) test(`a question that is open while the ch
   }
   await calm(s)
   assert.deepEqual(await wakesOf(s, main), [])
-  const { brings } = createWakeUp({ ...s, ai: createAi(s), store: createStore(s.platform), askAgain: async () => {}, endNotTaken: async () => {} })
+  const { brings } = createWakeUp({ ...s, ai: createAi(s), store: createStore(s.platform), askAgain: async () => {}, endNotTaken: async () => {}, endOver: async () => {}, mayRead: async () => {} })
   const found = await s.platform.db.tx(tx => brings.ready({ accountId: s.me, sessionId: main.sessionId, person: other, documentId: null, repeats: null }, 'all', tx))
   assert.deepEqual([found?.carries, JSON.stringify(found).includes('SECRET-700')], [[], false])
   assert.equal((await asksOf(s, main)).length, 1)

@@ -8,7 +8,7 @@ import './join.css'
 type Api = ReturnType<typeof createAuthApi.invitations>
 type Inbox = Exclude<Awaited<ReturnType<Api['list']>>, null | 'expired'>
 type Invitation = Inbox['invitations'][number]
-type Account = { email: string; onChangeEmail: () => void; busy?: boolean }
+type Account = { email: string; onChangeEmail: () => void; busy?: boolean; only?: boolean }
 type Props = Account & {
   inbox: Inbox
   list?: Api['list']
@@ -18,16 +18,16 @@ type Props = Account & {
   onCreate?: (notice: string) => void
 }
 
-export function SignedInAs({ email, onChangeEmail, busy }: Account) {
-  return <Stack gap={1} align="center" className="join-account">
+export function SignedInAs({ email, onChangeEmail, busy, only = false }: Account) {
+  return <Stack gap={only ? 4 : 1} align="center" className={only ? undefined : 'join-account'}>
     {email && <Text as="p" tone="muted">Signed in as <bdi>{email}</bdi></Text>}
-    <Button kind="ghost" disabled={busy} onClick={onChangeEmail}>Use another email</Button>
+    <Button kind={only ? 'secondary' : 'ghost'} disabled={busy} onClick={onChangeEmail}>Use another email</Button>
   </Stack>
 }
 
-function description({ inviter, role }: Invitation) {
-  const article = role === 'Admin' ? 'an' : 'a'
-  return inviter ? <><bdi>{inviter}</bdi> invited you as {article} {role}.</> : `You’re invited as ${article} ${role}.`
+function description({ inviter, role, factory }: Invitation) {
+  const as = `${role === 'Admin' ? 'an' : 'a'} ${role}${factory ? ' with Factory' : ''}`
+  return inviter ? <><bdi>{inviter}</bdi> invited you as {as}.</> : `You’re invited as ${as}.`
 }
 
 export function Join({ inbox, list, answer, leave, onCreate, onExpired, email, onChangeEmail }: Props) {
@@ -108,7 +108,7 @@ export function Join({ inbox, list, answer, leave, onCreate, onExpired, email, o
     setBusy(null)
     if (result.status === 'invalid') return setError(result.message)
     if (result.status === 'failed' || result.status === 'busy') {
-      setNotice(result.status === 'busy' ? 'Workspace busy. Try again.' : 'Couldn’t answer. Try again.')
+      setNotice(result.status === 'busy' ? 'Workspace busy. Try again.' : 'Couldn’t send your answer. Try again.')
       return
     }
     const next = (updated?.invitations ?? items).filter(item => item.id !== selected.id)
@@ -144,6 +144,6 @@ export function Join({ inbox, list, answer, leave, onCreate, onExpired, email, o
       <Stack as="span" gap={1}><bdi>{item.workspace}</bdi><Text tone="muted">{description(item)}</Text></Stack>
     </Button>)}
     {onCreate && <Button kind="ghost" disabled={!!busy} onClick={() => onCreate('')}>Create a workspace</Button>}
-    <SignedInAs email={email} onChangeEmail={onChangeEmail} busy={!!busy} />
+    <SignedInAs email={email} onChangeEmail={onChangeEmail} busy={!!busy} only={!items.length} />
   </Stack>
 }

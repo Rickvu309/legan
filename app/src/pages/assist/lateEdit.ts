@@ -1,7 +1,9 @@
 import type { WaitingText } from '../../../../shared/index.ts'
 import { toast } from '../../design-system/index.ts'
-import { ApiError } from '../../lib/remote/index.ts'
+import { ApiError, flushDrafts } from '../../lib/remote/index.ts'
 import { getState, type AppState } from '../../lib/store.ts'
+import { TOGETHER } from './joinChoices.ts'
+import { extrasOf } from './keptExtras.ts'
 import { putBackOnce, storedDraft } from './putBackOnce.ts'
 import { backToBox, replyDraftKey } from './replies.ts'
 import { hasRun } from './waitingLine.ts'
@@ -44,13 +46,37 @@ export function leaveEdit(requestId: string, read: Read): void {
 }
 
 export function putInBox(session: string, { text, sent, insteadOf }: Pick<WaitingText, 'text' | 'sent'> & { insteadOf: string[] }): void {
-  backToBox(session, {
+  const { pick, agent, model, machineId, issueId, documentId, projectId } = sent
+  const original = { ...(pick && { pick }), ...(agent && { agent }), ...(model !== undefined && { model }), ...(machineId !== undefined && { machineId }), ...(issueId !== undefined && { issueId }), ...(documentId !== undefined && { documentId }), ...(projectId !== undefined && { projectId }) }
+  const isOtherAi = backToBox(session, {
     text, quote: null,
     with: {
       quoted: (sent.quote ?? []).map(({ run, document }) => ({ ...(run && { runId: run }), ...(document && { documentId: document }) })),
-      sources: sent.sources, addedByHand: sent.addedByHand, files: sent.files, insteadOf,
+      sources: sent.sources, addedByHand: sent.addedByHand, files: sent.files, insteadOf, original,
     },
   })
+  if (isOtherAi) toast(TOGETHER)
+}
+
+export async function editWaiting(session: string, item: Pick<WaitingText, 'id' | 'requestId'>, read: Read, remove: Read, focus: () => void): Promise<void> {
+  const { id, requestId } = item
+  const message = await read(id).catch(() => null)
+  if (!message || !['waiting', 'paused', 'refused'].includes(message.state)) {
+    toast(message ? 'This message has changed. Check the chat before editing it.' : 'Legan couldn’t load the message. Try again.')
+    return
+  }
+  forgetEdit(requestId)
+  const before = getState().waitingTexts?.[requestId]?.insteadOf ?? []
+  if (!extrasOf(replyDraftKey(session)).insteadOf?.includes(requestId)) putInBox(session, { ...message, insteadOf: [...before, requestId] })
+  focus()
+  if (!flushDrafts()) {
+    toast('The browser couldn’t save this draft. The message is still in the chat.')
+    return
+  }
+  const result = await remove(id).catch(() => null)
+  if (!result) toast('Your draft is saved. Check the chat to see if the message still waits.')
+  else if (result.state !== 'removed') toast('Your draft is saved. Check the chat before sending it again.')
+  else if (message.withoutQuotes) toast(LEFT_OUT)
 }
 
 async function finish(requestId: string, { session, insteadOf }: Edit, back: WaitingText): Promise<void> {

@@ -570,7 +570,7 @@ test('the same request sent twice answers with its run, also when the issue beca
 
 test('a Factory build starts with its prompt unchanged in an account that has a private issue', async () => {
   const s = await setup()
-  const accountId = newAccount()
+  const accountId = (await testSignIn(s.app, s.platform)).accountId
   const desk = await s.pair(accountId)
   const repos = [{ key: 'github.com/acme/app', name: 'app', defaultBranch: 'main', host: 'github' }]
   const builder = { version: LATEST_RUNNER_VERSION, commands: true, repos }

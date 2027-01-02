@@ -169,6 +169,22 @@
       "“My gateway” isn’t in your order of accounts now, or you haven’t said yes to its cost as it is now. Put it back there, and the work begins, or send this to an account that you choose."
     ],
     [
+      "“My gateway” doesn’t have GPT-6 Luna. Edit the message to choose another model.",
+      "“My gateway” doesn’t have GPT-6 Luna. Edit the message to choose another model."
+    ],
+    [
+      "This computer has only its owner’s own plan for this agent. An Admin can add an AI address with an API key or a local model.",
+      "This computer has only its owner’s own plan for this agent. An Admin can add an AI address with an API key or a local model."
+    ],
+    [
+      "No other account in your order has GPT-6 Luna. The work begins when this account is back from its limit. Edit the message to choose another model.",
+      "No other account in your order has GPT-6 Luna. The work begins when this account is back from its limit. Edit the message to choose another model."
+    ],
+    [
+      "Every account in your order with GPT-6 Luna has reached its limit. The work begins when the first one is back. Edit the message to choose another model.",
+      "Every account in your order with GPT-6 Luna has reached its limit. The work begins when the first one is back. Edit the message to choose another model."
+    ],
+    [
       "Legan on “Desk” is too old. The computer’s page in Legan shows the command for the update. Run it on that computer, and the work begins.",
       "Legan on “Desk” is too old. The computer’s page in Legan shows the command for the update. Run it on that computer, and the work begins."
     ],
@@ -214,6 +230,7 @@
     "“My gateway” isn’t on a computer that can do this work now. Choose another AI, then build again.",
     "“Desk” runs Windows, and Legan can’t yet keep work inside its own folder there. Choose another AI on a Mac or a Linux computer, then build again.",
     "“My gateway” isn’t in your order of accounts now, or you haven’t said yes to its cost as it is now. Put it back there, and the work begins, or stop this build, then build again.",
+    "“My gateway” doesn’t have GPT-6 Luna. Choose another model, then build again.",
     "No account in your order for Codex can be used now, and Legan uses no other account that costs money without your yes. Say yes to the cost again in your order, and the work begins, or choose an account, then build again.",
     "The account for Codex on “Desk” costs money, and your order of accounts has no yes to it that counts now. Say yes to the cost in your order, and the work begins, or choose an account, then build again.",
     "Your order of accounts for Codex decides which accounts of “the hub on Studio” may cost money. This work names none of them. To start it, choose an account, then build again.",

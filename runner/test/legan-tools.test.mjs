@@ -130,7 +130,7 @@ for (const [id, answer] of answers) if (answer && !answer.off && worksOn(id)) {
 }
 
 const linesOf = (dir, file) => readFileSync(join(dir, file), 'utf8').trim().split('\n').map(line => JSON.parse(line))
-const sameIds = args => args.map(arg => arg.replace(/[^"]*tools\.json/, FILE).replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, 'ID').replace(/legan-run-\w+/g, 'TEMP'))
+const sameIds = args => args.map(arg => arg.replace(/[^"]*tools\.json/, FILE).replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, 'ID').replace(/legan-run-\w+/g, 'TEMP').replace(/legan_task_[0-9a-f]{32}/g, 'PROFILE'))
 const minus = (list, taken) => {
   const at = list.findIndex((_, from) => taken.every((one, i) => list[from + i] === one))
   assert.ok(at >= 0, `${taken.join(' ')} is not in ${list.join(' ')}`)

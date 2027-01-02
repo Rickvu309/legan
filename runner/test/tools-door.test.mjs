@@ -101,6 +101,74 @@ test('only this agent gets in, and a refusal says nothing about why', async t =>
   assert.deepEqual(server.heard, [])
 })
 
+async function refusedUpload(t, { url, secret }, framing = 'Content-Length: 2000001') {
+  const { port, host } = new URL(url)
+  const socket = connect(port, '127.0.0.1')
+  t.after(() => socket.destroy())
+  let reply = ''
+  socket.on('error', () => {}).on('data', part => { reply += part })
+  socket.write(`POST /tools HTTP/1.1\r\nHost: ${host}\r\nAuthorization: Bearer ${secret}\r\n${framing}\r\n\r\n`)
+  if (framing === 'Transfer-Encoding: chunked') socket.write(`${(2_000_001).toString(16)}\r\n${'x'.repeat(2_000_001)}\r\n`)
+  await eventually(() => reply.includes('\r\n\r\n') || socket.closed, 'the refusal before the upload ends')
+  assert.match(reply, /^HTTP\/1.1 413 /)
+  assert.match(reply, /\r\nconnection: close\r\n/i)
+  assert.ok(!socket.closed)
+  assert.match(reply, /\r\ncontent-length: 0\r\n/i)
+  assert.ok(reply.endsWith('\r\n\r\n'))
+  return socket
+}
+
+test('a refusal arrives before the upload ends and the door reads the rest before closing', async t => {
+  const door = doorTo(t)
+  const agent = await opened(t, door)
+  for (const framing of ['Content-Length: 2000001', 'Transfer-Encoding: chunked']) {
+    let upload
+    door.server.once('request', req => { upload = req })
+    const socket = await refusedUpload(t, agent, framing)
+    await sleep(30)
+    assert.ok(!socket.closed)
+    socket.write(framing.startsWith('Content-Length') ? Buffer.alloc(2_000_001) : '1\r\nx\r\n0\r\n\r\n')
+    await eventually(() => socket.closed, 'the end of the refused upload')
+    assert.ok(upload.complete)
+  }
+})
+
+test('a refusal cuts off a client that keeps writing', async t => {
+  const agent = await opened(t, doorTo(t))
+  const socket = await refusedUpload(t, agent, 'Content-Length: 100000000')
+  const writing = setInterval(() => socket.write('x'), 10)
+  t.after(() => clearInterval(writing))
+  await eventually(() => socket.closed, 'the time limit on a refused upload', 2000)
+})
+
+test('the door stops reading a refused upload after four MiB', async t => {
+  const door = doorTo(t)
+  const agent = await opened(t, door)
+  let upload
+  door.server.once('request', req => { upload = req })
+  const socket = await refusedUpload(t, agent, 'Content-Length: 100000000')
+  socket.write(Buffer.alloc(8 * 1024 * 1024))
+  await eventually(() => upload.socket.destroyed, 'the byte limit on a refused upload')
+  assert.ok(upload.socket.bytesRead >= 4 * 1024 * 1024)
+  assert.ok(upload.socket.bytesRead < 5 * 1024 * 1024)
+})
+
+test('64 unfinished refusals leave room for a call', async t => {
+  const door = doorTo(t)
+  const agent = await opened(t, door)
+  const sockets = await Promise.all(Array.from({ length: 64 }, () => refusedUpload(t, agent)))
+  assert.equal((await agent.ask('ping')).status, 200)
+  await eventually(() => sockets.every(socket => socket.closed), 'all refused connections to close', 2000)
+})
+
+test('the door closes while it is reading a refused upload', async t => {
+  const door = doorTo(t)
+  const agent = await opened(t, door)
+  const socket = await refusedUpload(t, agent)
+  door.close()
+  await eventually(() => socket.closed, 'the refused connection to close')
+})
+
 test('nothing in a request changes where it goes', async t => {
   const server = await legan(t)
   const { url, secret } = await opened(t, doorTo(t, server.tools, KEY))

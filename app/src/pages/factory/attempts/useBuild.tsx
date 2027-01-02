@@ -11,7 +11,7 @@ import { useBuildAccess } from '../target/mayBuild.ts'
 import { NOT_OPEN } from '../target/notOpen.ts'
 import { CheckSetup } from '../target/ReadyDialog.tsx'
 import { TryOffer } from '../target/Tries.tsx'
-import { sentPick } from '../target/clicks.ts'
+import { isDefaultModel, sentPick } from '../target/clicks.ts'
 import { useTarget } from '../target/useTarget.ts'
 import { askAnyway } from '../work-orders/OrderBlocked.tsx'
 import type { Before, Step } from '../work-orders/slots.ts'
@@ -19,7 +19,7 @@ import { refusalOf } from '../kit/refusal.ts'
 import { HELD, holdOf } from './held.ts'
 import { buildGate, CHECKING, useHold } from './hold.ts'
 import { dropAnswer, focusAnswer, unsentAnswer, useReviewOf, useRuns, useStop } from './useAttempt.ts'
-import { choiceNote, goesOnFrom, isStuck } from './unfinished.ts'
+import { choiceNote, goesOnFrom, isStuck, leftOutNote, startsWhere } from './unfinished.ts'
 import { isOnTheMove, moveNote } from './move.ts'
 import { MoveActs, MoveBuild } from './MoveBuild.tsx'
 import { useSend } from './useSend.ts'
@@ -57,9 +57,16 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
   const { busy, send } = useSend(`${stage}:${order.attempts}`)
   const settled = useSettled(stage)
   const { choice: { machine, account, model }, state: { blocked, price, sends, warning, computer, account: shown } } = target
+  const defaults = useStore(s => s.computer?.models)
   const n = order.attempts + 1
+  const known = useStore(s => s.workDeliveries?.find(one => one.id === order.latestDelivery)) ?? null
+  const pull = known?.pullRequest ?? null
+  const followed = pull && (stage === 'changes_requested' || latest?.onto?.number === pull.number || known?.state === 'delivered') ? pull : null
+  const openFollow = followed?.state === 'open' ? followed : null
+  const resolve = stage === 'delivered' && openFollow?.merge === 'conflicts' && !openFollow.lost
   const shut = useShut(order)
-  const unfinished = goesOnFrom(order, attempts, useStore(s => s.computers) ?? NO_COMPUTERS)
+  const kept = goesOnFrom(order, attempts, useStore(s => s.computers) ?? NO_COMPUTERS)
+  const unfinished = kept && startsWhere(kept, openFollow) ? kept : null
   const fresh = isStuck(latest) ? 'default_branch' as const : null
   const from = useRef<'unfinished' | 'default_branch' | null>(null)
 
@@ -71,10 +78,10 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
     if (!target.ready || !machine || !account) return void toast(blocked?.says ?? CHECKING, { tone: 'error' })
     const source = target.touched && shown?.account.source
     const answer = unsentAnswer(latest)
-    const chosen = from.current === 'unfinished' && !unfinished ? null : from.current
+    const chosen = from.current
     const build = (anyway?: true): void => send(`build:${order.id}:${n}${chosen ? `:${chosen}` : ''}`, async requestId => {
       await saved()
-      await factoryApi().startAttempt(order.id, { requestId, machine, account, model, ...(source && { pick: sentPick(source, { machine, model }, target.clicked) }), ...(answer && { answer }), ...(anyway && { anyway }), ...(chosen && { from: chosen }) })
+      await factoryApi().startAttempt(order.id, { requestId, machine, account, model, ...(resolve && { resolve: true }), ...(source && { pick: sentPick(source, { machine, model }, target.clicked, !target.modelClicked && isDefaultModel(model, shown?.account.agent, defaults)) }), ...(answer && { answer }), ...(anyway && { anyway }), ...(chosen && { from: chosen }) })
       if (latest && answer) dropAnswer(latest.id, answer)
     }, error => {
       if (error instanceof ApiError && error.code === 'work_order_waits') return askAnyway(order.key, error.message, () => build(true))
@@ -112,7 +119,8 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
     const note = access.mayBuild === false ? accessNote : (
       <>
         {accessNote}
-        {!blocked && <span className="fac-at-starts">{choice ?? buildNote(n, latest, computer?.computer.name ?? 'your computer', stage === 'changes_requested' ? review : null)}</span>}
+        {!blocked && <span className="fac-at-starts">{resolve ? 'Review the result before you update the pull request.' : choice ?? buildNote(n, latest, computer?.computer.name ?? 'your computer', stage === 'changes_requested' ? review : null, openFollow?.number)}</span>}
+        {choices && kept && !unfinished && <span>{leftOutNote(kept)}</span>}
         {targetNote}
         {n === 1 && computer && !computer.blocked && order.repository && <TryOffer computer={computer.computer} repository={order.repository} project={order.project} />}
       </>
@@ -124,12 +132,13 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
   const name = latest?.target.machineName ?? 'your computer'
 
   switch (stage) {
+    case 'delivered': return resolve ? build('Resolve conflicts') : null
     case 'ready': return build('Build')
     case 'closed':
     case 'failed': return build('Build again', true, latest?.state === 'lost' && <MoveBuild order={order} attempt={latest} />)
     case 'changes_requested': return build(`Build attempt ${n}`)
     case 'queued': return step(latest && holdOf(latest, runs.at(-1)) ? `${HELD}.` : runs.at(-1)?.queuedReason ? `Waiting for ${name}.` : `Waiting for ${name}. The build starts when it’s free.`, live)
-    case 'running': return step(latest && isOnTheMove(latest) ? moveNote(latest) : latest?.state === 'stopping' ? `Stopping on ${name}.` : `Building on ${name}. You can leave this page.`, live)
+    case 'running': return step(latest && isOnTheMove(latest) ? moveNote(latest) : latest?.state === 'stopping' ? `Stopping on ${name}.` : latest?.onto?.resolve ? `Resolving conflicts on pull request #${latest.onto.number}.` : `Building on ${name}. You can leave this page.`, live)
     case 'needs_input': return step('The build is waiting for you.', <Button kind="primary" onClick={() => latest && focusAnswer(latest.id)}>Answer</Button>)
     case 'delivery_failed': return {
       primary: null,

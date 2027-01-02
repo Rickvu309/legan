@@ -513,3 +513,35 @@ test('the tools hold one place in the database at a time', async t => {
   assert.deepEqual(await d.secondOf(() => d.near.use('set_order', { id: order.id, revision: rev + 1, action: 'link', blocked_by: [] })), [])
   assert.deepEqual(partsOf(await d.near.use('read', { ids: [order.id] }), 'text').map(({ text }) => text), ['New words.\n'])
 })
+
+test('a Member’s connection follows Factory access and only opens the projects they can open', async t => {
+  const d = await desk(t)
+  const visible = await d.plan('launch')
+  const hidden = await d.plan('later')
+  d.c.platform.config.invitesOpenFor = new Set([d.place])
+  d.c.platform.config.factoryMembersFor = new Set([d.place])
+  const reader = await d.c.join(d.owner, await d.c.person('Member'))
+  await d.put(d.place, [
+    ['teams', 'shared', { name: 'Studio', access: 'open', members: [d.place] }],
+    ['teams', 'private', { name: 'Private', access: 'private', members: [d.place] }],
+    ['projects', 'launch', { name: 'Launch', team: 'shared' }],
+    ['projects', 'later', { name: 'Later', team: 'private' }],
+  ])
+  const member = await d.connect(reader)
+  const access = async (factory: boolean) => assert.equal((await d.c.visit(d.owner, 'PATCH', '/members/' + reader.person, { factory })).status, 200)
+  const create = (project: string) => member.use('save_record', { kind: 'requirement', project, title: 'Calendar', text: 'Show appointments.' })
+  assert.ok(!(await member.offered()).includes('save_record'))
+  refused(await create('launch'), 'There is no such tool.')
+  await access(true)
+  assert.ok((await member.offered()).includes('save_record'))
+  const found = await member.use('find', { kind: 'requirement' })
+  assert.ok(found.content[0].text.includes(visible.requirement.id), found.content[0].text)
+  assert.ok(!found.content[0].text.includes(hidden.requirement.id))
+  assert.equal((await d.readOne(hidden.requirement.id, undefined, member))['missing'], true)
+  const before = await d.everything()
+  assert.equal((await create('later')).isError, true)
+  assert.deepEqual(await d.everything(), before)
+  factOf(await create('launch'))
+  await access(false)
+  refused(await create('launch'), 'There is no such tool.')
+})

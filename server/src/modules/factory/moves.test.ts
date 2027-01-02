@@ -398,7 +398,7 @@ test('when the code doesn’t arrive after all, the next attempt ends before its
   await s.stops(spec)
   await s.tell(spec, { commit: LEFT })
   await s.laptop.report(only(await s.laptop.claim()), [{ seq: 1, type: 'code', how: 'summary', why: 'commit_missing' }])
-  assert.deepEqual(await s.states(), [['stopped', 'moved'], ['failed', null]])
+  assert.deepEqual(await s.states(), [['stopped', 'refused'], ['failed', null]])
   const { reason, builtOn } = await s.attempt(2)
   assert.deepEqual([reason, builtOn], ['unfinished_not_here', { attempt: 1, how: 'summary', computer: 'Desk', why: 'commit_missing', unfinished: true }])
   assert.equal((await s.press('go', { from: 'unfinished', machine: s.laptop.machineId, account: s.laptop.account })).status, 200)
@@ -440,7 +440,7 @@ test('another person of the workspace can’t move a build, cancel its move or s
   assert.deepEqual(await now(), ['running', null])
   await s.move()
   const canceled = await s.call(there, 'POST', `/runs/${spec.id}/move/cancel`, {})
-  assert.deepEqual([canceled.status, codeOf(canceled)], [403, 'starter_moves'])
+  assert.deepEqual([canceled.status, codeOf(canceled)], [404, 'not_found'])
   assert.deepEqual(await now(), ['stopping', 'stopping'])
   await s.stops(spec)
   assert.equal((await s.call(there, 'POST', `/factory/attempts/${s.id}:1/move/fresh`, { requestId: 'theirs' })).status, 404)
@@ -610,7 +610,7 @@ test('two servers move two orders together, each starting once with the conversa
   }
 })
 
-test('a move checks the open builds again after locking their conversations', async () => {
+test('a move starts in the newest session when an earlier read named another one', async () => {
   const s = await bench()
   await s.press('one')
   const { buildSessions } = s.runs
@@ -674,7 +674,7 @@ test('a move naming only the computer, account and model starts there', async ()
 for (const running of [false, true]) test(`Stop on a question stops its ${running ? 'running' : 'queued'} answer on the same computer`, async () => {
   const s = await bench()
   const question = await s.working()
-  await s.desk.report(question, [{ seq: 2, type: 'question', text: 'Which file?' }])
+  await s.desk.asks(question, 'Which file?', {}, 2)
   const answer = await s.call<{ run: { id: string } }>(s.person, 'POST', `/runs/${question.id}/answer`, { requestId: 'answer', text: 'One.' })
   assert.equal(answer.status, 200)
   if (running) {

@@ -12,7 +12,7 @@ export const tryInput = z.object({ requestId, machine: recordId, repository: z.s
 
 const LIVE: ReadonlySet<RunView['state']> = new Set(['queued', 'running', 'stopping'])
 
-const tryId = (machine: string, repository: string): string => `try-${createHash('sha256').update(JSON.stringify([machine, repository])).digest('hex').slice(0, 24)}`
+const tryId = (machine: string, repository: string, person?: AccountId): string => `try-${createHash('sha256').update(JSON.stringify(person ? [machine, repository, person] : [machine, repository])).digest('hex').slice(0, 24)}`
 
 type Outcome = Pick<CheckTry, 'state' | 'reason' | 'error' | 'commit' | 'branch' | 'install' | 'checks'>
 
@@ -36,7 +36,8 @@ export async function tryChecksIn(factory: Factory, tx: Tx, by: Builder, { machi
   await requireOn(buildGate, tx, accountId)
   await by.mayBuild?.(tx, { order: null, project: null, repository })
   const { machine } = await machines.followed(tx, accountId, person, { machine: asked })
-  const id = tryId(machine, repository)
+  const entry = await machines.get(accountId, machine as MachineId, tx)
+  const id = tryId(machine, repository, entry?.owner === person ? undefined : person)
   const last = await saved(factory, tx, accountId, id)
   if (last?.state === 'running') return last
   const block = await machines.checksBlock(tx, accountId, person, { machine, repository })

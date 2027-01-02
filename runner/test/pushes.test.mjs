@@ -16,7 +16,7 @@ const RUNNER = join(import.meta.dirname, '..')
 const COMMIT = 'a'.repeat(40)
 const BRANCH = 'legan/wo-1-attempt-2'
 const PUSH = ['push', '--porcelain', '--no-verify', '--no-follow-tags', '--recurse-submodules=no', 'origin']
-const VIEW = ['pr', 'view', '7', '-R', 'github.com/acme/app', '--json', 'number,url,title,state,headRefName,headRefOid,isCrossRepository']
+const VIEW = ['pr', 'view', '7', '-R', 'github.com/acme/app', '--json', 'number,url,title,state,headRefName,headRefOid,isCrossRepository,baseRefName,isDraft']
 const CREATE = ['pr', 'create', '-R', 'github.com/acme/app', '--head', BRANCH, '--base', 'main', '--title=Add a greeting', '--body-file', '-']
 const FETCH = ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-auto-maintenance', '--no-recurse-submodules', 'origin']
 const COPY = ['commit-tree', COMMIT, '-p', COMMIT, '-F', '-']

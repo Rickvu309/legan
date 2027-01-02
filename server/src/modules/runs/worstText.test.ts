@@ -71,6 +71,7 @@ const work = (action: WorkSpec['action'], done: (text: string) => Json) => async
     ...(action === 'build' && { pick: { source: `${c.s.account}/1`, model: 'haiku', machine: c.s.desk.machineId } }),
     work: (action === 'build' ? { action, ...job, title: 'Add it', from: null, account: c.s.account, proxy: null }
       : action === 'deliver' ? { action, ...job, branch: BRANCH, base: BASE, head: HEAD, title: 'Add it', body: '', pullRequest: null }
+      : action === 'feedback' ? { action, ...job, pullRequest: 7 }
       : { action, ...job, commit: HEAD, branch: BRANCH }) as WorkSpec,
   })
   return { res: await report(c.s, spec, [{ type: 'started' }, { type: 'done', text: 'Done.', files: [], ...done(c.text) }]), run: spec.id }

@@ -1,7 +1,6 @@
 import { memo, type ReactNode } from 'react'
 import type { Label, WorkOrderGrouping } from '../../../../../shared/index.ts'
 import { ActionMenu, BoardCard, ContextMenu, PriorityIcon, priorityLabel, ProgressRing, Tag, Tooltip } from '../../../design-system/index.ts'
-import { isInLine } from '../press/line.ts'
 import type { MenuItem } from './menus.tsx'
 import { typeLabel, type OrderRow } from './row.ts'
 import { blockersOf, blockerWords } from './waiting.ts'
@@ -21,7 +20,7 @@ export const StageTag = ({ row }: { row: OrderRow }) => (
 )
 
 export function BlockedTag({ row, short = false }: { row: OrderRow; short?: boolean }) {
-  if (row.why) return <Tooltip label={row.why}><Tag className="wob-blocked-by" icon="clock">{short ? <>{isInLine(row.order) ? 'In line' : 'Not started'}<span className="sr-only">. {row.why}</span></> : <span className="wob-blocker-name">{row.why}</span>}</Tag></Tooltip>
+  if (row.why) return <Tooltip label={row.why}><Tag className="wob-blocked-by" icon="clock">{short ? <>{row.order.line ? 'In line' : 'Not started'}<span className="sr-only">. {row.why}</span></> : <span className="wob-blocker-name">{row.why}</span>}</Tag></Tooltip>
   const [first, ...others] = blockersOf(row)
   if (!first) return null
   return (

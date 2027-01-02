@@ -41,8 +41,8 @@ export function status({ platform: { config, db }, records, identity, machines, 
       const now = await db.tx(async tx => {
         const scope = await scopeIn(tx)
         const projects = await scope.list('projects', { fields: ['name', 'outside', 'source'] })
-        const computers = await machines.list(workspace, tx)
-        return { grant: scope.grant, projects, computers, factory: await identity.opensOwn(tx, actor) ? await factory.read.access(tx, actor) : null }
+        const computers = await machines.list(workspace, tx, person)
+        return { grant: scope.grant, projects, computers, factory: await records.mayUseFactory(tx, actor, []) ? await factory.read.access(tx, actor) : null }
       })
       const { level, repositories } = now.grant
       const isOpen = (key: string) => mayUse(now.grant, key)
@@ -51,7 +51,7 @@ export function status({ platform: { config, db }, records, identity, machines, 
       const areAll = now.grant.projects === 'all'
       const chosen = repositories === 'all' ? [] : repositories
       const named = chosen.slice(0, MOST.repositories).map(repositoryOf)
-      const own = now.computers.filter(({ owner }) => owner === person).toSorted((a, b) => Number(b.status === 'online') - Number(a.status === 'online'))
+      const own = now.computers.toSorted((a, b) => Number(b.status === 'online') - Number(a.status === 'online'))
       const online = own.filter(one => one.status === 'online').length
       const computers = own.slice(0, MOST.computers).map(({ name: called, status: state, pausedAt, repos }) => {
         const open = (repos ?? []).map(({ key }) => key).filter(isOpen)
@@ -64,7 +64,7 @@ export function status({ platform: { config, db }, records, identity, machines, 
         `Level: ${LEVELS[level]}`,
         `Projects: ${areAll ? 'all' : 'only the chosen ones'}, ${now.projects.length} now`,
         `Repositories: ${repositories === 'all' ? 'all' : `only the chosen ones, ${chosen.length}`}`,
-        `Factory: ${!inFactory ? 'not for this connection, only for one of the workspace’s Owner' : !inFactory.on ? 'off' : inFactory.mayBuild ? 'on, building is open' : 'on, building isn’t open for this account yet'}`,
+        `Factory: ${!inFactory ? 'not available to this person' : !inFactory.on ? 'off' : inFactory.mayBuild ? 'on, building is open' : 'on, building isn’t open for this account yet'}`,
         `Computers: ${own.length}, ${online} online`,
         `Legan ${config.version}`,
         '',

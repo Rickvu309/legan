@@ -6,7 +6,7 @@ export type SubagentStoppedBy = 'person' | 'main_agent' | 'with_main'
 
 export type SubagentWaiting = { session: string; state: SubagentState; stoppedBy?: SubagentStoppedBy }
 
-export type SubagentsUsed = { all: number; cached: number; notCounted: number }
+export type SubagentsUsed = { all: number; cached: number; notCounted: number; others?: number }
 
 export type SubagentsOfChat = {
   subagents: SubagentWaiting[]
@@ -21,7 +21,9 @@ export type SubagentsWishKind = 'read' | 'ask' | 'work'
 
 export type SubagentsWishState = 'open' | 'sent' | 'no' | 'gone'
 
-export type SubagentsWish = { id: string; chat: string; kind: SubagentsWishKind; review?: true; text: string | null; outside: boolean; agent: AgentId; at: string }
+export type SubagentsFile = { id: string; name: string; outside: boolean } | { closed: true }
+
+export type SubagentsWish = { id: string; chat: string; kind: SubagentsWishKind; review?: true; text: string | null; files?: SubagentsFile[]; shows?: string; outside: boolean; agent: AgentId; at: string }
 
 export type SubagentsWishAnswer = { state: SubagentsWishState; refused?: { reason: string; text: string } }
 
@@ -62,6 +64,8 @@ export type SubagentsTalkMessage = {
   at: string
   text: string | null
   missing: 'deleted' | 'closed' | null
+  files?: SubagentsFile[]
+  filesState?: 'waits' | 'went'
   outside: boolean
   end: { state: 'agreed' | 'open' | 'answered' | 'done' | 'failed' | 'stopped'; points: SubagentsPoint[]; why: string | null } | null
 }

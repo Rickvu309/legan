@@ -88,7 +88,7 @@ You can also write while Legan works. Your message waits in the chat and starts 
 
 Some agents can read a message while they work. Then **Send now** and **Stop** stand beside each other in the message box.
 
-- **Send now** gives Legan your message at its next step. Until Legan reads it, you can edit it or remove it. Once it is read, the chat shows **Read** under it, between the steps.
+- **Send now** gives Legan your message at its next step. Some agents let you edit or remove the message until they read it. For others, **Edit** and **Remove** disappear as soon as Legan hands it over. Once it is read, the chat shows **Read** under it, between the steps.
 - **Send after this** is in the small menu beside **Send now**. The message waits and starts when the work is done.
 - **A message with a file, a quote or a document** always starts after the work. So does one for another AI. The chat says why.
 - **Legan may have read this** means that the work ended before Legan could tell. Look at the answer first. Then select **Send again** or **Remove**.
@@ -101,7 +101,7 @@ To answer one message in a long chat, hover it and select **Reply**. Legan gets 
 
 ## Attach files and context
 
-Legan reads only what you give it. Add more before you send:
+<When held="subagents">Legan reads only what you give it.</When><When open="subagents">Legan can also read your other chats as you allow in Settings.</When> Add more before you send:
 
 - Select **Add to chat** in the message box. Pick **Issues** or **Documents** to link them, or **Upload files…** to add files from your computer.
 - Drag files onto the message box, or paste them.
@@ -126,9 +126,9 @@ When your request needs it, an agent can find another chat of yours, read it, as
 
 | Choice | What an agent can do |
 | --- | --- |
-| **Any of my chats** | It looks in your other chats when your request needs them. This is the choice until you change it. |
-| **Ask me first** | It sees only the titles and times of your other chats. Legan asks you before it reads one, writes to it or gives it work. |
-| **Only chats I name** | It gets only the chats that you name with `@` in your message. |
+| **Any of my chats** | When your request needs it, an agent reads your other chats, asks them questions and gives them work. This is the choice until you change it. |
+| **Ask me first** | Legan asks you before an agent reads another chat, asks it a question or gives it work. Until you say yes, it sees only titles and times. Chats you name with `@` and the agent’s own sub-agents need no question. |
+| **Only chats I name** | An agent uses only the chats that you name with `@` in your message, and the sub-agents it started. |
 
 An agent can always use the [sub-agents](/product/sub-agents) it started, which are chats of their own for a part of your request. What it reads goes to the company of its AI.
 
@@ -137,7 +137,9 @@ An agent can always use the [sub-agents](/product/sub-agents) it started, which 
 - **Give work** starts the next turn of that chat.
 - **Review** has the other chat check a text in rounds, until the two agree, for up to five rounds.
 
-Each answer, each round of a review and each piece of work uses the plan of the AI of the other chat.
+Work in another chat uses that chat’s own AI account. Questions and reviews use the same AI, sometimes with another of your accounts.
+
+When a chat that holds text from someone else gives work to another chat, that other chat can’t use the web from then on. A chat that got work from another chat, or its result, can’t use the web together with text from someone else, also when you allowed it.
 
 An agent can write to up to five chats in one step. If a chat runs on an account that can cost money for each use, an agent writes to it only when you name that chat with `@`, when its own chat runs on the same account, or when you chose that account for sub-agents in **Router**.
 
@@ -145,7 +147,7 @@ For one request, agents can send 20 messages to other chats. Then the chat says 
 
 ### See and stop a talk
 
-Both chats list these talks under **Talks with other chats**. Select **Show talk** to read every message.
+Both chats list these talks under **Talks with other chats**. Select **Show talk** to read every message. Under a message you see its files, and whether they went along.
 
 <Screenshot story="pages-talks--agreed-still" alt="Talks with other chats: one review waits for its answer in round 2 of 5, and another ended with Agreed after 2 rounds" />
 
@@ -158,6 +160,7 @@ If you don't stop it, a review ends with one of these:
 | **Agreed after 2 rounds** | The other agent said that it agrees. Read its last answer when it matters. |
 | **Not agreed: you decide** | Five rounds are over, or the same point stayed open twice. Select **Show talk** to see what is still open and what your chat says. Then write in your chat what it should do. |
 | **Ended with 1 point open** | Your chat finished before the two agreed. To go on, ask for it in your chat. |
+| **You said no, so the review ended.** | You selected **Don't send** for this chat. Your next message opens the way again. |
 | **Couldn't answer.** | The other chat failed, and the line says why. Put that right, such as an offline computer. Then ask for the review again. |
 
 ### When Legan asks you first
@@ -167,7 +170,9 @@ With **Ask me first**, the chat shows **Needs input** when an agent wants to use
 <Screenshot story="pages-ask-first--review-still" alt="Claude Code wants a review from another chat. The card shows the name of that chat, the whole message, and the buttons Send and Don't send" />
 
 - **A yes counts until your next message.** Until then the agent can use that chat again without a question. If you agreed to a message, it can also read that chat. If you agreed to work, it can also write to it.
-- **A no counts until your next message too.** The agent goes on without that chat.
+- **Files that go along are listed by name.** Select a name to see the file before you send it. **Text from someone else** marks a file that didn't come from you. Your yes counts for these names, also when the agent writes a newer version of the file. For another name, Legan asks you again.
+- **If a file changes its mark before you answer,** Legan sends nothing and shows you the message again. If a file was deleted, the message can't be sent. If the mark comes after you answered and before the other chat has the message, Legan sends nothing and asks you again when the agent sends it again.
+- **A no counts until your next message too.** It closes that chat for everything, also when you agreed to something before. What you already sent still arrives. A review that is under way gets no other round.
 - **A chat you name with `@` needs no question**, from then on in that chat.
 - **A sub-agent can't ask you.** Its main agent asks instead.
 
@@ -193,7 +198,12 @@ Select **Move to another computer** under a chat or a document that Legan works 
 
 - **Goes along:** the messages, the files saved in the chat, and what Legan has written so far.
 - **Stays behind:** what the agent remembers of its steps, and files that aren't saved in the chat yet.
-- **Goes on where it is:** a sub-agent of the chat. The chat gets its answer at the new computer.
+
+<When open="subagents">
+
+A sub-agent keeps working on its original computer. The main chat gets its answer on the new computer.
+
+</When>
 
 You can select **Cancel the move** until the first computer has been told to stop. If the work is done before it stops, its result stays and nothing moves. Only the person who started the work can move it.
 

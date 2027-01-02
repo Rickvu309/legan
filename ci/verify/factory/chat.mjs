@@ -43,7 +43,7 @@ const CHATS = {
   },
 }
 
-export async function runTools(args, { out, end }, act) {
+export async function runTools(args, { out, end, reads = () => [] }, act) {
   const result = (text, failed) => {
     out({ type: 'result', subtype: failed ? 'error_during_execution' : 'success', is_error: failed, result: text, total_cost_usd: 0, duration_ms: 10 })
     end(failed ? 1 : 0)
@@ -57,6 +57,7 @@ export async function runTools(args, { out, end }, act) {
       out({ type: 'assistant', message: { model: 'stand-in', content: [{ type: 'tool_use', id, name: `mcp__legan__${name}`, input }] } })
       const text = await tools.call(name, input)
       out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: text }] } })
+      reads()
       return text
     }
     result(await act(use, tools.refuses), false)

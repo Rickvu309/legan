@@ -1,3 +1,5 @@
+import { recordScope } from '../access.ts'
+import { issueResult } from '../issues.ts'
 import type { z } from 'zod'
 import type { AgentStep, Blueprint, Criterion, Requirement, WorkOrder } from '../../../../../shared/index.ts'
 import { HttpError, newId, type Tx } from '../../../platform/index.ts'
@@ -83,86 +85,95 @@ export function createPlanActions(factory: Factory): PlanActions {
     const id = idFrom(given)
     const { requestId, version } = archiveInput.parse(input)
     const make = (tx: Tx) => archiveIn(factory, tx, actor, kind, id, version, act === 'archive')
-    return store.once(actor, `${act}:${id}:${records.replayKey(actor, requestId)}`, tx => (kind === 'workOrder' ? onOrder(tx, actor, id, () => make(tx)) : about(tx, actor, COLLECTION[kind], id, () => make(tx))), { about: { [COLLECTION[kind]]: [id] } })
+    return store.onceFor(actor, { about: { [COLLECTION[kind]]: [id] } }, `${act}:${id}:${records.replayKey(actor, requestId)}`, tx => (kind === 'workOrder' ? onOrder(tx, actor, id, () => make(tx)) : about(tx, actor, COLLECTION[kind], id, () => make(tx))))
   }
   return {
     async createRequirement(actor, input) {
       const { requestId, ...fields } = requirementInput.parse(input)
-      return store.once(actor, `requirement:${records.replayKey(actor, requestId)}`, async tx => {
+      return store.onceFor(actor, { about: { projects: [fields.project], ...(fields.parent && { requirements: [fields.parent] }) } }, `requirement:${records.replayKey(actor, requestId)}`, async tx => {
         await refuseFarParent(tx, actor, 'requirements', fields)
         await refuseCopied(tx, actor, fields.project, fields)
         return createRequirementIn(factory, tx, actor.workspace, withFreshIds(actor, fields), writtenBy(stepOf(records, actor)))
-      }, { about: { projects: [fields.project], ...(fields.parent && { requirements: [fields.parent] }) } })
+      })
     },
     async createBlueprint(actor, input) {
       const { requestId, ...fields } = blueprintInput.parse(input)
-      return store.once(actor, `blueprint:${records.replayKey(actor, requestId)}`, async tx => {
+      return store.onceFor(actor, { about: { projects: [fields.project], requirements: fields.requirements ?? [], ...(fields.parent && { blueprints: [fields.parent] }) } }, `blueprint:${records.replayKey(actor, requestId)}`, async tx => {
         await refuseFarParent(tx, actor, 'blueprints', fields)
         await refuseCopied(tx, actor, fields.project, fields)
         return createBlueprintIn(factory, tx, actor.workspace, fields, writtenBy(stepOf(records, actor)))
-      }, { about: { projects: [fields.project], ...(fields.parent && { blueprints: [fields.parent] }) } })
+      })
     },
     async approveBlueprint(actor, given, input) {
       const id = idFrom(given)
       const { requestId, marks } = approvalInput.parse(input)
-      return store.once(actor, `approve:${id}:${records.replayKey(actor, requestId)}`, tx => about(tx, actor, 'blueprints', id, () => approveBlueprintIn(factory, tx, actor, id, marks)), { about: { blueprints: [id] } })
+      return store.onceFor(actor, { about: { blueprints: [id] } }, `approve:${id}:${records.replayKey(actor, requestId)}`, tx => about(tx, actor, 'blueprints', id, () => approveBlueprintIn(factory, tx, actor, id, marks)))
     },
     async createWorkOrder(actor, input) {
-      const { requestId, ...fields } = workOrderInput.parse(input)
+      const { requestId, issueRun, ...fields } = workOrderInput.parse(input)
       const { project, repository, from, phase } = fields
-      return store.once(actor, `work-order:${records.replayKey(actor, requestId)}`, async tx => {
+      const accountId = actor.workspace
+      const receipt = await store.onceFor(actor, { records: [['blueprints', fields.blueprint || null], ['workOrders', fields.parent], ...(fields.blockedBy ?? []).map(id => ['workOrders', id] as const)], about: { projects: [project], ...(from && { workAttempts: [from.attempt] }), ...(phase && { factoryPhases: [phase] }) } }, `work-order:${records.replayKey(actor, requestId)}`, async tx => {
         if (repository) await actor.mayBuild?.(tx, { order: null, project, repository })
         await refuseEdited(tx, actor, project, fields.blueprint)
         await refuseCopied(tx, actor, project, fields)
-        return createWorkOrderIn(factory, tx, actor.workspace, withFreshIds(actor, fields), createdBy(stepOf(records, actor)))
-      }, { about: { projects: [project], ...(from && { workAttempts: [from.attempt] }), ...(phase && { factoryPhases: [phase] }) } })
+        if (!issueRun) return createWorkOrderIn(factory, tx, accountId, withFreshIds(actor, fields), createdBy(stepOf(records, actor)))
+        const snapshot = await issueResult(factory, accountId, actor.person, issueRun, tx)
+        if (!snapshot || !('issue' in snapshot)) throw new HttpError(422, 'issue_required', 'Choose an issue first.')
+        const made = await createWorkOrderIn(factory, tx, accountId, { ...withFreshIds(actor, fields), githubIssue: snapshot.issue }, createdBy(stepOf(records, actor)))
+        return { id: made.id, issueRun }
+      })
+      if (('issueRun' in receipt ? receipt.issueRun : undefined) !== issueRun) throw new HttpError(409, 'issue_changed', 'This request was already used for a different issue.')
+      return 'issueRun' in receipt
+        ? store.forAction(actor, recordScope('workOrders', receipt.id), async tx => ({ ...(await store.require(accountId, 'workOrders', receipt.id, tx)).data, id: receipt.id }))
+        : receipt
     },
     async linkWorkOrder(actor, given, input) {
       const id = idFrom(given)
       const { requestId, version, ...links } = linksInput.parse(input)
-      return store.once(actor, `links:${id}:${records.replayKey(actor, requestId)}`, tx => onOrder(tx, actor, id, () => linkOrder(factory, tx, actor.workspace, id, links), version), { about: { workOrders: [id] } })
+      return store.onceFor(actor, { records: [['workOrders', links.parent], ...(links.blockedBy ?? []).map(blocker => ['workOrders', blocker] as const)], about: { workOrders: [id] } }, `links:${id}:${records.replayKey(actor, requestId)}`, tx => onOrder(tx, actor, id, () => linkOrder(factory, tx, actor.workspace, id, links), version))
     },
     async pinWorkOrder(actor, given, input) {
       const id = idFrom(given)
       const { requestId, version, ...pins } = pinsInput.parse(input)
-      return store.once(actor, `pins:${id}:${records.replayKey(actor, requestId)}`, tx => onOrder(tx, actor, id, async () => {
+      return store.onceFor(actor, { records: [['blueprints', pins.blueprint]], about: { workOrders: [id] } }, `pins:${id}:${records.replayKey(actor, requestId)}`, tx => onOrder(tx, actor, id, async () => {
         const { data: order } = await store.require(actor.workspace, 'workOrders', id, tx)
         await refuseEdited(tx, actor, order.project, pins.blueprint ?? order.pins?.blueprint.id)
         return pinOrder(factory, tx, actor.workspace, id, pins)
-      }, version), { about: { workOrders: [id] } })
+      }, version))
     },
     async moveWorkOrder(actor, given, asked, input) {
       const id = idFrom(given)
       const move = orderMove.parse(asked)
       const { requestId, version } = moveInput.parse(input)
-      const order = await store.once(actor, `${move}:${id}:${records.replayKey(actor, requestId)}`, tx => onOrder(tx, actor, id, () => moveOrder(factory, tx, actor, id, move), version), { about: { workOrders: [id] } })
+      const order = await store.onceFor(actor, { about: { workOrders: [id] } }, `${move}:${id}:${records.replayKey(actor, requestId)}`, tx => onOrder(tx, actor, id, () => moveOrder(factory, tx, actor, id, move), version))
       if (move === 'cancel') await stopAtOnce(factory, actor, order.id)
       return order
     },
     async changeRequirement(actor, given, input) {
       const id = idFrom(given)
       const { requestId, ...edit } = requirementEdit.parse(input)
-      return store.once(actor, `change:${id}:${records.replayKey(actor, requestId)}`, tx => about(tx, actor, 'requirements', id, async () => {
+      return store.onceFor(actor, { about: { requirements: [id] } }, `change:${id}:${records.replayKey(actor, requestId)}`, tx => about(tx, actor, 'requirements', id, async () => {
         await refuseCopiedInto(tx, actor, 'requirements', id, edit)
         return changeRequirementIn(factory, tx, actor, id, edit)
-      }), { about: { requirements: [id] } })
+      }))
     },
     async changeBlueprint(actor, given, input) {
       const id = idFrom(given)
       const { requestId, ...edit } = blueprintEdit.parse(input)
-      return store.once(actor, `change:${id}:${records.replayKey(actor, requestId)}`, tx => about(tx, actor, 'blueprints', id, async () => {
+      return store.onceFor(actor, { about: { blueprints: [id] } }, `change:${id}:${records.replayKey(actor, requestId)}`, tx => about(tx, actor, 'blueprints', id, async () => {
         await refuseCopiedInto(tx, actor, 'blueprints', id, edit)
         return changeBlueprintIn(factory, tx, actor, id, edit)
-      }), { about: { blueprints: [id] } })
+      }))
     },
     async changeWorkOrder(actor, given, input) {
       const id = idFrom(given)
       const { requestId, ...edit } = workOrderEdit.parse(input)
-      return store.once(actor, `change:${id}:${records.replayKey(actor, requestId)}`, tx => onOrder(tx, actor, id, async () => {
+      return store.onceFor(actor, { about: { workOrders: [id], ...(edit.phase && { factoryPhases: [edit.phase] }) } }, `change:${id}:${records.replayKey(actor, requestId)}`, tx => onOrder(tx, actor, id, async () => {
         if (edit.repository) await actor.mayBuild?.(tx, { order: id, project: null, repository: edit.repository })
         await refuseCopiedInto(tx, actor, 'workOrders', id, edit)
         return changeWorkOrderIn(factory, tx, actor, id, edit)
-      }), { about: { workOrders: [id], ...(edit.phase && { factoryPhases: [edit.phase] }) } })
+      }))
     },
     archive: setArchived('archive'),
     restore: setArchived('restore'),

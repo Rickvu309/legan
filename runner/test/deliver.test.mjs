@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { checkResolution, conflictTree } from '../conflicts.mjs'
+import { commit, repository, run } from './git-fixture.mjs'
 import { deliver, detailOf, gitHubSignIn } from '../deliver.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { fakeGitHub } from './fake-github.mjs'
@@ -27,12 +30,71 @@ test('the accepted commit goes to its own branch and one pull request opens agai
   assert.equal(event.type, 'done', event.error)
   const { seenAt, ...pullRequest } = event.pullRequest
   assert.ok(Date.parse(seenAt))
-  assert.deepEqual(pullRequest, { url: 'https://github.com/Acme/app/pull/1', number: 1, title: hub.work.title, branch: hub.branch, head: hub.head, state: 'open' })
+  assert.deepEqual(pullRequest, { target: 'main', url: 'https://github.com/Acme/app/pull/1', number: 1, title: hub.work.title, branch: hub.branch, head: hub.head, state: 'open' })
   assert.equal(hub.remote(`refs/heads/${hub.branch}`), hub.head)
   assert.equal(hub.remote('refs/heads/main'), hub.base)
   assert.deepEqual(hub.read().created, [{ base: 'main', body: hub.work.body }])
   assert.deepEqual(steps, ['Checking the repository', `Pushing ${hub.branch}`, 'Opening the pull request'])
   assert.equal(hub.git('status', '--porcelain'), '')
+})
+
+test('a delivery whose person loses Factory access before the push leaves GitHub untouched', only, async t => {
+  const hub = fakeGitHub(t)
+  let asked = false
+  assert.deepEqual(await send(hub, {}, {
+    async checkAccess() {
+      asked = true
+      throw Object.assign(new Error('Factory access ended.'), { code: 'factory_access_lost' })
+    },
+  }), { type: 'stopped' })
+  assert.ok(asked)
+  untouched(hub)
+})
+
+for (const change of ['rename in', 'rename out', 'symlink', 'submodule']) test(`a shared delivery keeps GitHub untouched for a workflow ${change}`, only, async t => {
+  const hub = fakeGitHub(t)
+  const protectedPath = '.github/workflows/build.yml'
+  const ordinaryPath = 'build.yml'
+  const before = change === 'rename out' ? protectedPath : ordinaryPath
+  if (change !== 'symlink') mkdirSync(join(hub.path, '.github', 'workflows'), { recursive: true })
+  writeFileSync(join(hub.path, before), 'name: Build\n')
+  hub.git('add', before)
+  const base = hub.commit('Keep a file', hub.base)
+  if (change === 'rename in') hub.git('mv', ordinaryPath, protectedPath)
+  if (change === 'rename out') hub.git('mv', protectedPath, ordinaryPath)
+  if (change === 'symlink') {
+    symlinkSync('build.yml', join(hub.path, '.github'))
+    hub.git('add', '.github')
+  }
+  if (change === 'submodule') hub.git('update-index', '--add', '--cacheinfo', `160000,${base},.github/tool`)
+  const head = hub.commit('Change a file', base)
+  hub.git('update-ref', `refs/heads/${hub.branch}`, head)
+  assert.equal(await refused(hub, 'shared_workflows', { base, head, shared: { starter: 'a'.repeat(64) }, requestedBy: 'Member' }), 'This change edits the repository’s GitHub workflows. Deliver it from your own computer.')
+  untouched(hub)
+})
+
+test('a shared delivery checks the target branch before publishing a workflow change', only, async t => {
+  const hub = fakeGitHub(t)
+  mkdirSync(join(hub.path, '.github'), { recursive: true })
+  writeFileSync(join(hub.path, '.github', 'settings.yml'), 'name: Repo\n')
+  hub.git('add', '.github/settings.yml')
+  const givenBase = hub.commit('Add settings', hub.base)
+  const head = hub.commit('Build result', givenBase)
+  hub.git('update-ref', `refs/heads/${hub.branch}`, head)
+  await refused(hub, 'shared_workflows', { base: givenBase, head, shared: { starter: 'a'.repeat(64) }, requestedBy: 'Member' })
+  untouched(hub)
+})
+
+test('a delivery that loses Factory access after opening the pull request leaves its reviewers alone', only, async t => {
+  const hub = fakeGitHub(t)
+  const result = await send(hub, { options: { reviewers: ['sam'] } }, {
+    async checkAccess() {
+      if (hub.read().created.length) throw Object.assign(new Error('Factory access ended.'), { code: 'factory_access_lost' })
+    },
+  })
+  assert.deepEqual(result, { type: 'stopped' })
+  assert.equal(hub.read().prs.length, 1)
+  assert.ok(!hub.read().calls.some(call => call[1].endsWith('/requested_reviewers')))
 })
 
 test('delivering again links the same pull request', only, async t => {
@@ -144,7 +206,7 @@ test('reading a pull request reports what GitHub says and changes nothing', only
   const event = await send(hub, { pullRequest: 1 })
   assert.equal(event.pullRequest.state, 'merged')
   assert.equal(event.text, 'Pull request #1 is merged.')
-  assert.deepEqual(hub.read().calls.map(call => call.slice(0, 2)), [['pr', 'view']])
+  assert.deepEqual(hub.read().calls.map(call => call.slice(0, 2)), [['pr', 'view'], ['repo', 'view']])
 })
 
 test('reading a pull request says when the accepted commit is gone from it, in every state', only, async t => {
@@ -477,7 +539,7 @@ test('an open pull request reports its draft, merge, review and checks, and a fa
   assert.equal(bare.checks, undefined)
   hub.set(({ prs }) => ({ prs: prs.map(pr => ({ ...pr, state: 'MERGED' })), calls: [], graphql: { 1: asGraph({ isDraft: true, mergeable: 'CONFLICTING', reviewDecision: 'APPROVED', statusCheckRollup: { state: 'SUCCESS' } }) } }))
   assert.equal((await read()).state, 'merged')
-  assert.deepEqual(hub.read().calls.map(call => call.slice(0, 2)), [['pr', 'view']])
+  assert.deepEqual(hub.read().calls.map(call => call.slice(0, 2)), [['pr', 'view'], ['repo', 'view']])
 })
 
 test('a stop while an open pull request’s state is being read stops the delivery', only, async t => {
@@ -505,4 +567,139 @@ test('the runner tells Legan the state with its other facts, and says nothing wh
   ctx.start()
   await eventually(() => machine().polls > polls + 1, 'more polls')
   assert.equal(machine().github, undefined)
+})
+
+test('a draft uses the named branch, asks reviewers separately and leaves an existing pull alone', only, async t => {
+  const hub = fakeGitHub(t)
+  hub.git('push', '-q', 'origin', `${hub.commit('Release', hub.base)}:refs/heads/release/next`)
+  hub.set(() => ({ refuse: ['missing'] }))
+  const options = { target: 'release/next', draft: true, reviewers: ['missing', 'sue'] }
+  const first = await send(hub, { options })
+  assert.equal(first.type, 'done', first.error)
+  assert.equal(first.pullRequest.draft, true)
+  assert.equal(first.pullRequest.target, options.target)
+  assert.equal(first.pullRequest.otherBranch, true)
+  assert.deepEqual(first.pullRequest.unasked, ['missing'])
+  const retry = await send(hub, { options: { target: 'other', reviewers: ['another'] } })
+  assert.equal(retry.pullRequest.draft, true)
+  assert.equal(retry.pullRequest.target, options.target)
+  assert.equal(hub.read().created.length, 1)
+  assert.deepEqual(hub.read().calls.filter(call => call[1].endsWith('/requested_reviewers')).map(call => call.at(-1)), ['reviewers[]=missing', 'reviewers[]=sue'])
+  hub.set(({ prs }) => ({ prs: [{ ...prs[0], state: 'MERGED' }] }))
+  assert.equal((await send(hub, { pullRequest: 1 })).pullRequest.otherBranch, true)
+  hub.set(({ prs }) => ({ prs: [{ ...prs[0], baseRefName: 'main' }] }))
+  assert.equal((await send(hub, { pullRequest: 1 })).pullRequest.otherBranch, undefined)
+})
+
+test('bad options, a missing target, extra commits and an empty range all stop before push', only, async t => {
+  const hub = fakeGitHub(t)
+  for (const options of [{ draft: false }, { target: '-f' }, { target: 'foo..bar' }, { target: 'a:b' }, { reviewers: ['--help'] }, { reviewers: ['a,b'] }, { reviewers: ['a', 'A'] }]) {
+    await refused(hub, 'pull_request_refused', { options })
+  }
+  assert.deepEqual(hub.read().calls, [])
+  const options = { target: 'release' }
+  assert.match(await refused(hub, 'pull_request_refused', { options }), /existing target/)
+  for (const commit of [hub.commit('Unrelated'), hub.head]) {
+    hub.git('push', '-q', 'origin', `${commit}:refs/heads/release`)
+    assert.match(await refused(hub, 'pull_request_refused', { options }), /only the accepted commit/)
+    hub.git('push', '-q', 'origin', ':refs/heads/release')
+  }
+  untouched(hub)
+})
+
+test('a refused draft never falls back to a ready pull request', only, async t => {
+  const hub = fakeGitHub(t)
+  hub.set(() => ({ trouble: { create: { fail: [1, 'Draft pull requests are not supported'] } } }))
+  assert.match(await refused(hub, 'pull_request_refused', { options: { draft: true } }), /supports drafts/)
+  assert.equal(hub.read().prs.length, 0)
+  assert.equal(hub.read().calls.filter(call => call[1] === 'create').length, 1)
+})
+
+test('a lost creation answer links the draft without another review request', only, async t => {
+  const hub = fakeGitHub(t)
+  hub.set(() => ({ trouble: { create: { when: 'after', fail: [1, 'connection reset'] } } }))
+  const options = { draft: true, reviewers: ['sam'] }
+  const first = await send(hub, { options })
+  assert.deepEqual(first.pullRequest.unasked, ['sam'])
+  assert.equal((await send(hub, { options })).pullRequest.draft, true)
+  assert.equal(hub.read().created.length, 1)
+  assert.ok(!hub.read().calls.some(call => call[1].endsWith('/requested_reviewers')))
+})
+
+test('a target replaced during push leaves the branch pushed without opening a pull request', only, async t => {
+  const hub = fakeGitHub(t)
+  hub.git('push', '-q', 'origin', hub.base + ':refs/heads/release')
+  const replacement = hub.commit('Unrelated')
+  hub.git('push', '-q', 'origin', replacement + ':refs/heads/other')
+  const error = await refused(hub, 'pull_request_refused', { options: { target: 'release' } }, { onStep(step) {
+    if (step.startsWith('Pushing')) hub.git('--git-dir', hub.bare, 'update-ref', 'refs/heads/release', replacement)
+  } })
+  assert.match(error, /pushed.*no pull request.*release/i)
+  assert.equal(hub.remote('refs/heads/' + hub.branch), hub.head)
+  assert.equal(hub.read().created.length, 0)
+})
+
+test('a target replaced during creation leaves a delivered pull request with a warning', only, async t => {
+  const hub = fakeGitHub(t)
+  hub.git('push', '-q', 'origin', hub.base + ':refs/heads/release')
+  hub.set(() => ({ moveTarget: hub.head }))
+  const result = await send(hub, { options: { target: 'release' } })
+  assert.equal(result.type, 'done')
+  assert.equal(result.pullRequest.targetChanged, true)
+  const retry = await send(hub, { options: { target: 'release' } })
+  assert.equal(retry.pullRequest.targetChanged, true)
+  assert.equal(hub.read().created.length, 1)
+})
+
+test('a retry checks requested and completed reviews without requesting anyone again', only, async t => {
+  const hub = fakeGitHub(t)
+  const options = { reviewers: ['sam', 'pat', 'missing'] }
+  hub.set(() => ({ refuse: ['missing'] }))
+  await send(hub, { options })
+  hub.set(() => ({ reviewers: { reviewRequests: [{ login: 'Sam' }], reviews: [{ author: { login: 'pat' } }] } }))
+  assert.deepEqual((await send(hub, { options })).pullRequest.unasked, ['missing'])
+  hub.set(() => ({ reviewers: { reviews: [] } }))
+  const retry = await send(hub, { options })
+  assert.equal(retry.type, 'done')
+  assert.deepEqual(retry.pullRequest.unconfirmed, options.reviewers)
+  assert.equal(hub.read().created.length, 1)
+  assert.equal(hub.read().calls.filter(call => call.includes('POST')).length, 3)
+})
+
+for (const [system, settings] of Object.entries({
+  macOS: { ignoreCase: 'true', precomposeUnicode: 'true' },
+  Windows: { ignoreCase: 'true', symlinks: 'false', fileMode: 'false', autocrlf: 'true' },
+})) test(`a real resolution with ${system} clone settings produces the same merge`, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-resolution-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const { folder } = repository(dir, 'project', { '.gitattributes': '* text=auto\n', a: 'before\n' })
+  run(folder, 'checkout', '-qb', 'pull')
+  const pull = commit(folder, { a: 'team\n' })
+  run(folder, 'checkout', '-q', 'main')
+  const target = commit(folder, { a: 'main\n' })
+  const merge = () => conflictTree(folder, pull, target, new AbortController().signal)
+  const expected = await merge()
+  for (const [key, value] of Object.entries(settings)) run(folder, 'config', 'core.' + key, value)
+  const resolution = await merge()
+  assert.deepEqual(resolution, expected)
+  assert.deepEqual([...resolution.files.keys()], ['a'])
+  run(folder, 'read-tree', resolution.tree)
+  writeFileSync(join(folder, 'a'), 'team and main\n')
+  run(folder, 'add', 'a')
+  const tree = run(folder, 'write-tree')
+  await checkResolution(resolution, tree, args => run(folder, ...args))
+  const head = run(folder, 'commit-tree', tree, '-p', pull, '-p', target, '-m', 'Resolved')
+  assert.equal(run(folder, 'merge-tree', '--write-tree', head, target), tree)
+  assert.equal(run(folder, 'show', head + ':a'), 'team and main')
+})
+
+test('the runner reads issues without an agent, a checkout or a push', only, async t => {
+  const c = await computer(t)
+  const item = { number: 7, title: 'Do not run this', state: 'OPEN', url: 'https://github.com/acme/app/issues/7' }
+  c.hub.set(() => ({ graphql: { undefined: { data: { repository: { nameWithOwner: 'Acme/app', hasIssuesEnabled: true }, search: { issueCount: 1, nodes: [item] } } } } }))
+  c.start()
+  const result = await c.last(c.order({ action: 'issues', order: null, key: null, attempt: null, query: 'run' }))
+  assert.deepEqual(result.issueRead, { choices: [{ number: 7, title: item.title, cut: false }], omitted: 0 })
+  assert.deepEqual(c.hub.read().calls.filter(args => args[0] !== 'auth').map(args => args.slice(0, 2)), [['api', 'graphql']])
+  untouched(c.hub)
 })

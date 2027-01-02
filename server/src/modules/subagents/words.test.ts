@@ -8,6 +8,9 @@ const part = (text: string, more: Partial<Part> = {}): Part => ({
   run: { runId: 'run_1' as RunId, state: 'done', text, question: null, error: null, reason: null, resetsAt: null, waits: null, isClean: true, stopAsked: false, files: [], ...more.run },
 })
 
+const gives = (name: string, paths: readonly string[]): Part => part('', { name, run: { files: paths.map((path, i) => ({ fileId: `file_${i}` as FileId, path })) } as unknown as Part['run'] })
+const namesOf = (...parts: Part[]) => filesFor(parts).map(files => files.map(({ path }) => path))
+
 test('each answer has room for 8,000 characters, all together for 24,000, and short ones leave their room to long ones', () => {
   assert.deepEqual([EACH_CHARS, ALL_CHARS], [8_000, 24_000])
   assert.deepEqual(shares([50_000, 10]), [8_000, 10])
@@ -66,6 +69,15 @@ test('two files with one name in two folders both come, under their own names', 
   assert.deepEqual(filesFor([made('A1', ['north/report.md', 'south/report.md', 'a/b/notes', 'c/notes'])])[0]!.map(({ path }) => path), ['A1/report.md', 'A1/report (2).md', 'A1/notes', 'A1/notes (2)'])
 })
 
+test('two results of one sub-agent never give two files one name, and a file that does not go along takes none', () => {
+  const A1 = gives('A1', ['a/n.md'])
+  assert.deepEqual(namesOf(A1, gives('A2', ['n.md']), gives('A1', ['b/n.md', 'm.md'])), [['A1/n.md'], ['A2/n.md'], ['A1/n (2).md', 'A1/m.md']])
+  const full = Array.from({ length: MOST_FILES }, (_, i) => `${i}.md`)
+  const both = namesOf(gives('A1', [...full, 'late.md']), gives('A1', ['late.md'])).flat()
+  assert.equal(new Set(both).size, MOST_FILES)
+  assert.ok(both.includes('A1/late.md'))
+})
+
 const saysStopped = (more: Partial<Part>, stopAsked = false) => partsOf([part('', { what: 'stopped', ...more, run: { ...part('').run, stopAsked } })])[0]!.says
 const saysRestarted = (hears: Part['hears']) => partsOf([part('', { what: 'failed', hears, run: { ...part('').run, state: 'failed', reason: 'runner_restarted' } })])[0]!.says
 
@@ -82,6 +94,17 @@ test('a chat that this one may no longer write to is left to the person', () => 
     assert.doesNotMatch(said, /message_chat/)
   }
   for (const said of [saysRestarted('words'), saysRestarted('never'), saysStopped({})]) assert.match(said, /ask it with message_chat to go on/)
+})
+
+const asks = (hears: Part['hears']) => partsOf([part('', { what: 'asks', hears, run: { ...part('').run, question: 'Which year?' } })])[0]!
+test('an agent is told to answer a question only when it can read it', () => {
+  assert.match(asks('words').says, /asks something\. Answer with message_chat/)
+  for (const hears of ['never', 'closed', 'other'] as const) assert.match(asks(hears).says, /asks something\. If you can’t answer, end your turn, and the person gets the question\./)
+  assert.match(asks('later').says, /asks something\. Its words hold text from someone else.* Legan starts another turn with them after this one\./)
+  for (const hears of ['later', 'never', 'closed', 'other'] as const) {
+    assert.doesNotMatch(asks(hears).says, /message_chat/)
+    assert.equal(asks(hears).words, null)
+  }
 })
 
 test('the first line of a wake-up is true for what comes with it', () => {

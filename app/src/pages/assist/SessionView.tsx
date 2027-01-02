@@ -1,3 +1,4 @@
+import { stopWords } from '../../lib/presentation.ts'
 import { Fragment, isValidElement, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ComponentProps, ReactElement, ReactNode, RefObject } from 'react'
 import {
@@ -16,7 +17,7 @@ import { factoryOn } from '../../lib/available.ts'
 import { sandboxRepair } from '../../lib/agent/fixes.ts'
 import { AGENTS, computersOf } from '../../lib/agent/computer.ts'
 import { modelRan } from './runModel.ts'
-import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopRun, stopWork } from './sessions.ts'
+import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopRun, stopWork, tryAgain } from './sessions.ts'
 import { runFacts, useWaiting, type Waiting as WaitsFor } from '../../lib/waiting/waiting.ts'
 import { checkingOn, computerList, runMachineNames, runLine, waitingForComputer, withConfirmation } from './waiting.ts'
 import type { Line } from './waiting.ts'
@@ -38,7 +39,7 @@ import { useSources } from './Sources.tsx'
 import { QuoteChip } from './kit/QuotedText.tsx'
 import { WorkFiles } from './workFiles.tsx'
 import { failedFiles } from './work/sendReason.ts'
-import { REPLY_REASON, discardReply, editReply, focusReply, holdReplyBox, isFinal, keyOf, needsEdit, replyDraftKey, replyInFlight, retryReply, sentAgainWith, unsentReply, usePendingReplies, useReplySending, whyRefused, withReply } from './replies.ts'
+import { REPLY_REASON, discardReply, editReply, focusReply, holdReplyBox, isFinal, keyOf, needsEdit, replyDraftKey, unsentReply, usePendingReplies, useReplySending, whyRefused, withReply } from './replies.ts'
 import { runDocuments, sessionDocumentIds, unversionedDocuments, useSessionDocuments } from './sessionDocuments.ts'
 import { ResultCard } from './ResultCard.tsx'
 import { DraftCard } from './DraftCard.tsx'
@@ -65,7 +66,11 @@ import { WrittenBy } from './WrittenBy.tsx'
 import { isOwnChat } from '../../lib/rights/rights.ts'
 import { goesOnByItself } from './waitingReplies.ts'
 import { insideAloud, piecesOf } from './messagesNow.ts'
-import { lineAloud, takesLine } from './waitingLine.ts'
+import { lineAloud } from './waitingLine.ts'
+import { EditedAnswer } from './EditedAnswer.tsx'
+import { OtherModel } from './OtherModel.tsx'
+import { TOGETHER } from './joinChoices.ts'
+import { FromMain } from './FromMain.tsx'
 import { WaitingLine, useLine } from './WaitingLine.tsx'
 import { countOf, stoppedLine, stopsAlso, subagentsOf } from './subagents.ts'
 import { askedAloud, asksFirst, waitsHere } from './askFirst.ts'
@@ -250,16 +255,12 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
     const reply = unsentReply(stored.id, requestId)
     if (!reply) return
     if (needsEdit(current.current, reply)) {
-      editReply(stored.id, requestId)
+      if (editReply(stored.id, requestId)) toast(TOGETHER)
       if (replyBox) replyBox.current?.focus()
       else focusReply(stored.id)
       return
     }
-    const busy = isLive(latestRun(current.current)) || replyInFlight(current.current, getState().pendingReplies?.[stored.id])
-    const waits = busy && takesLine(current.current)
-    if (busy && !waits && !goesOnByItself(current.current)) return void toast('Legan is still working. Send this once it’s done.')
-    if (!waits && retryReply(stored.id, requestId)) return
-    followUp(stored.id, reply.text, { quote: reply.quote, ...sentAgainWith(reply) })
+    if (!tryAgain(stored.id, reply)) toast('Legan is still working. Send this once it’s done.')
   }, [stored.id, replyBox])
   const discard = useCallback((requestId: string) => {
     const undo = discardReply(stored.id, requestId)
@@ -358,6 +359,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
           </div>
         )
       })}
+      <FromMain session={session} />
       <WaitingLine session={session} line={line} box={replyBox} />
     </div>
   )
@@ -492,6 +494,7 @@ function endLine(run: Run, last: Shown | undefined) {
   if (run.state === 'lost') return `${title ?? STATE_LABEL.lost}.`
   if (run.state === 'failed') return `${title ?? 'Legan couldn’t finish'}.`
   if (run.moving?.state === 'refused') return notMoved(run.moving)
+  if (run.state === 'stopped' && stopWords(run.reason)) return stopWords(run.reason)!
   if (run.state === 'stopped') return run.interrupted === true ? 'Legan stopped before finishing.' : 'You stopped Legan.'
   return 'Legan finished.'
 }
@@ -555,6 +558,7 @@ function RunEnd({ session, kind, run, a, onAgain, refused, stops, className = ''
   const places = useElsewhere(session, run.id, a?.reason ?? run.reason)
   const outside = kind === 'failed' && ((a?.reason ?? run.reason) === 'not_held' || refused) ? places.outside : null
   const next = onAgain && (a?.reason ?? run.reason) === 'plan_limit' ? places.next : null
+  const noneWith = onAgain && (a?.reason ?? run.reason) === 'plan_limit' && !next ? places.noneWith : null
   const hubEnd = useHubEnd(run, a, !!onAgain && places.others.length > 0)
   const stopped = useStoppedLine(session, run, stops)
   return (
@@ -571,6 +575,7 @@ function RunEnd({ session, kind, run, a, onAgain, refused, stops, className = ''
         <p className="ses-note">{run.moving?.state === 'refused' ? [notMoved(run.moving), run.moving.text, onAgain && 'To go on, send a message, or choose another computer.'].filter(Boolean).join(' ') : stopped}</p>
       )}
       {onAgain && outside?.help && <p className="ses-note">{outside.help} <a className="ses-end-link" href={hrefTo(COMPUTER_LINK)}>{outside.label}</a></p>}
+      {noneWith && <p className="ses-note">No other account in your order has {noneWith}. To go on now, choose another model for your next message.</p>}
       {(onAgain || kind === 'lost') && (
         <div className="ses-end-actions">
           <GoOn session={session} next={next} onSent={keepFocus} />
@@ -974,14 +979,14 @@ export function SessionReply({ session, placeholder = 'Reply to Legan…' }: { s
   const attach = useReplySources(session)
   const { sources = [], onSourcesChange = () => {}, uploads } = attach.pill
   const { chips } = useSources(sources, onSourcesChange)
-  const { quote, quoted } = useKeptExtras(draft)
-  const { uses } = useWorkTarget({ kind: 'chat', sessionId: session.id, documentId: quote?.documentId, sources, files: uploads?.ready, ...quotedFrom(quote, quoted) })
+  const { quote, quoted, original } = useKeptExtras(draft)
+  const { uses, edit } = useWorkTarget({ kind: 'chat', sessionId: session.id, documentId: quote?.documentId, sources, files: uploads?.ready, ...quotedFrom(quote, quoted) }, original)
   const field = useRef<HTMLTextAreaElement>(null)
   const mention = useMentions(field, text, setText, useChatMentions(session.id))
   const reason = failedFiles(uploads?.files ?? []) ?? (uploads?.uploading ? 'Your files are still uploading.' : null)
   const send = (body?: string) => {
     if (reason) return
-    if (!followUp(session.id, body ?? text, { documentId: quote?.documentId, quote, ...attach.sent() })) return
+    if (!followUp(session.id, body ?? text, { preview: edit, documentId: quote?.documentId, quote, ...attach.sent() })) return
     attach.clear()
     if (quote) keepExtras(draft, { quote: null })
   }
@@ -989,11 +994,13 @@ export function SessionReply({ session, placeholder = 'Reply to Legan…' }: { s
     <div ref={box} className="ses-reply-box">
       {quote && <QuoteChip quote={quote} onRemove={() => keepExtras(draft, { quote: null })} />}
       {(uploads?.files.length || chips) ? <WorkFiles files={uploads?.files ?? []} onRemove={key => uploads?.remove(key)}>{chips}</WorkFiles> : null}
+      <EditedAnswer session={session} />
+      <OtherModel session={session} edit={edit} />
       <Composer variant="reply" className="ses-reply" inputRef={field} assist={mention} value={text} onChange={setText} onSubmit={send} submitLabel="Reply" submitting={sending || !!reason} submitReason={text.trim() ? reason ?? undefined : undefined}
         leading={<Avatar id={me} size={18} />}
         placeholder={placeholder} disabled={live && !goesOnByItself(session)}
         footerRight={(live || sending) && <Button size="sm" icon="stop" onClick={() => stopWork(session.id)}>Stop</Button>} />
-      {!live && <AccountLine uses={uses} />}
+      {(!live || edit) && <AccountLine uses={uses} />}
     </div>
   )
 }

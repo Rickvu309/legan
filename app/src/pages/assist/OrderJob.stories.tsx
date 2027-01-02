@@ -103,6 +103,24 @@ export const AllRest: Story = {
   },
 }
 
+export const WaitsForModel: Story = {
+  ...shows('/work', job({ state: 'queued', queuedCause: 'plan_limit', queuedReason: 'No other account in your order has Opus.', requestedModel: 'opus', choice: { ...CHOICE, source: HOME.source, label: HOME.label, modelChosen: true, order: { skipped: SKIPPED, until: at(16), without: 'Opus' } } })),
+  name: 'A job whose chosen model no other account has says so, when it begins, and how to choose another model',
+  play: async ({ canvasElement }) => {
+    const thread = await threadOf(canvasElement)
+    await expect(await thread.findByText('No other account in your order has Opus. The work begins when this account is back from its limit, at 4:00 PM. Edit the message to choose another model.')).toBeVisible()
+  },
+}
+const ONLY_LAPTOP = 'Only “Laptop” has GPT-6 Luna, and it is offline. Wake it up. If it’s on already, start Legan again there, and the work begins. Edit the message to choose another model.'
+
+export const OnlyOneHasModel: Story = {
+  ...shows('/work', job({ state: 'queued', agent: 'codex', queuedCause: 'chosen_offline', queuedReason: ONLY_LAPTOP, requestedModel: 'gpt-6-luna', choice: { ...CHOICE, modelChosen: true } })),
+  name: 'A job for a model that only a computer that is off has says that the model is the reason',
+  play: async ({ canvasElement }) => {
+    const thread = await threadOf(canvasElement)
+    await expect(await thread.findByText(ONLY_LAPTOP)).toBeVisible()
+  },
+}
 export const WaitsForYes: Story = {
   ...shows('/work', job({ state: 'queued', queuedCause: 'agent_not_ready', queuedReason: NOT_IN_ORDER }), { order: paid(1) }),
   name: 'A job that waits for a yes to a cost opens the order',
@@ -165,6 +183,15 @@ export const NoNext: Story = {
     const thread = await threadOf(canvasElement)
     await expect(await thread.findByText('Stopped at your plan’s five-hour limit')).toBeVisible()
     await waitFor(() => expect(asked.length).toBeGreaterThan(0))
+    await expect(thread.queryByRole('button', { name: /^Go on with/ })).toBeNull()
+  },
+}
+export const NoneWithModel: Story = {
+  ...shows('/work', AT_LIMIT, { answer: { ...NOBODY, noneWith: 'Opus' } }),
+  name: 'A job that stopped at a limit says that no other account has the chosen model',
+  play: async ({ canvasElement }) => {
+    const thread = await threadOf(canvasElement)
+    await expect(await thread.findByText('No other account in your order has Opus. To go on now, choose another model for your next message.')).toBeVisible()
     await expect(thread.queryByRole('button', { name: /^Go on with/ })).toBeNull()
   },
 }

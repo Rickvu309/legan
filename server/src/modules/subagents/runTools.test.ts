@@ -98,21 +98,21 @@ test('files go along by their name in the folder, and an unknown one gives the n
   const inputs = [await s.file('plan.md'), await s.file('offer.md')]
   const main = await s.main({ inputs })
   const { begin, refuses } = await toolsOf(s, main.id)
-  assert.match(await refuses('start_subagent', part({ files: ['secret.md'] })), /no file named "secret\.md".*"inputs\/plan\.md", "inputs\/offer\.md"/)
+  assert.match(await refuses('start_subagent', part({ files: ['secret.md'] })), /no file named “secret\.md”.*“inputs\/plan\.md”, “inputs\/offer\.md”/)
   await begin({ files: ['plan.md', './inputs/offer.md'] })
   assert.deepEqual((await s.run((await subs(s, main.id))[0]!.run)).inputs.map(({ fileId }) => fileId), inputs.map(({ fileId }) => fileId))
 })
 
-test('a file by its name is told as it was when the turn began, unless the computer looked at it first or the call has its id', async () => {
+test('a file by its name is told as Legan last had it, unless the computer looked at it first or the call has its id', async () => {
   const s = await bench()
   const inputs = [await s.file('plan.md'), await s.file('offer.md')]
   const main = await s.main({ inputs })
   const [older, newer] = [await toolsOf(s, main.id), await toolsOf(s, main.id, undefined, { filesSent: true })]
   const said = await older.begin({ key: 'one', files: ['plan.md', inputs[1]!.fileId] })
-  assert.match(said, /“inputs\/plan\.md” went along as it was when this turn began\. What you changed since then is not in it\./)
+  assert.match(said, /“inputs\/plan\.md” went along as Legan last had it\. If you changed it a moment ago, that change may be missing\./)
   assert.doesNotMatch(said, /offer/)
-  assert.doesNotMatch(await newer.begin({ key: 'two', files: ['plan.md'] }), /went along as/)
-  assert.doesNotMatch(await older.begin({ key: 'three', files: [inputs[0]!.fileId] }), /went along as/)
+  assert.doesNotMatch(await newer.begin({ key: 'two', files: ['plan.md'] }), /went along/)
+  assert.doesNotMatch(await older.begin({ key: 'three', files: [inputs[0]!.fileId] }), /went along/)
 })
 
 test('the person’s own hub is offered and used without a paid key, and with one only as the default for sub-agents', async () => {
@@ -214,19 +214,17 @@ test('a sub-agent is stopped by its name, once', async () => {
   assert.deepEqual(rows.map(row => row.stopped_by), [null, 'main_agent'])
 })
 
-test('a message goes to a sub-agent that has ended, once, and not to one that works', async () => {
+test('a message goes to a sub-agent that has ended, once', async () => {
   const s = await bench()
   const main = await s.main()
   const { begin, says, refuses, use } = await toolsOf(s, main.id)
   await begin({ title: 'One' })
   const next = { messages: [{ chat: 'A1', message: 'Now the second offer' }] }
-  assert.match(await refuses('message_chat', next), /^A1 “One” still works, so it can’t take a message now\./)
   const [first] = await subs(s, main.id)
   await s.done(await s.works(first!.run))
   const both = await Promise.all([use('message_chat', next), use('message_chat', next)])
   assert.ok(both.some(({ isError }) => !isError), JSON.stringify(both))
   assert.match(await says('message_chat', next), /^A1 “One” has this message already, so nothing was sent twice\./)
-  assert.match(await refuses('message_chat', { messages: [{ chat: 'A1', message: 'Now the third offer' }] }), /still works/)
   const [now] = await subs(s, main.id)
   assert.equal(now?.session, first?.session)
   assert.notEqual(now?.run, first?.run)
@@ -242,16 +240,18 @@ test('a message goes to a sub-agent that has ended, once, and not to one that wo
   assert.match(await refuses('message_chat', { messages: [{ chat: 'chat-7f3k2a9b', message: 'Hello' }] }), /“ask” for a question .*, or “work” for a task .*This message was not sent/)
 })
 
-test('two different messages at once: one is sent, and the other is refused', async () => {
+test('two different messages at once: one is sent, and the other waits behind it', async () => {
   const s = await bench()
   const main = await s.main()
   const { begin, use } = await toolsOf(s, main.id)
   await begin({})
   await s.done(await s.works((await subs(s, main.id))[0]!.run))
   const both = await Promise.all(['First', 'Second'].map(message => use('message_chat', { messages: [{ chat: 'A1', message }] })))
-  assert.deepEqual(both.map(({ isError }) => isError).toSorted(), [false, true], JSON.stringify(both))
-  const sent = both.findIndex(({ isError }) => !isError)
-  assert.equal((await s.run((await subs(s, main.id))[0]!.run)).message, ['First', 'Second'][sent])
+  assert.deepEqual(both.map(({ isError }) => isError), [false, false], JSON.stringify(both))
+  const sent = both.findIndex(({ text }) => /has its next task/.test(text))
+  assert.match(both[1 - sent]!.text, /your message waits for it/)
+  const [now] = await subs(s, main.id)
+  assert.deepEqual([(await s.run(now!.run)).message, now!.waiting], [['First', 'Second'][sent], 1])
 })
 
 test('a question for the main chat can be answered, and one for the person can’t', async () => {

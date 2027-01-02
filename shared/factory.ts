@@ -152,13 +152,19 @@ export type KnownCases = { cases: string[]; how: 'included' | 'read' }
 
 export type LineReason =
   | { kind: 'merge'; orders: string[] }
-  | { kind: 'not_merged'; order: string }
+  | { kind: 'not_merged'; order: string; target?: string }
   | { kind: 'reviews'; count: number }
   | { kind: 'refused'; reason: string; text: string }
 
-export type WorkLine = { press: string; at: string; why: LineReason; left?: true }
+export type WorkLine = { press: string; at: string; why: LineReason }
+
+export type IssueChoice = { number: number; title: string; cut: boolean }
+export type IssueWords = { author: string; text: string; cut: boolean }
+export type GitHubIssue = IssueChoice & IssueWords & { repository: string; url: string; readAt: string; comments: IssueWords[]; omitted: number }
+export type IssueRead = { choices: IssueChoice[]; omitted: number } | { issue: GitHubIssue }
 
 export type WorkOrder = FactoryRecord & Planning & {
+  githubIssue?: GitHubIssue
   outOfScope: string
   criteria: Criterion[]
   ready: boolean
@@ -173,9 +179,11 @@ export type WorkOrder = FactoryRecord & Planning & {
   latestAttempt: string | null
   acceptedAttempt: string | null
   latestDelivery: string | null
+  continuesResolution?: boolean
   from?: OrderSource | null
   tests?: KnownCases
   line?: WorkLine | null
+  lineEnded?: LineReason | null
   fits?: OrderFits | null
 }
 
@@ -229,9 +237,9 @@ export type OtherFits = PairFits & { order: string; attempt: string; head: strin
 
 export type ComparedResult = AskedResult & { fits: WorkFits; others?: ComparedPair[] }
 
-export type FitsWait = 'runner_outdated' | 'machine_revoked' | 'too_many' | 'branch_moved' | 'not_fetched' | 'failed'
+export type FitsWait = 'factory_access_lost' | 'runner_outdated' | 'machine_revoked' | 'shared_compare' | 'too_many' | 'branch_moved' | 'not_fetched' | 'failed'
 
-export type OrderFits = { attempt: string; head: string; main: WorkFits | null; old?: { since: string; merged: string; why?: FitsWait }; others?: OtherFits[]; wait?: FitsWait }
+export type OrderFits = { attempt: string; head: string; main: WorkFits | null; old?: { since: string; merged?: string; why?: FitsWait }; others?: OtherFits[]; wait?: FitsWait }
 
 export type ChangedFile = {
   path: string
@@ -244,6 +252,8 @@ export type ChangedFile = {
 export type LeftOut = { files?: number; unseen?: number; touched?: number; packages?: number }
 
 export type WorkEvidence = {
+  conflicts?: string[]
+  resolution?: { versions: string; sides: ('pull' | 'target' | 'both')[]; target: string; empty: boolean }
   repository: string
   base: string
   head: string | null
@@ -282,7 +292,16 @@ export type PullChecks =
   | { state: 'unreadable' }
   | { state: 'passed' | 'failed' | 'waiting'; passed: number; failed: number; waiting: number; failing: { name: string; url?: string }[] }
 
+export type PullStart = { number: number; head: string; target?: string; resolve?: true }
+
+export type PullOptions = { draft?: true; target?: string; reviewers?: string[] }
+
 export type PullRequest = {
+  target?: string
+  otherBranch?: true
+  unasked?: string[]
+  unconfirmed?: string[]
+  targetChanged?: true
   url: string
   number: number
   title: string
@@ -309,6 +328,7 @@ export type WorkUnfinished = { commit: string; files?: number; left?: number; fi
 export type WorkCodeStart = { how: 'commit' | 'summary'; from?: 'here' | 'computer'; why?: string }
 
 export type WorkSpec =
+  | { action: 'issues'; order: null; key: null; attempt: null; repository: string; query: string | number }
   | {
     action: 'build'
     order: string
@@ -316,17 +336,21 @@ export type WorkSpec =
     attempt: number
     title: string
     repository: string
-    from: string | null
+    from?: string | null
     account: string
     proxy: WorkProxy | null
     byOrder?: ByOrder
+    noneWith?: string
+    modelChosen?: true
     acceptUnchanged?: true
     branch?: string
     code?: WorkCode
-    onto?: { number: number; head: string }
+    onto?: PullStart
+    resumed?: { run: string; githubKept?: number; waits?: { since: string | null; seen: string | null }; why?: string; some?: true }
   }
   | {
     action: 'deliver'
+    options?: PullOptions
     order: string
     key: string
     attempt: number
@@ -334,11 +358,13 @@ export type WorkSpec =
     branch: string
     base: string
     head: string
+    acceptedHead?: string
     title: string
     body: string
     pullRequest: number | null
+    needsTarget?: true
     quiet?: true
-    onto?: { number: number; head: string }
+    onto?: PullStart
   }
   | {
     action: 'checks'
@@ -372,10 +398,29 @@ export type WorkSpec =
     results: AskedResult[]
     quiet: true
   }
+  | {
+    action: 'feedback'
+    order: string
+    key: string
+    attempt: number
+    repository: string
+    pullRequest: number
+  }
 
 export type WorkProxy = { machine: string; address: string | null; grant: string }
 
 export type WorkFailure =
+  | 'shared_account'
+  | 'shared_addresses'
+  | 'shared_agent'
+  | 'shared_code'
+  | 'shared_platform'
+  | 'shared_sandbox'
+  | 'shared_session'
+  | 'shared_update'
+  | 'shared_work'
+  | 'shared_workflows'
+  | 'factory_access_lost'
   | 'factory_off'
   | 'build_not_open'
   | 'proxy_unreachable'
@@ -393,6 +438,7 @@ export type WorkFailure =
   | 'account_disconnected'
   | 'account_folder'
   | 'account_not_lent'
+  | 'personal_plan'
   | 'computer_folder'
   | 'hub_off'
   | 'hub_limit'
@@ -426,6 +472,8 @@ export type WorkFailure =
   | 'timed_out'
   | 'sandbox_unavailable'
   | 'no_changes'
+  | 'no_conflicts'
+  | 'target_rewritten'
   | 'patch_refused'
   | 'change_holds_key'
   | 'push_refused'
@@ -460,10 +508,12 @@ export type WorkAttempt = {
   target: WorkTarget
   repository: string
   checks: { name: string; command: string }[]
+  github?: { review: string; count: number; left: number }[]
   feedback: WorkFeedback[]
   answers?: WorkAnswer[]
   startedBefore?: string[]
   builtOn: WorkBuiltOn | null
+  onto?: PullStart
   evidence: WorkEvidence | null
   said?: WorkSaid
   summary: string | null
@@ -475,6 +525,7 @@ export type WorkAttempt = {
   press?: CheckPress
   unfinished?: WorkUnfinished
   startedBy?: AgentStep
+  resumed?: { why: string; some?: true }
   moving?: RunMove
   startedAt: string
   endedAt: string | null
@@ -500,10 +551,12 @@ export type ReviewGap =
 
 export type WorkReview = {
   id: string
+  project?: string
   order: string
   attempt: string
   n: number
   decision: 'accepted' | 'changes_requested'
+  githubCount?: number
   findings: ReviewFinding[]
   note: string
   criteria: CriterionVerdict[]
@@ -545,8 +598,50 @@ export type GuidanceNote = {
   decidedAt: string | null
 }
 
-export type WorkDelivery = {
+export type FeedbackComment = {
   id: string
+  kind: 'line' | 'review' | 'general'
+  author: string
+  bot?: true
+  role: 'member' | 'other'
+  path?: string
+  line?: number
+  outdated?: true
+  state?: 'changes_requested' | 'commented' | 'approved'
+  text: string
+  cut?: true
+  url: string
+  at: string
+}
+
+export type FeedbackCheck = {
+  name: string
+  url?: string
+  step?: string
+  log?: string
+  why?: 'not_readable' | 'not_actions' | 'expired'
+  cut?: true
+}
+
+export type FeedbackPick = { run: string; ids: string[] }
+
+export type FeedbackRead = { feedback?: PullFeedback; problem?: string; waiting?: string }
+
+export type PullFeedback = {
+  headUnverified?: true
+  number: number
+  head: string
+  readAt: string
+  comments: FeedbackComment[]
+  checks: FeedbackCheck[]
+  more?: { comments?: number; checks?: number }
+  unread?: ('comments' | 'checks')[]
+}
+
+export type WorkDelivery = {
+  options?: PullOptions
+  id: string
+  project?: string
   order: string
   attempt: string
   n: number

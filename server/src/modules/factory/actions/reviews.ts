@@ -3,7 +3,7 @@ import type { GuidanceNote, SpecProposal, WorkDelivery, WorkReview } from '../..
 import type { Tx } from '../../../platform/index.ts'
 import { keyOf, type About, type Actor, type Builder } from '../actor.ts'
 import type { Factory } from '../context.ts'
-import { createDeliverySteps, deliveryInput } from '../deliveries.ts'
+import { createDeliverySteps, deliverBody, deliveryInput } from '../deliveries.ts'
 import { factIn } from '../feedback.ts'
 import { acceptInput, answerInput, changesInput, COLLECTION, createReviewSteps, proposalInput } from '../reviews.ts'
 import { idFrom } from '../store.ts'
@@ -16,12 +16,12 @@ export type ReviewActions = {
   dismissProposal(actor: Actor, id: string, input: z.input<typeof answerInput>): Promise<SpecProposal>
   keepLesson(actor: Actor, id: string, input: z.input<typeof answerInput>): Promise<GuidanceNote>
   dismissLesson(actor: Actor, id: string, input: z.input<typeof answerInput>): Promise<GuidanceNote>
-  deliver(by: Builder, attempt: string, input: z.input<typeof deliveryInput>): Promise<WorkDelivery>
+  deliver(by: Builder, attempt: string, input: z.input<typeof deliverBody>): Promise<WorkDelivery>
   checkPullRequest(by: Builder, delivery: string, input: z.input<typeof deliveryInput>): Promise<{ run: string }>
 }
 
 export function createReviewActions(factory: Factory): ReviewActions {
-  const { platform, records, store } = factory
+  const { records, store } = factory
   const steps = createReviewSteps(factory)
   const deliveries = createDeliverySteps(factory)
 
@@ -49,7 +49,7 @@ export function createReviewActions(factory: Factory): ReviewActions {
 
   const review = async (by: Builder, given: string, { requestId, ...input }: Parameters<typeof steps.review>[3]): Promise<WorkReview> => {
     const id = idFrom(given)
-    const written = await store.once(by, `review:${id}:${records.replayKey(by, requestId)}`, tx => steps.review(tx, by, id, { requestId, ...input }), { about: aboutAttempt(by, id) })
+    const written = await store.onceFor(by, { ...(input.github && { liveAttempt: id }), records: [[input.change?.kind === 'blueprint' ? 'blueprints' : 'requirements', input.change?.of]], about: aboutAttempt(by, id) }, `review:${id}:${records.replayKey(by, requestId)}`, tx => steps.review(tx, by, id, { requestId, ...input }))
     await stopAtOnce(factory, by, written.order)
     return written
   }
@@ -57,7 +57,7 @@ export function createReviewActions(factory: Factory): ReviewActions {
   const decideLesson = async (actor: Actor, given: string, action: 'keep' | 'dismiss', input: z.input<typeof answerInput>): Promise<GuidanceNote> => {
     const id = idFrom(given)
     const { requestId } = answerInput.parse(input)
-    return store.once(actor, `guidance-${action}:${id}:${records.replayKey(actor, requestId)}`, tx => steps.decideLesson(tx, actor.workspace, id, action === 'keep' ? 'kept' : 'dismissed'), { about: aboutLesson(actor, id) })
+    return store.onceFor(actor, { about: aboutLesson(actor, id) }, `guidance-${action}:${id}:${records.replayKey(actor, requestId)}`, tx => steps.decideLesson(tx, actor.workspace, id, action === 'keep' ? 'kept' : 'dismissed'))
   }
 
   return {
@@ -66,37 +66,29 @@ export function createReviewActions(factory: Factory): ReviewActions {
     async acceptProposal(actor, given, input) {
       const id = idFrom(given)
       const { requestId, mark } = proposalInput.parse(input)
-      return store.once(actor, `proposal-accept:${id}:${records.replayKey(actor, requestId)}`, tx => steps.acceptProposal(tx, actor, id, mark), { about: aboutProposal(actor, id, true) })
+      return store.onceFor(actor, { about: aboutProposal(actor, id, true) }, `proposal-accept:${id}:${records.replayKey(actor, requestId)}`, tx => steps.acceptProposal(tx, actor, id, mark))
     },
     async dismissProposal(actor, given, input) {
       const id = idFrom(given)
       const { requestId } = answerInput.parse(input)
-      return store.once(actor, `proposal-dismiss:${id}:${records.replayKey(actor, requestId)}`, tx => steps.dismissProposal(tx, actor.workspace, id), { about: aboutProposal(actor, id, false) })
+      return store.onceFor(actor, { about: aboutProposal(actor, id, false) }, `proposal-dismiss:${id}:${records.replayKey(actor, requestId)}`, tx => steps.dismissProposal(tx, actor.workspace, id))
     },
     keepLesson: (actor, id, input) => decideLesson(actor, id, 'keep', input),
     dismissLesson: (actor, id, input) => decideLesson(actor, id, 'dismiss', input),
     async deliver(by, given, input) {
       const id = idFrom(given)
-      const { requestId } = deliveryInput.parse(input)
+      const { requestId, options } = deliverBody.parse(input)
       const about = aboutAttempt(by, id)
-      const ready = await deliveries.prepareToDeliver(by.workspace, id).catch(async (error: unknown) => {
-        if (by.agent) {
-          await platform.db.tx(async tx => {
-            await by.still(tx, await about(tx))
-            await store.letIn(tx, by)
-            const order = await orderOf(tx, by, id)
-            if (order) await store.askFor(tx, by, order)
-          })
-        }
-        throw error
+      return store.onceFor(by, { about }, `delivery:${id}:${records.replayKey(by, requestId)}`, async tx => {
+        const ready = await deliveries.prepareToDeliver(tx, by, id, options?.target)
+        return deliveries.deliver(tx, by, ready, options)
       })
-      return store.once(by, `delivery:${id}:${records.replayKey(by, requestId)}`, tx => deliveries.deliver(tx, by, ready), { about })
     },
     async checkPullRequest(by, given, input) {
       const id = idFrom(given)
       const { requestId } = deliveryInput.parse(input)
       const request = records.replayKey(by, requestId)
-      return store.once(by, `delivery-refresh:${id}:${request}`, async tx => ({ run: (await deliveries.check(tx, by, id, keyOf(by, `refresh:${id}:${request}`))).id }), { about: aboutDelivery(by, id) })
+      return store.onceFor(by, { about: aboutDelivery(by, id) }, `delivery-refresh:${id}:${request}`, async tx => ({ run: (await deliveries.check(tx, by, id, keyOf(by, `refresh:${id}:${request}`))).id }))
     },
   }
 }

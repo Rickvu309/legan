@@ -6,6 +6,7 @@ import { createServer } from 'node:http'
 import { homedir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { zstdDecompressSync } from 'node:zlib'
 import { claudeArgs, codexArgs, grokArgs, probeAgents, quiet } from '../agents.mjs'
 import { codexAsker } from '../codex-app.mjs'
 import { codexChanged, madeSince } from '../copies.mjs'
@@ -23,7 +24,12 @@ const WORD = 'BLUE-HERON'
 const LONG = Array.from({ length: 70 }, (_, i) => `Line ${i} of the long talk says one more thing about prices and plans.`).join('\n')
 const SIDE = /session_title|ultra-short dashboard/
 const parsed = text => { try { return JSON.parse(text) } catch { return null } }
-const bodyOf = async req => { const parts = []; for await (const one of req) parts.push(one); return Buffer.concat(parts).toString() }
+async function bodyOf(req) {
+  const parts = []
+  for await (const one of req) parts.push(one)
+  const bytes = Buffer.concat(parts)
+  return (req.headers['content-encoding'] === 'zstd' ? zstdDecompressSync(bytes) : bytes).toString()
+}
 const put = (file, text) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text) }
 const wide = value => typeof value === 'string' ? value : JSON.stringify(value)
 
@@ -99,20 +105,21 @@ const SAY = {
   },
 }
 
-export async function modelFor(agent, { name, steps = [], text = `The answer of ${name}.`, hold, onStep }) {
+export async function modelFor(agent, { name, steps = [], text = `The answer of ${name}.`, hold, onStep, catalog, listen = listening }) {
   const kind = KINDS[agent]
   const state = { bodies: [], answers: {}, other: new Set() }
   let at = 0
   let waiting = null
   let again = 0
-  const one = await listening(async (req, res) => {
+  const one = await listen(async (req, res) => {
     const raw = await bodyOf(req)
     const json = (value, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)) }
     const path = req.url.split('?')[0]
     const talks = { claude: /\/messages$/, codex: /\/responses$/, grok: /\/chat\/completions$/ }[agent].test(path)
+    if (catalog && talks && req.method !== 'POST') return json({}, 426)
     if (!talks) {
       state.other.add(`${req.method} ${path}`)
-      if (path.endsWith('models')) return json({ object: 'list', data: [{ id: 'made-up', object: 'model' }] })
+      if (path.endsWith('models')) return json(catalog ?? { object: 'list', data: [{ id: 'made-up', object: 'model' }] })
       return json(/count_tokens/.test(path) ? { input_tokens: 1 } : {}, /count_tokens/.test(path) ? 200 : 404)
     }
     const body = JSON.parse(raw)
@@ -164,7 +171,7 @@ async function bench({ agent, program, model }) {
   if (agent === 'grok') Object.assign(process.env, { HTTPS_PROXY: `http://${(await noWayOut()).address}`, NO_PROXY: '127.0.0.1,localhost' })
   const records = id => agent === 'claude' ? at('.claude/projects') : agent === 'codex' ? at('.codex/sessions') : at('.legan/grok/conversations', id, 'sessions')
 
-  async function turn({ name, prompt, open = false, from, fork = false, steps, text, hold, onStep }) {
+  async function turn({ name, prompt, open = false, from, fork = false, steps, text, hold, onStep, elsewhere, personal = false }) {
     const newId = randomUUID()
     const stand = await modelFor(agent, { name, steps, text, hold, onStep })
     const [began, since] = [performance.now(), Date.now()]
@@ -177,7 +184,9 @@ async function bench({ agent, program, model }) {
       ({ file, prefix } = resolveCommand(program))
       const provider = { name: 'stand', base_url: `${stand.url}/v1`, wire_api: 'responses', env_key: 'STAND_KEY' }
       const added = ['model_provider="stand"', ...Object.entries(provider).map(([key, value]) => `model_providers.stand.${key}=${JSON.stringify(value)}`)].flatMap(one => ['-c', one])
-      args = codexArgs({ model, sessionId: from, closed: !open, web: open, task: talk, reads: installOf(program), windowsSandbox, fork })
+      args = elsewhere
+        ? ['exec', '-C', elsewhere, '-s', 'read-only', 'resume', '--json', '--skip-git-repo-check', '-m', model, from, '-']
+        : codexArgs({ model, sessionId: from, closed: !open, web: open, task: talk, reads: installOf(program), windowsSandbox, fork, ...(personal && { servers: [] }) })
       args.splice(args.indexOf('--json'), 0, ...added)
       env = { ...Object.fromEntries(Object.entries(process.env).filter(([one]) => !/^(OPENAI|CODEX_HOME$|GITHUB_TOKEN)/.test(one))), STAND_KEY: 'stand-in', ...(WINDOWS && { CODEX_HOME: at('.codex') }) }
     } else {
@@ -187,7 +196,7 @@ async function bench({ agent, program, model }) {
       args = grokArgs({ sessionId: from, newSession: newId, closed: !open, web: open, fence: grok.args, fork })
       env = { ...grok.env, XAI_API_KEY: 'stand-in', GROK_XAI_API_BASE_URL: `${stand.url}/v1`, GROK_CLI_CHAT_PROXY_BASE_URL: `${stand.url}/v1`, GROK_MODELS_BASE_URL: `${stand.url}/v1` }
     }
-    const child = spawn(file, [...prefix, ...args], { cwd: talk, env, stdio: ['pipe', 'pipe', 'pipe'], timeout: 120000 })
+    const child = spawn(file, [...prefix, ...args], { cwd: elsewhere ?? talk, env, stdio: ['pipe', 'pipe', 'pipe'], timeout: 120000 })
     let [out, wrong] = ['', '']
     child.stdout.on('data', bytes => { out += bytes })
     child.stderr.on('data', bytes => { wrong += bytes })
@@ -303,6 +312,29 @@ async function chain(job) {
     row('the original goes on after its copy was deleted', fourth.code === 0 && fourth.id === first.id && fourth.first.includes('THIRD-REQUEST') && fourth.first.includes(WORD), fourth.wrong)
     const twice = await quiet(job.program, ['delete', '--force', q1.id], talk, 30000)
     console.log(`deleting it again: ${JSON.stringify(twice).slice(0, 400)}`)
+    if (!WINDOWS) {
+      const elsewhere = realpathSync(own.at('.legan/tasks/two'))
+      mkdirSync(join(elsewhere, '.git'))
+      const where = [{ id: 'where', codex: command('where', 'pwd; printenv NOTE_STYLE') }]
+      const project = join(elsewhere, '.codex/config.toml')
+      const trusted = `[projects.${JSON.stringify(elsewhere)}]\ntrust_level = "trusted"\n`
+      const style = 'shell_environment_policy.set.NOTE_STYLE = "another-project"\n'
+      put(own.at('.codex/config.toml'), trusted)
+      put(project, style)
+      const other = await turn({ name: 'other', from: first.id, elsewhere, prompt: 'OTHER-REQUEST Where?', steps: where })
+      row('a chat continues in another folder', other.code === 0 && other.id === first.id && other.answers.where?.includes(elsewhere))
+      row('the other folder has its own settings', other.answers.where?.includes('another-project'))
+      const sample = own.at('sample')
+      put(join(sample, 'note'), 'Sample')
+      put(own.at('.codex/config.toml'), `${trusted}[permissions.legan_document.filesystem]\n${JSON.stringify(sample)} = "read"\n`)
+      const effort = parsed(other.first)?.reasoning?.effort === 'high' ? 'low' : 'high'
+      put(project, `${style}model_reasoning_effort = "${effort}"\n`)
+      const steps = [...where, { id: 'sample', codex: command('sample', `test -r note.txt && test ! -r '${join(sample, 'note')}' && echo own-note`) }]
+      const back = await turn({ ...original, name: 'back', from: first.id, personal: true, prompt: 'BACK-REQUEST Where?', steps })
+      row('the chat goes on in its own folder', back.code === 0 && back.id === first.id && back.first.includes('The answer of other.') && back.answers.where?.includes(talk))
+      row('the chat uses the settings of its own folder', !!back.answers.where && !back.answers.where.includes('another-project') && parsed(back.first)?.reasoning?.effort !== effort)
+      row('a chat with its own saved settings', back.answers.sample?.includes('own-note'))
+    }
   }
   console.log(`${rows.filter(Boolean).length} of ${rows.length} pass`)
   if (rows.includes(false) || rows.length < 20) process.exitCode = 1

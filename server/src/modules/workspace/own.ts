@@ -23,10 +23,12 @@ export function plainId<R extends Row>(row: R): R {
 
 export const isOwn = (row: Row, person: Person, use: 'write' | 'read' = 'write') => (use === 'write' || row.collection !== 'inbox') && holdsOwnKinds(row.collection) && row.id.endsWith(`${MARK}${person}`) && isOwnKind(plainId(row))
 
-export function rowsSql(params: unknown[], person: Person | undefined): string {
+export function rowsSql(params: unknown[], person: Person | undefined, includeShared = false): string {
   if (!person) return ' and position(chr(31) in id) = 0'
   const [kinds, reader] = [params.push(personCollections), params.push(person)]
-  return ` and ${personSql(kinds, reader)} and (person is null or person = $${reader} or collection = any($${kinds}::text[]))`
+  const own = personSql(kinds, reader)
+  const visible = includeShared ? `(${own} or (collection = 'computers' and person is null))` : own
+  return ` and ${visible} and (person is null or person = $${reader} or collection = any($${kinds}::text[]))`
 }
 
 type Data = Record<string, unknown>

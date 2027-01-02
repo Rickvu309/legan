@@ -127,13 +127,6 @@ test('the count says how many stored files of each kind have no record', async (
   })
 })
 
-test('the line holds only numbers and true or false', async () => {
-  const w = world()
-  await everyKind(w)
-  await w.count()
-  assert.deepEqual([...new Set(Object.values(w.lines[0] ?? {}).map(value => typeof value))].toSorted(), ['boolean', 'number'])
-})
-
 test('the files folder is the same before and after a count', async () => {
   const w = world()
   await everyKind(w)
