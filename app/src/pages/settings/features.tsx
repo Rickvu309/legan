@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react'
 import type { AgentSettings, FeatureSettings, ProjectStatus } from '../../../../shared/index.ts'
 import { useStore } from '../../lib/store.ts'
-import { available, factoryOn } from '../../lib/available.ts'
+import { available, factoryOn, mayShow } from '../../lib/available.ts'
 import { besideOthers, may } from '../../lib/rights/rights.ts'
 import { hrefTo, navigate } from '../../lib/router.ts'
 import { Button, Icon, Select, Toggle, SettingsSection, SettingsCard, SettingsRow } from '../../design-system/index.ts'
@@ -118,6 +118,7 @@ export function FeaturePage({ id }: { id: FeatureId }) {
   const saved = useStore(s => s.settings.features?.[id])
   const settings = useStore(s => s.settings)
   const isBeside = useStore(besideOthers)
+  const opens = useStore(s => !!f.open && mayShow(s, f.open.to))
   const choosesMembers = useStore(s => s.workspaceFactoryMembers === true)
   const canEdit = useStore(s => may('workspace', 'change', s))
   const savedValues: Record<string, unknown> | undefined = saved
@@ -130,7 +131,7 @@ export function FeaturePage({ id }: { id: FeatureId }) {
     return r.value
   }
   return (
-    <Page title={f.title} sub={f.sub} actions={f.open && (f.open.shown?.({ settings }) ?? true) && <Button onClick={() => navigate(f.open!.to)}>{f.open.label}</Button>}>
+    <Page title={f.title} sub={f.sub} actions={f.open && opens && (f.open.shown?.({ settings }) ?? true) && <Button onClick={() => navigate(f.open!.to)}>{f.open.label}</Button>}>
       {f.sections.map((sec, i) => sec.statuses ? <ProjectStatuses key={i} title={sec.title} /> : (
         <SettingsSection key={i} title={sec.title}>
           <SettingsCard>

@@ -9,7 +9,7 @@ import { getState, useStore } from '../../lib/store.ts'
 import type { AppState } from '../../lib/store.ts'
 import { documentRole } from '../workspace/documents/documentState.ts'
 import { openDocs } from '../../lib/docs/docs.ts'
-import { available, hiddenPath } from '../../lib/available.ts'
+import { available, hiddenPath, officeOpen } from '../../lib/available.ts'
 
 type When = (s: AppState) => boolean
 
@@ -58,6 +58,8 @@ const GROUPS: ShortcutGroup[] = [
   ] },
 ]
 
+const WITHOUT_OFFICE = new Set(['Open command menu', 'Open help menu', 'View keyboard shortcuts', 'Back', 'Switch workspace', 'Switch product', 'Log out', 'Toggle left sidebar', 'Go to preferences', 'Go to workspace settings'])
+
 const OTHER_PAGES = new Set(['Work', 'Reviews'])
 
 function shortcutGroups(s: AppState) {
@@ -65,7 +67,7 @@ function shortcutGroups(s: AppState) {
   const factory = found ? [{ title: 'Factory', items: found.shortcuts }] : []
   const taken = new Set(found?.project ? found.shortcuts.map(one => one.keys) : [])
   const groups = GROUPS.filter(group => !group.when || group.when(s)).map(({ title, items }) => ({
-    title, items: items.filter(([, keys, when]) => (!when || when(s)) && (OTHER_PAGES.has(title) || !taken.has(keys))).map(([label, keys]) => ({ label, keys })),
+    title, items: items.filter(([label, keys, when]) => (!when || when(s)) && (officeOpen(s) || WITHOUT_OFFICE.has(label)) && (OTHER_PAGES.has(title) || !taken.has(keys))).map(([label, keys]) => ({ label, keys })),
   })).filter(group => group.items.length)
   return found?.project ? [...factory, ...groups] : [...groups, ...factory]
 }

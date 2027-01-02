@@ -1,5 +1,5 @@
 import workspace from './workspaceItems.json' with { type: 'json' }
-import { hiddenPath } from '../lib/available.ts'
+import { hiddenPath, officeOpen } from '../lib/available.ts'
 import { homeHere } from '../lib/places/places.ts'
 import type { AppState } from '../lib/store.ts'
 import type { FeatureSettings } from '../../../shared/index.ts'
@@ -18,9 +18,10 @@ export const HOME_VIEWS: Record<string, string> = {
   'My issues': '/issues', 'Team issues': '/team/:team/issues', Home: '/workspace', Inbox: '/inbox', Work: '/work', Reviews: '/reviews',
 }
 
-export function homePath(state: Pick<AppState, 'settings' | 'teams'>): string {
+export function homePath(state: Pick<AppState, 'settings' | 'teams' | 'officeClosed'>): string {
   const home = homeHere()
   if (home) return home
+  if (!officeOpen(state)) return '/factory'
   const chosen = HOME_VIEWS[state.settings.preferences.home]
   const path = chosen && !hiddenPath(chosen) ? chosen : '/issues'
   if (!path.includes(':team')) return path

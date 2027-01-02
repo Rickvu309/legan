@@ -2,14 +2,13 @@ import type { ReactNode } from 'react'
 import { Button, Icon, Tooltip } from '../../../design-system/index.ts'
 import type { WeekRead } from '../hubUsage.tsx'
 import { HUB_SETUP, computerPath } from '../moved.ts'
+import { useWorkPlace } from '../workPlace.ts'
 import { JobRow, Part } from './HubParts.tsx'
 import { homeWeek, type HomeJobs } from './homeFacts.ts'
 import { compact, shortName } from './tableFacts.ts'
 
 const ROWS = 4
 const nothing = () => {}
-
-const OFFICE = '/workspace'
 
 export type GuideState = {
   computers: number
@@ -23,6 +22,7 @@ export type GuideState = {
 }
 
 export function HomeJobsPart({ jobs: { now, waiting, latest }, onAll }: { jobs: HomeJobs; onAll: () => void }) {
+  const work = useWorkPlace()
   const open = [...now.map(job => ({ job, kind: 'now' as const })), ...waiting.map(job => ({ job, kind: 'waits' as const }))]
   const shown = open.length > ROWS ? open.slice(0, ROWS - 1) : open
   const more = open.length - shown.length
@@ -30,7 +30,7 @@ export function HomeJobsPart({ jobs: { now, waiting, latest }, onAll }: { jobs: 
   const none = !open.length && !latest.length
   return (
     <Part id="home-jobs" title={now.length ? 'Running now' : waiting.length ? 'Waiting' : 'Latest jobs'} end={!none && <Button size="sm" kind="ghost" onClick={onAll}>All jobs</Button>}>
-      {none && <><p className="hubt-quiet">Nothing has run yet. Ask Legan for something, and it shows here.</p><p className="hubt-quiet"><Button size="sm" to={OFFICE}>Open Office</Button></p></>}
+      {none && <><p className="hubt-quiet">Nothing has run yet. Ask Legan for something, and it shows here.</p><p className="hubt-quiet"><Button size="sm" to={work.to}>Open {work.name}</Button></p></>}
       <ul className="hubt-jobs">
         {shown.map(({ job, kind }) => <JobRow key={job.id} job={job} kind={kind} onLit={nothing} />)}
         {!more && past.map(job => <JobRow key={job.id} job={job} kind="last" onLit={nothing} />)}
@@ -98,6 +98,7 @@ function GuideStep({ id, step, state, title, text, action }: { id: string; step:
 
 export function GettingStarted({ state }: { state: GuideState }) {
   const { computers, online, windowsOnly, ready, computerNote, aiNote, target, onAddComputer } = state
+  const work = useWorkPlace()
   const computerReady = computers > 0 && online > 0 && !windowsOnly
   const step1: StepState = computerReady ? 'done' : 'now'
   const step2: StepState = ready ? 'done' : computerReady ? 'now' : 'next'
@@ -111,13 +112,13 @@ export function GettingStarted({ state }: { state: GuideState }) {
     ? <Button size="sm" kind="secondary" to={computerPath(target.id)}>Open {shortName(target.name)}</Button>
     : undefined
   const step3Action = step3 === 'now'
-    ? <Button size="sm" kind="primary" icon="openOut" to={OFFICE}>Open Office</Button>
+    ? <Button size="sm" kind="primary" icon="openOut" to={work.to}>Open {work.name}</Button>
     : undefined
   return (
     <div className="hubt-parts" data-guide>
       <GuideStep id="how-computer" step={1} state={step1} title="Add a computer" text={computerNote} action={step1Action} />
       <GuideStep id="how-ai" step={2} state={step2} title="Connect your AI" text={aiNote} action={step2Action} />
-      <GuideStep id="how-work" step={3} state={step3} title="Start your first job" text={ready ? 'Your setup is ready. Ask Legan for something in Office, and the job appears here.' : 'Ask in Office or Factory. Router picks the computer and account, and shows you why.'} action={step3Action} />
+      <GuideStep id="how-work" step={3} state={step3} title="Start your first job" text={ready ? `Your setup is ready. Ask Legan for something in ${work.name}, and the job appears here.` : `Ask in ${work.where}. Router picks the computer and account, and shows you why.`} action={step3Action} />
     </div>
   )
 }

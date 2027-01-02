@@ -9,7 +9,7 @@ globalThis.addEventListener = (() => {}) as typeof globalThis.addEventListener
 
 const { routeByPath } = await import('../lib/router.ts')
 const { homePath } = await import('./sidebarItems.ts')
-const homes = () => ['My issues', 'Inbox'].map(home => homePath({ settings: { preferences: { home } }, teams: [] } as unknown as Parameters<typeof homePath>[0]))
+const homes = (officeClosed = false) => ['My issues', 'Inbox'].map(home => homePath({ officeClosed, settings: { preferences: { home } }, teams: [] } as unknown as Parameters<typeof homePath>[0]))
 
 test('home is the Factory where the Factory lives, and the chosen page anywhere else', () => {
   routeByPath(() => 'acme')
@@ -21,4 +21,13 @@ test('home is the Factory where the Factory lives, and the chosen page anywhere 
   tag = null
   routeByPath(() => 'acme')
   assert.deepEqual(homes(), ['/issues', '/inbox'])
+})
+
+test('while Office is closed home is Factory everywhere but at the address of another product', () => {
+  tag = 'factory=https://factory.legan.app router=https://router.legan.app task=https://office.legan.app'
+  for (const [at, home] of [['office', '/factory'], ['factory', '/factory'], ['router', '/router']] as const) {
+    origin = `https://${at}.legan.app`
+    routeByPath(() => 'acme')
+    assert.deepEqual(homes(true), [home, home], at)
+  }
 })

@@ -233,6 +233,7 @@ async function main() {
     'GET /invitations': async () => (options.invitations ? { open: true } : { error: 'invitations are closed on this stack; start it with node ci/verify.mjs stack up --invitations' }),
     'GET /subagents': async () => (options.switches?.includes('subagents') ? { on: true } : { error: 'no chat may start sub-agents on this stack; start it with node ci/verify.mjs stack up --on subagents' }),
     'GET /messages-now': async () => (options.switches?.includes('messages-now') ? { on: true } : { error: 'no message goes to a working agent on this stack; start it with node ci/verify.mjs stack up --on messages-now' }),
+    'GET /office-closed': async () => (options.switches?.includes('office-closed') ? { closed: true } : { error: 'Office is open on this stack; start it with node ci/verify.mjs stack up --on office-closed' }),
     'POST /grok': async () => {
       if (!options.switches?.includes('grok')) return { error: 'Grok Build is closed on this stack; start it with node ci/verify.mjs stack up --on grok' }
       return letSandboxStart({ path: WALL_PATH }).then(() => ({ on: true }), ({ message }) => ({ error: message }))

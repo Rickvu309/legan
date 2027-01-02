@@ -20,7 +20,7 @@ the move from one to another. The move starts off; the move step turns it on.
 The invitations-open step needs it. Without it invitations stay closed, as on a new server.
 --on turns server switches on for every account of the stack, as Release does for the walk: bot is BOT_THREAD, the one
 conversation, hub is HUB, and subagents is SUBAGENTS, with a stand-in Codex on both computers,
-and messages-now is MESSAGES_NOW. All are off without it, as on a new server.
+messages-now is MESSAGES_NOW, and office-closed sets OFFICE to off. Nothing is changed without it, as on a new server.
 --open-pages serves the public pages that site/scripts/published.mjs still holds, such as the new home page, as they
 will be once they are open.
 --claude <path> lets the runner use a real Claude Code; without it a stand-in agent answers prompts that carry a
