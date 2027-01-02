@@ -16,6 +16,7 @@ const SECOND = 1000
 const MINUTE = 60 * SECOND
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
+const NOBODY_ERASED: Parameters<typeof createStore>[1] = { workspaceToStore: async (_tx, account) => account }
 const TABLES = ['grants_clients', 'grants_asks', 'grants_grants', 'grants_codes', 'grants_tokens']
 
 type Fields = Record<string, string>
@@ -63,7 +64,7 @@ async function setup(t: TestContext) {
   const askedAtStart = [...asked]
 
   const { clock } = platform
-  const store = createStore(platform)
+  const store = createStore(platform, NOBODY_ERASED)
   const reader = { workspace: newId('acct'), person: newId('acct') }
   const post = async (path: string, body: string | ReadableStream<Uint8Array>, type = 'application/x-www-form-urlencoded'): Promise<Said> => {
     const res = await app.request(path, { method: 'POST', headers: { 'content-type': type }, body, ...(typeof body !== 'string' && { duplex: 'half' }) } as RequestInit)
@@ -323,7 +324,7 @@ test('an account erase and a revoke or a second use of a code go one after the o
       const allowed = await c.allowed()
       const { refresh } = pairOf(await c.exchange(allowed))
       return (within: Db) => {
-        const store = createStore({ ...c.platform, db: within })
+        const store = createStore({ ...c.platform, db: within }, NOBODY_ERASED)
         return job === 'revoke' ? store.revoke(refresh) : store.exchange({ ...allowed, clientId: APP, redirectUri: CALLBACK }, OWN)
       }
     }
