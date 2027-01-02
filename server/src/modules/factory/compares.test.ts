@@ -112,6 +112,14 @@ test('after a merge the results that wait in the same repository are compared ag
   assert.equal(s.runsMade(), 1)
 })
 
+test('while building is open to everybody, a result of an account that no list names is compared', async () => {
+  const s = await bench()
+  s.mayBuild(s.person, false)
+  s.platform.config.factoryBuilders = 'all'
+  await s.merge()
+  assert.ok(await s.round())
+})
+
 test('comparisons wait without retrying while their computer is shared', async () => {
   const s = await bench(2, { paired: false })
   const { accountId } = s.person

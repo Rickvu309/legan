@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import type { Hono } from 'hono'
 import pg from 'pg'
 import { fixedClock, type FixedClock } from '../clock.ts'
-import { loadConfig, subagentsSwitch, PACKAGE_VERSION, Secret, type Config } from '../config.ts'
+import { loadConfig, workspaceSwitch, PACKAGE_VERSION, Secret, type Config } from '../config.ts'
 import { createDb } from '../db.ts'
 import { diskFileStore } from '../files.ts'
 import { createApp } from '../http.ts'
@@ -293,6 +293,8 @@ const PLAIN_KEY = /^(?:[\w.:-]|<legan\.[0-9a-f]{32}@in\.legan\.app>)+$/
 
 const checkKey = (topic: string, key: string) => assert.match(key, PLAIN_KEY, `A key of ${topic} is made of something else than ids, numbers and days`)
 
+export { workspaceSwitch }
+
 export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; every?: Platform['every']; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; officeOrigin?: string; addresses?: Pick<Config, 'taskOrigin' | 'apps' | 'ownOrigins'>; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']>; bot?: Partial<Config['bot']>; router?: boolean; messagesNow?: boolean; runnerHost?: Config['runnerHost']; grokBuild?: 'open'; codexOutside?: 'open'; ownSourcesFor?: Partial<Config['ownSourcesFor']>; hub?: Partial<Config['hub']>; mcp?: Partial<Config['mcp']>; subagents?: Partial<Pick<Config['subagents'], 'mode' | 'accounts'>>; limitHold?: ReadonlySet<string> }
 
 async function openPlatform(options: TestPlatformOptions, template?: string): Promise<TestPlatform> {
@@ -363,7 +365,8 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     decks: { on: true, working: 2, awake: 8, memoryMb: 700, togetherMb: 1_940, ...options.decks },
     hub: { mode: 'off', accounts: new Set(), ...options.hub },
     mcp: { mode: 'off', accounts: new Set(), host: null, ...options.mcp },
-    subagents: subagentsSwitch(options.subagents?.mode ?? 'off', options.subagents?.accounts ?? new Set()),
+    subagents: workspaceSwitch(options.subagents?.mode ?? 'off', options.subagents?.accounts ?? new Set()),
+    office: workspaceSwitch('on', new Set()),
     s3: null,
     loopbackProxies: options.loopbackProxies ?? false,
     version: PACKAGE_VERSION,

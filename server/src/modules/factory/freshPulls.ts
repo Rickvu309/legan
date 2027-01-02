@@ -7,7 +7,7 @@ import { FACTORY_ACCESS_LOST, type RunView } from '../runs/index.ts'
 import { workStillOpen } from './access.ts'
 import type { Factory } from './context.ts'
 import { finish, follow, keepSeen, LATER_MS, letGo, plan, postpone, pullOf, SOON_MS, type Pull } from './pulls.ts'
-import { createSwitch } from './switch.ts'
+import { buildersOrAll, createSwitch } from './switch.ts'
 
 const LOOK_EVERY_MS = 60_000
 const AT_ONCE = 3
@@ -15,7 +15,7 @@ const TELL_AFTER = 3
 
 export const DUE = `select account_id, order_id, delivery, machine, asked_at, next_at, soon_until, until, run, misses from (
   select *, row_number() over (partition by account_id, machine order by run is null, next_at, order_id) as place from factory_pulls
-  where next_at <= $1 and (account_id = any($2) or run is not null)
+  where next_at <= $1 and ($2::text[] is null or account_id = any($2) or run is not null)
 ) due where place <= ${AT_ONCE} order by next_at, order_id`
 
 type Due = Pull & { account_id: AccountId }
@@ -211,11 +211,15 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
     takenUp.add(accountId)
   }
 
+  const withOrders = async () =>
+    (await db.query<{ id: AccountId }>("select account_id as id from factory_counters where kind = 'workOrder' and account_id <> all($1)", [[...takenUp]])).rows.map(row => row.id)
+
   const look = async () => {
-    for (const accountId of config.factoryBuilders as ReadonlySet<AccountId>) {
+    const builders = buildersOrAll(config)
+    for (const accountId of (builders as AccountId[] | null) ?? await withOrders()) {
       if (!takenUp.has(accountId)) await takeUp(accountId).catch((error: unknown) => log.warn('factory.pulls_not_taken_up', { accountId, error }))
     }
-    const { rows } = await db.query<Due>(DUE, [clock.now(), [...config.factoryBuilders]])
+    const { rows } = await db.query<Due>(DUE, [clock.now(), builders])
     for (const [accountId, due] of Map.groupBy(rows, row => row.account_id)) await lookIn(accountId, due)
   }
 

@@ -36,6 +36,7 @@ const LEGAN_COMMENT = '<!-- legan-comment -->'
 const STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z ?/
 const MEMBERS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR'])
 const REVIEW_STATE = { CHANGES_REQUESTED: 'changes_requested', COMMENTED: 'commented', APPROVED: 'approved' }
+const DECISIONS = new Set(['CHANGES_REQUESTED', 'APPROVED', 'DISMISSED'])
 const CHECK_FAILED = new Set(['failure', 'timed_out', 'startup_failure', 'cancelled', 'action_required'])
 const STATUS_FAILED = new Set(['failure', 'error'])
 const INHERITED = new Set(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_NAMESPACE', 'GH_REPO', 'GH_HOST', 'FORCE_COLOR', 'CLICOLOR_FORCE', 'GH_FORCE_TTY'])
@@ -243,16 +244,15 @@ function reviewOf(node, name, secrets) {
   return oneComment(node, { name, secrets, kind: 'review', ...(state && { state }) })
 }
 
-function newestReviews(nodes, name, secrets) {
+function standingReviews(nodes, name, secrets) {
   const ordered = nodes.filter(node => node && typeof node === 'object').toSorted((a, b) => String(b.submittedAt ?? '').localeCompare(String(a.submittedAt ?? '')))
-  const seen = new Set()
+  const decided = new Set()
   const items = []
   for (const node of ordered) {
-    if (node.state === 'PENDING' || node.state == null) continue
     const login = String(node.author?.login ?? '').toLowerCase()
     const key = login || `id:${node.databaseId}`
-    if (seen.has(key)) continue
-    seen.add(key)
+    if (decided.has(key)) continue
+    if (DECISIONS.has(node.state)) decided.add(key)
     const made = reviewOf(node, name, secrets)
     if (made) items.push(made)
   }
@@ -272,7 +272,7 @@ function groupsOf(pull, name, secrets) {
     if (!found.items?.length) continue
     groups.push({ at: found.items.map(item => item.at).toSorted().at(-1), items: found.items })
   }
-  for (const item of newestReviews(reviews.nodes, name, secrets)) groups.push({ at: item.at, items: [item] })
+  for (const item of standingReviews(reviews.nodes, name, secrets)) groups.push({ at: item.at, items: [item] })
   for (const node of notes.nodes) {
     const item = oneComment(node, { name, secrets, kind: 'general' })
     if (item) groups.push({ at: item.at, items: [item] })

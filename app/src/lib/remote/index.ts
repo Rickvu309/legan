@@ -55,6 +55,7 @@ interface SessionAnswer {
   invites?: true
   factory?: true
   factoryMembers?: true
+  officeClosed?: true
   invited?: true
   signIn?: string
   account: { id: string, email: string }
@@ -316,7 +317,7 @@ export async function startRemote({
   const entries = (places: NonNullable<typeof membership>) => places.workspaces.map(({ id, name, slug, role, own }) => ({
     id, name, slug, role, initials: initialsOf(name), current: id === (page.workspace ?? account.id), ...(own && { own }),
   }))
-  update({ ...start, workspace, workspaceInvites: answer.invites === true, workspaceFactory: hasFactory({ role: workspace.role, factory: answer.factory }), workspaceFactoryMembers: answer.factoryMembers === true, workspaces: membership ? entries(membership) : [], session: { ...session, me: start.session.me, signedIn: true, newAccount: false, alone: !workspace.isShared }, ...(goingOn && { leaving: COVER }) })
+  update({ ...start, workspace, workspaceInvites: answer.invites === true, workspaceFactory: hasFactory({ role: workspace.role, factory: answer.factory }), workspaceFactoryMembers: answer.factoryMembers === true, officeClosed: answer.officeClosed === true, workspaces: membership ? entries(membership) : [], session: { ...session, me: start.session.me, signedIn: true, newAccount: false, alone: !workspace.isShared }, ...(goingOn && { leaving: COVER }) })
   const drafts: DraftStore = { getState, update: next => update(next as Patch), subscribe }
   let running = false
   const askThere = (ask: (there: Handover) => Promise<unknown>) => handover && Promise.race([handover.then(ask).catch(() => {}), pause(TAKE_OVER_WITHIN_MS)])
@@ -496,7 +497,7 @@ export async function startRemote({
       if (session?.status === 401 && current()) return goToLogin()
       if (session?.status !== 200) return retry(session?.status ?? 0)
       const next = await session.json() as SessionAnswer
-      if (current() && next?.account?.id === account.id && next.workspace?.slug === workspace!.slug) update({ workspaceInvites: next.invites === true, workspaceFactory: hasFactory({ role: workspace!.role, factory: next.factory }), workspaceFactoryMembers: next.factoryMembers === true })
+      if (current() && next?.account?.id === account.id && next.workspace?.slug === workspace!.slug) update({ workspaceInvites: next.invites === true, workspaceFactory: hasFactory({ role: workspace!.role, factory: next.factory }), workspaceFactoryMembers: next.factoryMembers === true, officeClosed: next.officeClosed === true })
     }
     if (!page.workspace) {
       if (places.workspaces.some(w => !w.own)) return reload()
@@ -512,8 +513,7 @@ export async function startRemote({
         workspace: s.workspace.role === role ? s.workspace : { ...s.workspace, role },
         workspaceInvites: role !== 'Member' && s.workspaceInvites === true,
       }))
-      if (role !== 'Member') return checkInvites()
-      return
+      return checkInvites()
     }
     leaving = true
     leaveField()
