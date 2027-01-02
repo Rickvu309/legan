@@ -1,6 +1,6 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import type { WorkOrder } from '../../../../../shared/index.ts'
-import { Button, Callout, PropertyList, Textarea, watchSize } from '../../../design-system/index.ts'
+import { Button, Callout, PropertyList, Textarea, useHotkey, watchSize } from '../../../design-system/index.ts'
 import { useStore } from '../../../lib/store.ts'
 import { DeliveryProblem } from '../delivery/DeliverySlot.tsx'
 import { useFreshPulls } from '../delivery/useFreshPulls.ts'
@@ -19,6 +19,7 @@ import { OrderCriteria } from './OrderCriteria.tsx'
 import { OrderDetails } from './OrderInline.tsx'
 import { OrderLinks } from './OrderLinks.tsx'
 import { attemptsId, OrderNext, useNextStep } from './OrderNext.tsx'
+import { useAskedCriterion } from './askedCriterion.ts'
 import { OrderPull } from './OrderPull.tsx'
 import { rowsOf, settled, useOrderRows } from './rows.ts'
 import { slots } from './slots.ts'
@@ -41,6 +42,13 @@ function useInline() {
   return { ref, inline }
 }
 
+function useMainKey(record: RefObject<HTMLElement | null>, main: (() => void) | undefined) {
+  useHotkey('mod+enter', event => {
+    const at = event.target
+    if (at instanceof Node && record.current && (record.current.contains(at) || at.contains(record.current))) main?.()
+  }, { within: record, inOverlay: true, enabled: !!main })
+}
+
 export function OrderRecord({ order: saved, open }: { order: WorkOrder; open: number | null }) {
   const edits = useEdits('workOrders', saved)
   const order = edits.value
@@ -60,6 +68,8 @@ export function OrderRecord({ order: saved, open }: { order: WorkOrder; open: nu
   const newer = stageIs(stage, 'takesRevision') ? newerRevision(order, { blueprints, revisions }) : null
   const { step, buildAgain } = useNextStep(saved, edits, attempts, row)
   const { ref, inline } = useInline()
+  useAskedCriterion(id, ref)
+  useMainKey(ref, step?.main)
   useFreshPulls([id, ...(order.blockedBy ?? [])])
   const closed = settled(order)
   const [writing, setWriting] = useState<'body' | 'scope' | null>(null)

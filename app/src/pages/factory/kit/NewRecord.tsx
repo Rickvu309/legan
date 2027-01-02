@@ -95,7 +95,7 @@ export function useNewRecord<E extends Fields>({ kind, project, extra, chosen, c
       const record = await send(input, draft.extra)
       await arrived(collection, record.id)
       const saved = record as unknown as Fields
-      const typedSince = Object.fromEntries(Object.entries({ title: input.title, body: input.body, ...draft.extra }).filter(([field, value]) => field in saved && !same(saved[field], value)))
+      const typedSince = Object.fromEntries(Object.entries({ title: input.title, body: input.body, ...draft.extra }).filter(([field, value]) => field in saved && !same(saved[field], value) && !(field === 'repository' && value === null)))
       if (Object.keys(typedSince).length) editRecord(collection, record.id, typedSince)
       made.current = true
       saveDraft(key, '')

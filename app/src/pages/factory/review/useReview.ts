@@ -5,6 +5,8 @@ import { useStore } from '../../../lib/store.ts'
 import { gapsOf } from '../gaps.ts'
 import { stageIs } from '../kit/stages.ts'
 import { useGithub } from './useGithub.ts'
+import { useHold } from '../attempts/hold.ts'
+import type { NextBuild } from './nextBuild.ts'
 import { useReviewDraft, verdictsOf, type DraftChange, type ReviewDraft } from './draft.ts'
 import { builtAgainSince, lastFinished, laterWords, stopWords } from './lastFinished.ts'
 import { REVIEW_UNREACHABLE, usePress, type Press } from './press.ts'
@@ -46,6 +48,9 @@ export type ReviewState = {
   request: () => void
   close: () => void
   confirm: () => void
+  sendOnly: () => void
+  builds: boolean
+  next: NextBuild | null
   changesOnly: boolean
 }
 
@@ -54,6 +59,8 @@ export const UNFINISHED = 'Add your new text to the review first, or remove it.'
 const ACCEPT_WITHOUT = { title: 'Accept without your new text?', body: 'The new text you wrote goes only with a request for changes. Accepting drops it.', confirm: 'Accept without it' }
 
 const NONE: never[] = []
+
+const NO_WAIT = { checking: false, late: '' }
 
 export const useAttempts = (order: string | undefined): WorkAttempt[] => {
   const all = useStore(s => s.workAttempts) ?? NONE
@@ -71,7 +78,7 @@ export const useSpecs = (): { requirements: Requirement[]; blueprints: Blueprint
   return useMemo(() => ({ requirements, blueprints }), [requirements, blueprints])
 }
 
-export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: readonly WorkAttempt[], accepted: () => void, versionsComplete: boolean): ReviewState {
+export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: readonly WorkAttempt[], accepted: () => void, versionsComplete: boolean, next: NextBuild | null = null): ReviewState {
   const reviews = useReviews(order.id)
   const [draft, set, clear] = useReviewDraft(attempt.id)
   const [sent, setSent] = useState<WorkReview | null>(null)
@@ -114,12 +121,12 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
     set(next)
   }
 
-  const send = async (decision: WorkReview['decision']) => {
+  const send = async (decision: WorkReview['decision'], build = false) => {
     if (decision === 'accepted' && draft.change && !(await confirmDialog({ ...ACCEPT_WITHOUT, body: [ACCEPT_WITHOUT.body, stop].filter(Boolean).join(' ') }))) return
-    await sendNow(decision)
+    await sendNow(decision, build)
   }
 
-  const sendNow = (decision: WorkReview['decision']) => {
+  const sendNow = (decision: WorkReview['decision'], build: boolean) => {
     const choice = {
       decision,
       ...(decision === 'changes_requested' && github.pick && { github: github.pick }),
@@ -128,16 +135,21 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
       ...(decision === 'changes_requested' && draft.change && { change: { ...draft.change, title: draft.change.title.trim() } }),
       ...(draft.lesson?.trim() && { lesson: draft.lesson.trim() }),
     }
-    return press.press(choice, requestId => factoryApi().reviewAttempt(attempt.id, { requestId, after: decided?.id ?? null, checkedAt: draft.step ? seen.current : resultsAt, changesShown, acceptUnproved: decision === 'accepted' && gaps.length > 0, ...choice }), review => {
-      if (choice.github && review.githubCount !== choice.github.ids.length) {
+    const unsaved = (review: WorkReview) => !!choice.github && review.githubCount !== choice.github.ids.length
+    return press.press(choice, async requestId => {
+      const review = await factoryApi().reviewAttempt(attempt.id, { requestId, after: decided?.id ?? null, checkedAt: draft.step ? seen.current : resultsAt, changesShown, acceptUnproved: decision === 'accepted' && gaps.length > 0, ...choice })
+      return { review, stopped: build && next && !unsaved(review) ? await next.start(`${requestId}.build`) : null }
+    }, ({ review, stopped }) => {
+      if (unsaved(review)) {
         setProblem('The server didn’t save all the GitHub items. Update the server and request changes again before building.')
         return
       }
       setSent(review)
       setAgain(false)
       clear()
-      if (decision === 'changes_requested') return void toast(`Changes requested on attempt ${attempt.n}`)
-      toast(`Attempt ${attempt.n} accepted`)
+      if (stopped) setProblem(`Your request is saved, and attempt ${order.attempts + 1} didn’t start. ${stopped}`)
+      if (decision === 'changes_requested' && (!build || stopped)) return void toast(`Changes requested on attempt ${attempt.n}`)
+      toast(build ? `Building attempt ${order.attempts + 1}` : `Attempt ${attempt.n} accepted`)
       accepted()
     }, code => { if (code === 'checks_changed') set({ step: null }) })
   }
@@ -152,14 +164,20 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
     seen.current = resultsAt
     change({ step: 'changes', ...(attempt.evidence?.redacted && !draft.note.trim() && { note: REMOVE_KEY }) })
   }
+  const builds = !!next && !draft.change && !next.reason
+  const { held, press: wait } = useHold(next?.page ?? '', next?.gate ?? NO_WAIT, () => void send('changes_requested', true), setProblem)
+  const ask = (build: boolean) => {
+    if (held) return
+    if (draft.change?.unfinished) setProblem(UNFINISHED)
+    else if (!draft.note.trim() && !unmet && !draft.change && !github.pick) setProblem(changesOnly ? 'Write a note or choose an item from GitHub.' : 'Say what should change, or mark a criterion not met.')
+    else if (build && next?.gate.waits) wait()
+    else void send('changes_requested', build)
+  }
   const confirm = () => {
     if (!judging || press.busy) return
     if (draft.step === 'accept') void send('accepted')
-    else if (draft.step === 'changes') {
-      if (draft.change?.unfinished) setProblem(UNFINISHED)
-      else if (draft.note.trim() || unmet || draft.change || github.pick) void send('changes_requested')
-      else setProblem(changesOnly ? 'Write a note or choose an item from GitHub.' : 'Say what should change, or mark a criterion not met.')
-    } else if (changesOnly || primary === 'request') request()
+    else if (draft.step === 'changes') ask(builds)
+    else if (changesOnly || primary === 'request') request()
     else if (primary === 'accept') accept()
   }
   const reopen = () => {
@@ -171,7 +189,8 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
   return {
     github, openGaps: shown === null && attempt.evidence ? gaps.filter(gap => gap.kind !== 'changes') : gaps,
     order, attempt, latest, newer, later, stop, overtaken, decided, before: earlier && earlierReview ? { n: earlier.n, review: earlierReview } : null, draft, set: change, judging,
-    reopen: can && decided && !again ? reopen : null, gaps, primary, unmet, problem: problem ?? press.problem, press, current, setCurrent, noting, setNoting, setChangesShown, writing, setWriting, root, accept, request, confirm, changesOnly,
+    reopen: can && decided && !again ? reopen : null, gaps, primary, unmet, problem: problem ?? press.problem, press: held ? { ...press, busy: true } : press, current, setCurrent, noting, setNoting, setChangesShown, writing, setWriting, root, accept, request, confirm, changesOnly, builds, next,
+    sendOnly: () => { if (judging && !press.busy) ask(false) },
     close: () => {
       if (decided && !overtaken) setAgain(false)
       change({ step: null })

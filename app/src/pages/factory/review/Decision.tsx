@@ -6,6 +6,7 @@ import { ReasonButton } from '../kit/ReasonButton.tsx'
 import { StageMark } from '../kit/marks.tsx'
 import { onGitHub } from '../kit/repository.ts'
 import { GithubPicker } from './Github.tsx'
+import { TargetNote } from '../target/BuildWith.tsx'
 import { useChoices } from './SpecChange.tsx'
 import { reviewPath } from './paths.ts'
 import { UNFINISHED, type ReviewState } from './useReview.ts'
@@ -51,6 +52,19 @@ function Change({ review }: { review: ReviewState }) {
   )
 }
 
+function NextNote({ review: { builds, next, draft } }: { review: ReviewState }) {
+  if (draft.change) return <p className="fac-rv-hint">Decide the new text before you build again.</p>
+  if (!next) return null
+  if (!builds) return <p className="fac-rv-hint">{next.reason}</p>
+  const { blocked, price, sends, warning, computer } = next.target.state
+  return (
+    <div className="fac-rv-hint">
+      {computer && <p>Attempt {next.n} builds on {computer.computer.name}.</p>}
+      {!blocked && (price || sends || warning) && <TargetNote target={next.target} />}
+    </div>
+  )
+}
+
 function RequestStep({ review }: { review: ReviewState }) {
   const { attempt, draft, set, problem, press, close, confirm } = review
   const field = useRef<HTMLTextAreaElement>(null)
@@ -71,7 +85,12 @@ function RequestStep({ review }: { review: ReviewState }) {
       </div>
       <Problem text={problem} />
       {missing && !problem && <p className="fac-rv-hint">{missing}</p>}
-      <div className="fac-rv-acts"><Button type="button" onClick={close}>Back</Button><ReasonButton type="submit" kind="primary" kbd="Mod Enter" reason={missing} loading={press.busy}>Request changes</ReasonButton></div>
+      <NextNote review={review} />
+      <div className="fac-rv-acts">
+        <Button type="button" onClick={close}>Back</Button>
+        {review.builds && <ReasonButton type="button" kind="ghost" reason={missing} onClick={review.sendOnly}>Send only</ReasonButton>}
+        <ReasonButton type="submit" kind="primary" kbd="Mod Enter" reason={missing} loading={press.busy}>{review.builds ? 'Send and build' : 'Request changes'}</ReasonButton>
+      </div>
     </form>
   )
 }
@@ -125,7 +144,7 @@ function Decided({ review, leave }: { review: ReviewState; leave: () => void }) 
       {later && <p className="fac-rv-hint">{later}</p>}
       <div className="fac-rv-acts">
         {reopen && (overtaken || accepted) && <Button kind={overtaken ? 'primary' : 'secondary'} onClick={reopen}>{overtaken ? 'Decide again' : 'Request changes'}</Button>}
-        <Button kind={reopen && overtaken ? 'secondary' : 'primary'} onClick={leave}>{go}</Button>
+        <Button kind={reopen && overtaken ? 'secondary' : 'primary'} loading={review.press.busy} onClick={leave}>{go}</Button>
       </div>
     </div>
   )

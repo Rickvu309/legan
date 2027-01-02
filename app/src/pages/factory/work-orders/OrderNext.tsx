@@ -38,16 +38,19 @@ export function useNextStep(saved: WorkOrder, edits: Edits<'workOrders'>, attemp
   const both = order.stage === 'failed' && review && build ? { primary: <>{build.primary}{review.primary}</>, note: <><p>{review.note}</p>{build.note}</> } : null
   const ended = saved.lineEnded && row.why ? { primary: build?.primary, note: row.why } : null
   const line = saved.line && row.why ? { primary: <><Button kind="primary" onClick={() => openPress({ project: saved.project, orders: [saved.id], now: true })}>Build anyway…</Button><LeaveLine order={saved} /></>, note: lineNote(row) } : null
-  return { step: ownStep(order, action, edits.edit) ?? line ?? ended ?? delivery ?? both ?? review ?? build, buildAgain: build?.buildAgain }
+  return { step: ownStep(order, action, edits.edit, build) ?? line ?? ended ?? delivery ?? both ?? review ?? build, buildAgain: build?.buildAgain }
 }
 
-function ownStep(order: WorkOrder, { busy, change }: ReturnType<typeof useOrderAction>, edit: Edits<'workOrders'>['edit']): Step | null {
+function ownStep(order: WorkOrder, { busy, change }: ReturnType<typeof useOrderAction>, edit: Edits<'workOrders'>['edit'], build: Step | null): Step | null {
   if (order.stage === 'canceled') return { primary: <Button loading={busy} onClick={() => void change('reopen')}>Reopen</Button>, note: 'You canceled this work order.' }
   if (order.stage !== 'draft') return null
   const missing = missingParts(order)
+  const ready = () => void change('ready')
+  if (build) return { primary: <>{build.primary}<Button kind={build.main ? 'secondary' : 'primary'} loading={busy} onClick={ready}>Mark ready</Button>{build.setup}</>, note: build.note, main: build.main ?? ready }
   return {
     note: missing.length ? <OrderMissing order={order} parts={missing} edit={edit} /> : 'Says the text is finished. Nothing is built until you press Build.',
-    primary: <ReasonButton kind="primary" loading={busy} reason={missingOf(order)} onClick={() => void change('ready')}>Mark ready</ReasonButton>,
+    primary: <ReasonButton kind="primary" loading={busy} reason={missingOf(order)} onClick={ready}>Mark ready</ReasonButton>,
+    ...(!missing.length && { main: ready }),
   }
 }
 

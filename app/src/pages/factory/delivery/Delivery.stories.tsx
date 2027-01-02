@@ -364,7 +364,7 @@ export const BuildAgainWaits: Story = {
 
 const REASONS = ['branch_moved', 'pull_request_closed', 'commit_missing', 'machine_revoked', 'gh_missing', 'push_refused', 'not_github', 'stopped']
 const SHOWN = [...ALL_STAGES.filter(stage => stage !== 'delivery_failed').map(stage => ({ stage, reason: null })), ...REASONS.map(reason => ({ stage: 'delivery_failed' as const, reason }))]
-const BUILDS: ReadonlySet<string> = new Set(['ready', 'failed', 'changes_requested', 'closed', 'branch_moved', 'pull_request_closed', 'commit_missing', 'machine_revoked'])
+const BUILDS: ReadonlySet<string> = new Set(['draft', 'ready', 'failed', 'changes_requested', 'closed', 'branch_moved', 'pull_request_closed', 'commit_missing', 'machine_revoked'])
 
 export const EveryBuildSaysItsPrice: Story = {
   ...at({ stage: 'ready' }),

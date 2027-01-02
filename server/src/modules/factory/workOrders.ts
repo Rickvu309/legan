@@ -341,14 +341,37 @@ async function requireFinding({ store }: Pick<Factory, 'store'>, tx: Tx, account
 
 type NewWorkOrder = Omit<z.infer<typeof workOrderInput>, 'requestId' | 'issueRun'> & { githubIssue?: NonNullable<WorkOrder['githubIssue']>; tests?: KnownCases | undefined }
 
-export async function createWorkOrderIn(factory: Pick<Factory, 'store' | 'platform'>, tx: Tx, accountId: AccountId, { tests, blueprint, body: text, outOfScope, criteria: listed, repository: chosen, target, ...planning }: NewWorkOrder): Promise<WorkOrder> {
+type Filler = Pick<Factory, 'store' | 'platform' | 'records' | 'machines'>
+
+async function onlyBlueprint({ records }: Filler, tx: Tx, accountId: AccountId, project: string): Promise<string | null> {
+  const approved = (await records.list(accountId, 'blueprints', { tx, fields: ['project', 'approved', 'archivedAt'] }))
+    .filter(({ data, deleted }) => !deleted && data?.project === project && !!data.approved && !data.archivedAt)
+  return approved.length === 1 ? approved[0]!.id : null
+}
+
+async function usualRepository({ records, machines }: Filler, tx: Tx, accountId: AccountId, person: AccountId, project: string): Promise<string | null> {
+  const last = (await records.list(accountId, 'workOrders', { tx, fields: ['project', 'repository', 'createdAt', 'archivedAt'] }))
+    .flatMap(({ data, deleted }) => (!deleted && data?.project === project && data.repository && !data.archivedAt ? [data] : []))
+    .toSorted((a, b) => a.createdAt.localeCompare(b.createdAt))
+    .at(-1)
+  if (last) return last.repository
+  const held = new Set<string>()
+  for (const { id, repos } of await machines.list(accountId, tx)) {
+    if (repos?.length && await machines.usableComputer(tx, accountId, person, id)) for (const { key } of repos) held.add(key)
+  }
+  return held.size === 1 ? [...held][0]! : null
+}
+
+export async function createWorkOrderIn(factory: Filler, tx: Tx, accountId: AccountId, person: AccountId, { tests, blueprint, body: text, outOfScope, criteria: listed, repository: chosen, target, ...planning }: NewWorkOrder): Promise<WorkOrder> {
   await requireLinked(factory, tx, accountId, planning.project, [...(planning.parent ? [planning.parent] : []), ...(planning.blockedBy ?? [])])
   if (planning.from) await requireFinding(factory, tx, accountId, planning.from)
-  const pins = blueprint ? await pinsOf(factory, tx, accountId, planning.project, blueprint) : null
+  const from = blueprint === undefined ? await onlyBlueprint(factory, tx, accountId, planning.project) : blueprint
+  const pins = from ? await pinsOf(factory, tx, accountId, planning.project, from) : null
+  const held = chosen || await usualRepository(factory, tx, accountId, person, planning.project)
   await waitedFor(tx, accountId, factory.platform.clock.now(), planning.blockedBy ?? [])
   const { data } = await factory.store.create(tx, accountId, 'workOrder', {
     ...planning, body: text ?? [], outOfScope: outOfScope ?? '', criteria: listed ?? [], ready: false,
-    repository: chosen ?? null, target: target ?? null, pins, stage: 'draft', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null, ...(tests && { tests }),
+    repository: held, target: target ?? null, pins, stage: 'draft', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null, ...(tests && { tests }),
   })
   return data as WorkOrder
 }
