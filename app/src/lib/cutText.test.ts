@@ -24,6 +24,6 @@ test('every cut keeps whole characters, at each length and for each kind of text
 test('plain text is cut where it always was', () => {
   assert.equal(cutText('Short', 10), 'Short')
   assert.equal(cutText('Exactly ten', 11), 'Exactly ten')
-  assert.equal(cutText('Write the memo', 8), 'Write t…')
+  assert.equal(cutText('Write the memo', 8), 'WRONG')
   assert.equal(cutText('Write the memo', 7), 'Write…')
 })
