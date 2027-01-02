@@ -31,7 +31,7 @@ const REFUSED = {
     [...PUSH, `${COMMIT}:refs/heads/main`], [...PUSH, `+${COMMIT}:refs/heads/${BRANCH}`], [...PUSH, `:refs/heads/${BRANCH}`], [...PUSH, `HEAD:refs/heads/${BRANCH}`], [...PUSH, `${COMMIT}:${BRANCH}`], [...PUSH, `${COMMIT}:refs/tags/${BRANCH}`],
     PUSH, [...PUSH, `${COMMIT}:refs/heads/${BRANCH}`, `${COMMIT}:refs/heads/main`], [...PUSH.with(1, '--force'), `${COMMIT}:refs/heads/${BRANCH}`], [...PUSH.with(5, '--mirror'), `${COMMIT}:refs/heads/${BRANCH}`],
     ['-C', '/tmp', ...PUSH, `${COMMIT}:refs/heads/${BRANCH}`], ['-c', 'core.hooksPath=x', ...PUSH, `${COMMIT}:refs/heads/${BRANCH}`], ['send-pack', 'origin', 'main'], ['commit', '-m', 'x'], ['config', 'remote.origin.url', 'x'], ['rev-parse', 'HEAD'],
-    [...FETCH, '+refs/pull/7/head:refs/heads/main'], [...FETCH, '+refs/pull/7/head:refs/legan-pull/8'], [...FETCH, 'refs/heads/main:refs/legan-pull/7'], ['update-ref', '-d', `refs/heads/${BRANCH}`], ['update-ref', 'refs/legan-pull/7', COMMIT], ['cat-file', 'blob', COMMIT], COPY.with(4, '-m'),
+    [...FETCH, '+refs/pull/7/head:refs/heads/main'], [...FETCH, '+refs/pull/7/head:refs/legan-pull/8'], [...FETCH, 'refs/heads/main:refs/legan-pull/7'], [...FETCH, 'refs/heads/main:refs/heads/next'], [...FETCH, 'refs/heads/*'], [...FETCH, 'refs/heads/main\n'], ['update-ref', '-d', `refs/heads/${BRANCH}`], ['update-ref', 'refs/legan-pull/7', COMMIT], ['cat-file', 'blob', COMMIT], COPY.with(4, '-m'),
   ],
 }
 
@@ -85,13 +85,13 @@ test('the other two places that start git send nothing to a remote, and read and
   for (const args of [['rev-parse', 'push'], ['-C', folder, 'rev-parse', 'push']]) assert.equal((await runInTree(args, { cwd: folder })).trim(), run(folder, 'rev-parse', 'HEAD'))
 })
 
-const STARTS_GIT_OR_GH = /\b(?:spawn|spawnSync|execFile|execFileSync|exec|execSync|fork|start|capture|resolveCommand)\(\s*(?:(['"`])(?:git|gh)\b|commands\.(?:git|gh)\b)/
+const STARTS_GIT_OR_GH = /\b(?:spawn|spawnSync|execFile|execFileSync|exec|execSync|fork|start|capture|resolveCommand)\(\s*(?:(['"`])(?:git|gh)\b|commands\.(?:git|gh)\b)|=\s*commands\.(?:git|gh)\b/
 const RUNS_GIT_IN_A_SHELL = /(?:^|[&;{|'"`]|GIT_WORK_TREE="[^"]*")\s*git (?!on |ended )[a-z-]/m
 
 const listed = ['.', 'install'].flatMap(folder => readdirSync(join(RUNNER, folder)).filter(name => /\.(?:mjs|sh|ps1)$/.test(name)).map(name => folder === '.' ? name : `${folder}/${name}`)).sort()
 const having = pattern => listed.filter(name => pattern.test(readFileSync(join(RUNNER, name), 'utf8')))
 
-test('nothing else in the runner starts git or gh, except shell scripts in the folder of a build and the checks of the installer', () => {
-  assert.deepEqual(having(STARTS_GIT_OR_GH), ['deliver.mjs', 'git.mjs', 'install/build-check.mjs', 'install/codex-check.mjs', 'install/release-check.mjs', 'proxy-tree.mjs'])
+test('git and gh start in a known list of files: the delivery, the reading of feedback, the work on this computer, shell scripts in the folder of a build and the checks of the installer', () => {
+  assert.deepEqual(having(STARTS_GIT_OR_GH), ['deliver.mjs', 'feedback.mjs', 'git.mjs', 'install/build-check.mjs', 'install/codex-check.mjs', 'install/release-check.mjs', 'proxy-tree.mjs'])
   assert.deepEqual(having(RUNS_GIT_IN_A_SHELL), ['install/build-check.mjs', 'place.mjs', 'unfinished.mjs', 'work.mjs'])
 })

@@ -38,6 +38,27 @@ test('the accepted commit goes to its own branch and one pull request opens agai
   assert.equal(hub.git('status', '--porcelain'), '')
 })
 
+test('any name a branch or a remote may have on GitHub works when a change is delivered or its conflict is resolved', only, async t => {
+  for (const [base, mode, remote = 'origin'] of [['release#2', 'shared'], ['日本語', 'shared', 'up\u2028stream'], ['v1+fix', 'resolve'], ['a'.repeat(201), 'resolve', '上流'], ['日本語', 'personal', 'team/a+#']]) {
+    const hub = fakeGitHub(t)
+    hub.git('push', '-q', 'origin', `${hub.base}:refs/heads/${base}`)
+    hub.set(() => ({ base }))
+    hub.repo.defaultBranch = base
+    if (mode === 'resolve') {
+      assert.equal((await deliver(hub.work, { repo: hub.repo, commands: { gh: hub.gh } })).type, 'done')
+      hub.work.onto = { number: 1, head: hub.head, resolve: true }
+      hub.work.head = hub.commit('Resolved', hub.base)
+      hub.git('update-ref', `refs/heads/${hub.branch}`, hub.work.head)
+    }
+    if (mode === 'shared') Object.assign(hub.work, { shared: { starter: 'a'.repeat(64) }, requestedBy: 'Member' })
+    if (remote !== 'origin') hub.git('remote', 'rename', 'origin', remote)
+    hub.repo.remote = remote
+    const delivered = await deliver(hub.work, { repo: hub.repo, commands: { gh: hub.gh } })
+    assert.equal(delivered.type, 'done', `${mode} ${base}: ${delivered.error}`)
+    assert.equal(hub.read().created[0].base, base)
+  }
+})
+
 test('a delivery whose person loses Factory access before the push leaves GitHub untouched', only, async t => {
   const hub = fakeGitHub(t)
   let asked = false

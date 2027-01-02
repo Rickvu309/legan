@@ -6,7 +6,7 @@ import { firstPart } from './cut.mjs'
 import { builtHere, isBuildBranch } from './git.mjs'
 import { WINDOWS, killTree, resolveCommand } from './launch.mjs'
 import { hiding, redact } from './redact.mjs'
-import { validOptions, validTarget } from './pull-options.mjs'
+import { validOptions } from './pull-options.mjs'
 import { repositoryKey } from './repos.mjs'
 
 const TIMEOUT_MS = 2 * 60 * 1000
@@ -38,7 +38,7 @@ const buildHead = ref => ref.startsWith(HEADS) && isBuildBranch(ref.slice(HEADS.
 const pushed = (target, base) => COMMIT.test(target.slice(0, 40)) && target[40] === ':' && buildHead(target.slice(41)) && !!base && target.slice(41 + HEADS.length) !== base
 const keptApart = refs => /^\+refs\/pull\/([1-9]\d*)\/head:refs\/legan-pull\/\1$/.test(refs)
 const PERSON = /^GIT_(?:AUTHOR|COMMITTER)_(?:NAME|EMAIL|DATE)$/
-const targetHead = ref => ref.startsWith(HEADS) && validTarget(ref.slice(HEADS.length))
+const TARGET_HEAD = /^refs\/heads\/[^\p{Cc} :^~?*[\\]+$/u
 const openPull = ['pr', 'create', '-R', REPOSITORY, '--head', isBuildBranch, '--base', PLAIN, /^--title=/, '--body-file', '-']
 const query = ['api', 'graphql', '--hostname', 'github.com', '-f']
 const repositoryArgs = ['-f', /^owner=[a-z0-9][a-z0-9-]*$/i, '-f', /^name=[a-z0-9._-]+$/i]
@@ -56,11 +56,11 @@ const MAY_RUN = {
     [...openPull, '--draft'],
   ],
   git: [
-    ['config', '--get-all', /^remote\..+\.(?:push)?url$/],
+    ['config', '--get-all', /^remote\..+\.(?:push)?url$/s],
     ['rev-parse', '--is-shallow-repository'],
     ['merge-base', '--is-ancestor', COMMIT, COMMIT],
-    ['ls-remote', '--heads', PLAIN, targetHead],
-    ['fetch', '--quiet', ...NO_FETCH_HEAD, PLAIN, targetHead],
+    ['ls-remote', '--heads', PLAIN, TARGET_HEAD],
+    ['fetch', '--quiet', ...NO_FETCH_HEAD, PLAIN, TARGET_HEAD],
     ['--no-replace-objects', 'merge-base', COMMIT, COMMIT],
     ['--no-replace-objects', 'diff-tree', '--quiet', '-r', '--no-renames', '--no-ext-diff', '--ignore-submodules=none', COMMIT, COMMIT, '--', '.github'],
     ['--no-replace-objects', 'rev-list', '--max-count=2', COMMIT, /^\^[a-f0-9]{40}$/],
