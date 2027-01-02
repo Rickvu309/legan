@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { mdxToMarkdown } from '../src/mdx/markdown.mjs'
 import { addressRows, productFact, productRows } from '../src/mdx/product-rows.mjs'
-import { PRODUCTS, SITE } from '../src/products.mjs'
+import { PRODUCTS, SITE, lineOf } from '../src/products.mjs'
 
 const page = name => readFileSync(join(import.meta.dirname, '../content/docs', name + '.mdx'), 'utf8')
 const list = JSON.parse(readFileSync(join(import.meta.dirname, '../../server/src/platform/products.json'), 'utf8'))
@@ -52,7 +52,7 @@ test('the page about addresses has a row for the main address and for each produ
   const was = PRODUCTS.map(product => product.open)
   t.after(() => PRODUCTS.forEach((product, i) => { product.open = was[i] }))
   const rows = () => mdxToMarkdown(page('resources/new-address')).split('\n').filter(row => row.startsWith('| `')).map(row => row.split('|').slice(1, -1).map(cell => cell.trim()))
-  const rowsFor = open => [[`\`${new URL(SITE).host}\``, 'Sign-in, and a page to choose a product.'], ...open.map(({ name, address, line }) => [`\`${new URL(address).host}\``, `**${name}**: ${line}`])]
+  const rowsFor = open => [[`\`${new URL(SITE).host}\``, 'Sign-in, and a page to choose a product.'], ...open.map(product => [`\`${new URL(product.address).host}\``, `**${product.name}**: ${lineOf(product)}`])]
   assert.deepEqual(rows(), rowsFor(products.filter(product => product.open)))
   PRODUCTS.forEach((product, i) => { product.open = i === 0 })
   assert.deepEqual(rows(), rowsFor(products.slice(0, 1)))

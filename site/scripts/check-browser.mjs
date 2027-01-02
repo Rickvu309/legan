@@ -8,10 +8,11 @@ import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import { Readable } from 'node:stream'
 import { CHROME_ARGS, chromeForCheck, chromeStopper } from '../../app/scripts/chrome.mjs'
-import { PRODUCTS, STEPS } from '../products.js'
+import { PRODUCTS, SITE, STEPS } from '../products.js'
 import worker from '../worker/index.js'
 import { nodeHeaders } from './node-headers.mjs'
 import { serveSite } from './serve.mjs'
+import { hashOf } from './pages.mjs'
 import { PAGES, pathOf } from './product-pages.mjs'
 import { PUBLISHED } from './published.mjs'
 import { pageWithTasks } from './show-product-pages.mjs'
@@ -222,6 +223,7 @@ try {
     ...[320, 390, 768, 1440].flatMap(width => [[`products-${width}`, () => checkProducts(width)], [`products-late-font-${width}`, () => withLateFont(() => checkReading(openOrigin, 'with every page published, ', PRODUCT_PATHS, width, true))]]),
     ...[390, 1440].map(width => [`products-keyboard-${width}`, () => checkProductKeys(width)]),
     ...[320, 390, 1440].map(width => [`opening-in-parts-${width}`, () => checkOpeningInParts(width)]),
+    ['share-cards', checkCards],
     ['held-pages', checkHeld]]
   const appChecks = [['sign-in', checkSignIn], ['api', checkApi], ['connect-agent', checkConnectAgent], ['deploy-skew', checkDeploySkew], ['page-parts', checkPageParts], ['move', checkMove]]
   const checks = { public: publicChecks, app: appChecks }
@@ -604,6 +606,35 @@ async function homeWeight(before = 'Infinity') {
     return /\.(webp|woff2|png)$/.test(name) ? bytes.length : gzipSync(bytes).length
   })
   return { total: Math.round(sizes.reduce((sum, size) => sum + size, 0) / 1024), files: names.map((name, i) => `${name} ${sizes[i]}`).join(', ') }
+}
+
+async function checkCards() {
+  for (const from of [origin, openOrigin, formerOrigin]) {
+    const sitemap = await (await fetch(from + '/sitemap.xml')).text()
+    const seen = new Set()
+    for (const [, url] of sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)) {
+      const page = from + new URL(url).pathname
+      const html = await (await fetch(page)).text()
+      const tags = Object.fromEntries([...html.matchAll(/<meta (?:property|name)="([^"]+)" content="([^"]+)">/g)].map(([, name, value]) => [name, value]))
+      if (tags['og:url'] !== url || tags['twitter:card'] !== 'summary_large_image') fail(page, 'missing or incorrect link preview')
+      for (const key of ['title', 'description', 'image', 'image:alt']) {
+        if (!tags['og:' + key] || tags['og:' + key] !== tags['twitter:' + key]) fail(page, `missing or inconsistent ${key}`)
+      }
+      const image = new URL(tags['og:image'])
+      if (image.origin !== SITE) fail(page, `unexpected image address ${image}`)
+      const response = await fetch(from + image.pathname + image.search)
+      const png = Buffer.from(await response.arrayBuffer())
+      if (!response.ok || !response.headers.get('content-type')?.startsWith('image/png') || png.length < 24 || png.toString('ascii', 1, 4) !== 'PNG') {
+        fail(page, `${image} did not return a PNG`)
+        continue
+      }
+      if (png.readUInt32BE(16) !== 1200 || png.readUInt32BE(20) !== 630 || tags['og:image:width'] !== '1200' || tags['og:image:height'] !== '630') fail(page, 'expected a 1200 by 630 card')
+      const hash = hashOf(png)
+      if (!image.href.includes(hash) || seen.has(hash)) fail(page, `${image} is unversioned or repeats another card`)
+      seen.add(hash)
+    }
+    if (!seen.size) fail(from, 'no link previews')
+  }
 }
 
 async function checkHeld() {
