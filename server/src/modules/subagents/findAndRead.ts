@@ -4,7 +4,7 @@ import { can } from '../../platform/agents/agentList.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { SubagentsHandle } from './index.ts'
-import { CLOSED_HERE } from './answers.ts'
+import { CLOSED_HERE, noBuilds } from './answers.ts'
 import type { Asking } from './ask.ts'
 import type { AskFiles } from './askFiles.ts'
 import type { BuildChat, Building } from './building.ts'
@@ -83,9 +83,19 @@ export function findAndRead({ moves, platform, records, work, store, subagents, 
   const subagentTools = (holder: () => Holding, signal: AbortSignal) => [...startTools({ work, subagents, records, given: store.given, db, clock, questionFor, toChat: toChats(signal), readsNow: () => platform.config.messagesNow, inTurn, signal }, holder), moves.tool(holder)]
   const [reading, starting, building] = [listed(readTools(none)), listed(subagentTools(none, platform.shutdown)), listed(builds.tools(none))]
 
-  async function projectFor(tx: Tx, workspace: AccountId, { agent, factory, projectId }: Pick<ToolsRun, 'factory' | 'projectId'> & { agent: string }): Promise<string | null> {
-    if (!factory || !projectId || !can(agent, 'factoryChat') || !await settingOf(records, workspace, { tx })) return null
-    return await builds.isOpen(tx, workspace) ? projectId : null
+  type InFactory = Pick<ToolsRun, 'factory' | 'projectId'> & { agent: string }
+
+  const buildsIn = async (tx: Tx, workspace: AccountId, { agent, factory, projectId }: InFactory): Promise<string | null> =>
+    factory && projectId && can(agent, 'factoryChat') && store.on(workspace) && await builds.isOpen(tx, workspace) ? projectId : null
+
+  const projectFor = async (tx: Tx, workspace: AccountId, run: InFactory): Promise<string | null> =>
+    await settingOf(records, workspace, { tx }) ? buildsIn(tx, workspace, run) : null
+
+  async function whyNoBuilds(tx: Tx, run: ToolsRun): Promise<'member' | 'off' | 'shut' | null> {
+    if (run.startedFrom !== null || !await buildsIn(tx, run.accountId, run)) return null
+    if (run.startedBy !== run.accountId) return 'member'
+    if (!await settingOf(records, run.accountId, { tx })) return 'off'
+    return isShut({ outside: run.mode === 'outside', web: run.web }) ? 'shut' : null
   }
 
   async function mayStart(tx: Tx, { workspace, session, runId }: Pick<Holding, 'workspace' | 'session' | 'runId'>, agent: string): Promise<boolean> {
@@ -119,6 +129,8 @@ export function findAndRead({ moves, platform, records, work, store, subagents, 
   })
 
   work.tools(async (tx, run) => {
+    const noBuild = await whyNoBuilds(tx, run)
+    if (noBuild) run.tell(noBuilds(noBuild))
     const begun = await begin(tx, run, true)
     if (!begun) return null
     const { holding, canRead, canBuild } = begun

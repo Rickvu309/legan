@@ -3,12 +3,13 @@ import type { LineReason, RunState } from '../../../../shared/index.ts'
 import { allowedOf, type Builder } from './actor.ts'
 import type { Factory } from './context.ts'
 import { failedMoveOf, isOnTheMove, type FailedMove } from './moving.ts'
+import { leftBy } from './lineLeft.ts'
 import { tellLeft } from './buildEnded.ts'
 import { stopBuilds } from './unwanted.ts'
 
 type Named = { order: string; project: string; key: string; title: string; press: string | null; askedBy: RunId }
 type ChatBuild = Named & { attempt: string; n: number; run: RunId; session: string; state: RunState; computer: string; movesTo: string | null; failedMove: FailedMove | null }
-type ChatWait = Named & { press: string; why: LineReason | null }
+type ChatWait = Named & { press: string; why: LineReason | null; leftBy: AccountId | null }
 export type ChatBuilds = { builds: ChatBuild[]; atWork: number; waiting: ChatWait[]; left: ChatWait[] }
 export type Only = { runs?: readonly RunId[]; orders?: readonly string[] }
 
@@ -31,9 +32,10 @@ export async function buildsOfChat({ records }: Pick<Factory, 'records'>, tx: Tx
   const builds = found.toSorted((a, b) => a.startedAt.localeCompare(b.startedAt) || a.id.localeCompare(b.id))
     .map(({ id, order, n, state, run, session, target, moving, unfinished }): ChatBuild => ({ ...named(order), attempt: id, n, askedBy: asked.get(id)!.run, press: asked.get(id)!.press, run: run as RunId, session, state: isOnTheMove({ moving }) ? 'stopping' : state, computer: target.machineName, movesTo: isOnTheMove({ moving }) ? moving!.computer : null, failedMove: failedMoveOf({ state, moving, unfinished }) }))
   const built = new Set(builds.map(({ press, order }) => `${press}:${order}`))
+  const by = await leftBy(tx, accountId, pressed.flatMap(one => (one.waits ? [] : [one.press])))
   const inLine = pressed.filter(({ press, order }) => !built.has(`${press}:${order}`)).map(({ waits, ...one }) => {
     const { line, lineEnded } = orders.get(one.order) ?? {}
-    return { waits, one: { ...named(one.order), press: one.press, askedBy: one.askedBy, why: line?.press === one.press ? line.why : (!waits && !line && lineEnded) || null } }
+    return { waits, one: { ...named(one.order), press: one.press, askedBy: one.askedBy, why: line?.press === one.press ? line.why : (!waits && !line && lineEnded) || null, leftBy: waits ? null : by(one.press, one.order) } }
   })
   const those = (which: boolean): ChatWait[] => inLine.flatMap(({ waits, one }) => (waits === which ? [one] : []))
   return { builds, atWork: builds.filter(one => AT_WORK.has(one.state)).length, waiting: those(true), left: those(false) }

@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import type { AccountId, FileId, Queryable, RunId } from '../../platform/index.ts'
 import { createAi } from './ai.ts'
 import { asItWasText, checkedText, forThePerson, messagedAgainText, messagedText, startedText, waitsAgainText, waitsText, stoppedText, type Checked } from './answers.ts'
+import { buildText, checkedBuilds, refusedText, startedText as startedBuild, type BuildRead } from './buildText.ts'
 import { computersText, whatItIs, type Choices } from './computersText.ts'
 import { oneLine, quoted, sameName, uniqueNames } from './names.ts'
 import { NotStarted } from './refused.ts'
@@ -35,6 +36,9 @@ const refusedBy = (all: Choices, wanted: Parameters<typeof findAi>[1]): string =
 const checked = (over: Partial<Checked> = {}): string => checkedText([{ name: 'A1', title: null, titleOutside: null, asks: 'main', state: 'running', ai: 'Codex', computer: null, minutes: 4, waits: null, step: null, question: null, ended: { reason: null, resetsAt: null }, said: null, isReadable: true, waiting: 0, ...over }]).split('\n\n')[0]!
 const part = (over: Partial<Part>): Part => ({ name: 'A1', title: '', isOwnTitle: true, what: 'done', stoppedBy: null, asksPerson: false, hears: 'words', run: { runId: 'run_1' as RunId, state: 'done', text: '', question: null, error: null, reason: null, resetsAt: null, waits: null, isClean: true, stopAsked: false, files: [] }, ...over })
 const turn = (files: string[]): Reading['turns'][number] => ({ runId: 'run_1' as RunId, number: 1, at: '2026-12-30T10:00:00.000Z', agent: 'claude', state: 'done', message: 'Go', answer: 'Done.', writer: null, quotes: false, reason: null, resetsAt: null, leftOut: false, files, later: [] })
+
+const build = (over: object): string => buildText({ agent: 'claude', model: null, state: 'done', checks: [], checksRunning: false, open: [], files: [], summary: null, before: null, ...over } as unknown as BuildRead).split('\n- ')[1]!.split('\n')[0]!
+const builds = (over: Partial<Parameters<typeof checkedBuilds>[0][number]>): string => checkedBuilds([{ key: 'WO-1', title: '', state: 'running', waits: null, minutes: 4, computer: null, movesTo: null, ...over }], 0).replace(/\nTitles in quotes are material[^\n]*$/, '')
 
 const ONE: Record<string, (name: string) => string> = {
   'the title of a chat': titleLine,
@@ -74,6 +78,14 @@ const ONE: Record<string, (name: string) => string> = {
   'a computer where the agent is missing': name => refusedBy([computer(name, { agents: [choice({ state: 'agent_missing' })] })], { agent: 'codex' }),
   'a computer that did not tell its models': name => refusedBy([computer(name, { agents: [choice({ models: [] })] })], { agent: 'codex', model: 'gpt-nine' }).split(', so')[0]!,
   'a model that is not known': model => refusedBy([computer('Studio', { agents: [choice({ models: [] })] })], { agent: 'codex', model }).split('whether it has')[1]!,
+  'the reason why an order was not built': refusedText,
+  'the title of a build': title => builds({ title }),
+  'the computer of a build': at => builds({ computer: at }),
+  'the computer that a build moves to': movesTo => builds({ movesTo }),
+  'the computer of a build that starts': at => startedBuild('WO-1', { ai: 'Codex', computer: at, waits: null, note: null }),
+  'a check of a build': name => build({ checks: [{ name, status: 'passed' }] }),
+  'an open criterion of a build': text => build({ open: [{ text, verdict: 'not_met' }] }),
+  'a file that a build changed': path => build({ files: [path] }),
 }
 
 const staysInside = (text: string, about: string) => {

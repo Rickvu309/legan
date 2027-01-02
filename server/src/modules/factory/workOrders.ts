@@ -4,11 +4,13 @@ import { z } from 'zod'
 import { HttpError, parseId, takesUpTo, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
 import type { Block, Criterion, DataOf, KnownCases, OrderSource, RunState, SpecPin, SpecRevisionContent, WorkAttempt, WorkDelivery, WorkLine, WorkOrder, WorkOrderStage, WorkPins, WorkReview } from '../../../../shared/index.ts'
 import type { Reader, WorkspaceHandle } from '../workspace/index.ts'
+import type { Actor } from './actor.ts'
 import { body, criteria, labels, links, longText, oneRecord, place, priority, recordId, requestId, title } from './content.ts'
 import { tellAttempt, tellLine } from './buildEnded.ts'
 import type { Factory, Lane, WithActions } from './context.ts'
 import { askForPairs, askToCompare, leavesFits, startsToWait } from './fits.ts'
 import { askToLook } from './line.ts'
+import { keepLeft } from './lineLeft.ts'
 import { waitedFor } from './pulls.ts'
 import { isOnTheMove } from './moving.ts'
 import { revisionId, type Revisions } from './revisions.ts'
@@ -36,7 +38,7 @@ export type Orders = {
   startAttempt(tx: Tx, accountId: AccountId, id: string, options?: { moves?: boolean | undefined; resolve?: boolean | undefined }): Promise<AttemptInputs>
   record(tx: Tx, accountId: AccountId, fact: OrderFact): Promise<WorkOrder>
   line(tx: Tx, accountId: AccountId, id: string, line: WorkLine | null, ended?: WorkLine['why']): Promise<WorkOrder>
-  leaveLine(tx: Tx, accountId: AccountId, id: string): Promise<WorkOrder>
+  leaveLine(tx: Tx, by: Actor, id: string): Promise<{ workOrder: WorkOrder; left: boolean }>
 }
 
 type Gate = 'open' | 'building' | 'review' | 'accepted' | 'undelivered' | 'delivering' | 'delivered' | 'closed' | 'canceled'
@@ -258,11 +260,14 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Pic
       return order.line || line || ended ? settle(tx, accountId, order, { line, ...((ended || order.lineEnded) && { lineEnded: ended ?? null }) }) : order
     },
 
-    async leaveLine(tx, accountId, id) {
-      const order = await lock(tx, accountId, id)
-      if (order.line) return settle(tx, accountId, order, { line: null })
+    async leaveLine(tx, by, id) {
+      const order = await lock(tx, by.workspace, id)
+      if (order.line) {
+        await keepLeft(tx, by, order.line.press, id, platform.clock.now())
+        return { workOrder: await settle(tx, by.workspace, order, { line: null }), left: true }
+      }
       allow(order, LEAVE)
-      return order
+      return { workOrder: order, left: false }
     },
   }
 }

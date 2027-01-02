@@ -31,7 +31,7 @@ export type BuildActions = {
   stop(by: Builder, attempt: string, input: Action): Said<{ stopped: boolean }>
   stopAll(by: Builder, project: string, input: Action): Said<{ stopped: string[]; removed: string[] }>
   stopChat(by: Builder, chat: string, input: Action & Only): Said<{ stopped: string[]; removed: string[] }>
-  leaveLine(by: Builder, order: string, input: Action): Said<{ workOrder: WorkOrder }>
+  leaveLine(by: Builder, order: string, input: Action): Said<{ workOrder: WorkOrder; left: boolean }>
   goOn(by: Builder, hold: string, input: z.input<typeof goOnInput>): Said<{ hold: string }>
   read(tx: Tx, reader: Reader, attempt: string): Promise<BuildRead>
   ofChat(tx: Tx, reader: Reader, chat: string): Promise<ChatBuilds>
@@ -139,11 +139,11 @@ export function createBuildActions(factory: Factory, connections: Connections): 
       return { ...answer, isNew }
     },
     leaveLine: async (by, order, input) => {
-      const { answer: workOrder, isNew } = await act(by, 'leave-line', order, input, id => ({ workOrders: [id] }), async (tx, id) => {
+      const { answer, isNew } = await act(by, 'leave-line', order, input, id => ({ workOrders: [id] }), async (tx, id) => {
         await store.askFor(tx, by, id)
-        return orders.leaveLine(tx, by.workspace, id)
+        return orders.leaveLine(tx, by, id)
       })
-      return { workOrder, isNew }
+      return { ...answer, isNew }
     },
     goOn: async (by, given, input) => {
       const { requestId: request = newId('req') } = goOnInput.parse(input)

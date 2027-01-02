@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import type { AgentSession, SubagentsChat, SubagentsEarlierTalks, SubagentsTalkText, SubagentsWishAnswer } from '../../../../shared/index.ts'
 import { toast } from '../../design-system/index.ts'
-import { ApiError, api } from '../../lib/remote/index.ts'
+import { api } from '../../lib/remote/index.ts'
 import { latestRun } from '../../lib/agent/agentSession.ts'
 import { getState, update, useStore } from '../../lib/store.ts'
 import { useSubagentsHere } from '../../lib/subagents/subagents.ts'

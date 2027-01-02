@@ -155,7 +155,7 @@ export const factory: Module<FactoryHandle> = {
     })
     return {
       ...actions,
-      erase: { close: accountId => endPresses(platform, accountId) },
+      erase: { close: accountId => endPresses(platform, accountId), personal: { factory_line_left: { person: 'left_by' } } },
       routes(app) {
         for (const lane of lanes) lane.routes?.(app)
       },

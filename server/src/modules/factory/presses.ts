@@ -197,7 +197,7 @@ export function createOrderPresses(factory: Factory) {
     const mayReturn = allowed.filter(one => one.state === 'lost')
     await stopBuilds(factory, tx, accountId, [...live, ...mayReturn])
     const inLine = await allowedOf(by, tx, all.filter(one => one.line), ({ id: order, repository }) => ({ order, project, repository }))
-    for (const { id } of inLine) await orders.line(tx, accountId, id, null)
+    for (const { id } of inLine) await orders.leaveLine(tx, by, id)
     await store.tell(tx, accountId, 'workOrders', live.map(one => one.order))
     return { stopped: live.map(one => one.order), removed: inLine.map(one => one.id) }
   }
@@ -452,7 +452,10 @@ export function createLine(factory: WithActions & { connections: Connections }):
 
       app.post('/factory/holds/:id/go-on', async c => c.json({ hold: (await builds.goOn(await requireReader(c), idIn(c), await c.req.json())).hold }))
 
-      app.post('/factory/work-orders/:id/leave-line', async c => c.json({ workOrder: (await builds.leaveLine(await requireReader(c), idIn(c), await c.req.json())).workOrder }))
+      app.post('/factory/work-orders/:id/leave-line', async c => {
+        const { workOrder, left } = await builds.leaveLine(await requireReader(c), idIn(c), await c.req.json())
+        return c.json({ workOrder, left })
+      })
     },
   }
 }

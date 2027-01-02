@@ -57,7 +57,7 @@ export function buildSays(what: What, run: Pick<Progress, 'waits' | 'state' | 'r
   switch (what) {
     case 'done': return `is built. ${FOR_THE_PERSON}`
     case 'failed': return run.waits ?? 'failed.'
-    case 'stopped': return run.waits ?? (isStoppedByPerson ? 'was stopped, or taken out of the line, by the person.' : 'was stopped together with this chat.')
+    case 'stopped': return run.waits ?? (isStoppedByPerson ? 'was stopped by the person.' : 'was stopped together with this chat.')
     case 'lost': return 'has lost contact with its computer. It has not failed: it may go on when the computer is back.'
     case 'asks': return 'asks something. The person sees the question on the work order, and only the person can answer it.'
     case 'cant_start': return `can’t start yet. ${run.waits ?? 'Its computer or its AI isn’t ready.'}`
@@ -69,6 +69,11 @@ export const failedText = (ended: Pick<Progress, 'reason' | 'resetsAt'>): string
 export const failedMoveText = ({ why, isKept }: { why: string | null; isKept: boolean }): string =>
   ['was to move to another computer, but that didn’t work, so it has stopped.', why, isKept && 'Its unfinished code is kept.'].filter(Boolean).join(' ')
 export const refusedText = (why: string | null): string => `was not built. ${why === null ? 'Legan took it out of the line.' : `The reason: ${quoted(why)}`}`
+
+export const leftText = (by: string | null, person: string): string =>
+  by === person ? 'was taken out of the line by the person, so it was not built.'
+  : by ? 'was taken out of the line by another person of this workspace, so it was not built. It wasn’t the person of this chat.'
+  : 'is no longer in line, and this chat’s build of it didn’t start. The person sees on the work order what happened to it.'
 
 export const startedText = (key: string, { ai, computer, waits, note }: { ai: string; computer: string | null; waits: string | null; note: string | null }): string =>
   [`${key} is being built: ${ai}${computer ? `, on ${quoted(computer, 80)}` : ''}.`, waits, note, note && 'Tell the person that.', END].filter(Boolean).join(' ')

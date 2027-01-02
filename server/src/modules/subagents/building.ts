@@ -6,7 +6,7 @@ import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { createAi, type AskedAi } from './ai.ts'
 import { buildStore, type BuildRow } from './buildStore.ts'
-import { buildText, failedMoveText, failedText, refusedText, whyInLine } from './buildText.ts'
+import { buildText, failedMoveText, failedText, leftText, refusedText, whyInLine } from './buildText.ts'
 import { CANT_START_MS } from './decide.ts'
 import { forBuilds } from './forWork.ts'
 import type { Progress } from './fromRuns.ts'
@@ -26,7 +26,7 @@ type Attempt = OfChat['builds'][number]
 type Line = OfChat['waiting'][number]
 type By = Parameters<Builds['startMany']>[0]
 export type NamedOrder = Pick<NonNullable<Awaited<ReturnType<FactoryHandle['read']['workOrder']>>>['order'], 'id' | 'key' | 'title' | 'repository' | 'project'>
-export type BuildItem = { progress: Progress; order: string; project: string; key: string; title: string; attempt: string | null; run: RunId | null; isNewest: boolean; isLive: boolean; computer: string | null; movesTo: string | null; dueAt?: Date | null; stoppedBy: StoppedBy | null; stoppedAt: Date | null; startedBy: AccountId; press: string; mainRun: RunId }
+export type BuildItem = { progress: Progress; order: string; project: string; key: string; title: string; attempt: string | null; run: RunId | null; isNewest: boolean; isLive: boolean; computer: string | null; movesTo: string | null; dueAt?: Date | null; stoppedBy: StoppedBy | null; stoppedAt: Date | null; startedBy: AccountId; press: string; mainRun: RunId; leftBy: AccountId | null }
 
 type Deps = {
   platform: Pick<Platform, 'db' | 'clock'>
@@ -55,7 +55,7 @@ function itemOf(row: BuildRow, attempt: Attempt | undefined, line: Line | undefi
   if (!named) return null
   const { order, project, key, title } = named
   const base = { id: '', session: `${BUILD}${order}`, person: row.startedBy, sentAt: row.at }
-  const item = { order, project, key, title, isNewest, stoppedBy: row.stoppedBy, stoppedAt: row.stoppedAt, startedBy: row.startedBy, press: row.press, mainRun: row.mainRun, computer: attempt?.computer ?? null, movesTo: attempt?.movesTo ?? null }
+  const item = { order, project, key, title, isNewest, stoppedBy: row.stoppedBy, stoppedAt: row.stoppedAt, startedBy: row.startedBy, press: row.press, mainRun: row.mainRun, leftBy: line?.leftBy ?? null, computer: attempt?.computer ?? null, movesTo: attempt?.movesTo ?? null }
   if (attempt) {
     const its = runsNow.get(attempt.run)
     const { state } = attempt
@@ -65,12 +65,12 @@ function itemOf(row: BuildRow, attempt: Attempt | undefined, line: Line | undefi
     })
     return { ...item, progress, attempt: attempt.attempt, run: attempt.run, isLive: LIVE.has(state) && (its?.goesOn !== false || attempt.movesTo !== null) }
   }
-  const { press, why } = line!
+  const { press, why, leftBy } = line!
   const isRefused = why?.kind === 'refused'
   const isStuck = why?.kind === 'not_merged'
   const id = idOf({ press })
   if (isWaiting && !isRefused) return { ...item, attempt: null, run: null, isLive: true, dueAt: isStuck ? new Date(row.at.getTime() + CANT_START_MS) : null, progress: synthetic({ ...base, id }, { state: 'queued', goesOn: true, ...(isStuck && { cause: 'agent_not_ready' as const }), waits: whyInLine(why) }) }
-  return { ...item, attempt: null, run: null, isLive: isWaiting, progress: synthetic({ ...base, id }, { state: isRefused ? 'failed' : 'stopped', endedAt: row.at, ...(isRefused && { reason: 'work_refused', waits: refusedText(why.text) }) }) }
+  return { ...item, attempt: null, run: null, isLive: isWaiting, progress: synthetic({ ...base, id }, { state: isRefused ? 'failed' : 'stopped', endedAt: row.at, ...(isRefused ? { reason: 'work_refused', waits: refusedText(why.text) } : !row.stoppedBy && { waits: leftText(leftBy, row.startedBy) }) }) }
 }
 
 const isStoppable = ({ attempt, isLive, movesTo, progress: { state, stopAsked } }: Pick<BuildItem, 'attempt' | 'isLive' | 'movesTo'> & { progress: Pick<Progress, 'state' | 'stopAsked'> }): boolean => (attempt ? (STOPPABLE.has(state) && !stopAsked) || movesTo !== null : isLive)
@@ -161,10 +161,10 @@ export function createBuilding({ platform: { db, clock }, store, records, machin
       const open = new Set<string>()
       for (const id of new Set(own.map(({ project }) => project))) if ((await records.get(accountId, 'projects', id))?.data) open.add(id)
       return inSight(own.filter(({ project }) => open.has(project)), SHOWN).map(item => {
-        const { order, attempt, isLive, progress: { state, lostAt }, stoppedBy, stoppedAt } = item
+        const { order, attempt, isLive, progress: { state, lostAt }, stoppedBy, stoppedAt, leftBy } = item
         const line = attempt ? null : state === 'failed' ? 'refused' : isLive ? 'waits' : 'out'
         const isStopped = stoppedBy === 'with_main' && state !== 'done' && state !== 'failed'
-        return { order, attempt, line, stops: isStoppable(item), withChatAt: isStopped ? stoppedAt : null, ...(state === 'lost' && lostAt && { lostAt: lostAt.toISOString() }) }
+        return { order, attempt, line, stops: isStoppable(item), withChatAt: isStopped ? stoppedAt : null, ...(leftBy && leftBy !== person && { leftBy }), ...(state === 'lost' && lostAt && { lostAt: lostAt.toISOString() }) }
       })
     },
 

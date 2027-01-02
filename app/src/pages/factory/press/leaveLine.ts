@@ -6,8 +6,8 @@ import { refusalOf } from '../kit/refusal.ts'
 
 export async function leaveLine({ id, key }: Pick<WorkOrder, 'id' | 'key'>): Promise<boolean> {
   try {
-    await factoryApi().leaveLine(id, { requestId: newRequestId('leave-line') })
-    toast(`${key} is out of the line`)
+    const { left } = await factoryApi().leaveLine(id, { requestId: newRequestId('leave-line') })
+    toast(left ? `${key} is out of the line` : `${key} was no longer in line, so nothing changed`)
     return true
   } catch (error) {
     toast(refusalOf(error), { tone: 'error' })

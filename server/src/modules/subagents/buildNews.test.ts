@@ -107,7 +107,7 @@ test('an order that the line takes back tells the chat why, and the person’s o
     else s.platform.mayBuild(s.me, false)
     await s.later(60_000)
     const [wake] = await s.wakes(s.main)
-    assert.match(wake!.prompt.split('About the builds')[1]!, isPersons ? /was stopped, or taken out of the line, by the person/ : /was not built\. The reason: “Building was closed for your account[^”]*”/)
+    assert.match(wake!.prompt.split('About the builds')[1]!, isPersons ? /was taken out of the line by the person, so it was not built/ : /was not built\. The reason: “Building was closed for your account[^”]*”/)
   }
 })
 

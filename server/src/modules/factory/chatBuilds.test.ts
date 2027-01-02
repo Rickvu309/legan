@@ -36,7 +36,20 @@ test('the builds of a chat tell their press, their run and why they wait, and an
   assert.deepEqual(first.left, [])
   await s.builds.leaveLine(s.page, waits, { requestId: 'leave' })
   const { waiting, left } = await read()
-  assert.deepEqual([waiting, left.map(({ order, press }) => [order, press])], [[], [[waits, presses[1]]]])
+  assert.deepEqual([waiting, left.map(({ order, press, leftBy }) => [order, press, leftBy])], [[], [[waits, presses[1], s.accountId]]])
+})
+
+test('the line keeps which person took an order out, also with a stop of everything, and keeps no person for an agent', async t => {
+  const s = await setupConnection(t)
+  const askedBy = await s.chat('chat')
+  const [alone, byAgent, together] = [await s.add([s.id]), await s.add([s.id]), await s.add([s.id])]
+  await s.builds.startMany({ ...s.page, askedBy }, { requestId: 'press', project: 'portal', orders: [alone, byAgent, together], pick: s.pick })
+  assert.equal((await s.builds.leaveLine(s.page, alone, { requestId: 'leave' })).left, true)
+  assert.equal((await s.builds.leaveLine(s.page, alone, { requestId: 'again' })).left, false)
+  assert.equal((await s.builds.leaveLine(s.agent, byAgent, { requestId: 'agent' })).left, true)
+  assert.deepEqual((await s.builds.stopAll(s.page, 'portal', { requestId: 'all' })).removed, [together])
+  const { left } = await s.inTx(tx => s.builds.ofChat(tx, s.page, 'chat'))
+  assert.deepEqual(new Map(left.map(({ order, leftBy }) => [order, leftBy])), new Map([[alone, s.accountId], [byAgent, null], [together, s.accountId]]))
 })
 
 test('a no to the press takes everything of that start back', async t => {

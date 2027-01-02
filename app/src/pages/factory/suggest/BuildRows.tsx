@@ -1,6 +1,6 @@
 import type { ComponentProps } from 'react'
 import type { ChatBuild, WorkAttempt } from '../../../../../shared/index.ts'
-import { toast } from '../../../design-system/index.ts'
+import { toast, usePerson } from '../../../design-system/index.ts'
 import { useStore } from '../../../lib/store.ts'
 import type { actions } from '../../../shell/actions.ts'
 import { answerPath } from '../attempts/answers.ts'
@@ -25,10 +25,11 @@ const MARKS: Record<WorkAttempt['state'], BuildLine['status']> = { queued: 'wait
 const nameOf = ({ key, name }: OrderRow): string => `${key} ${name}`.trim()
 const both = (words: string, why: string | null): string => (why ? `${words}. ${sentence(why)}` : words)
 
-function LineRow({ line, row, Row }: { line: ChatBuild['line']; row: OrderRow; Row: Row }) {
+function LineRow({ line, leftBy, row, Row }: Pick<ChatBuild, 'line' | 'leftBy'> & { row: OrderRow; Row: Row }) {
+  const person = usePerson(leftBy)
   const { order, key, why } = row
   const waits = line === 'waits'
-  const says = waits ? both('In line', why) : line === 'refused' ? (order.line && why) || 'Not started' : 'Taken out of the line'
+  const says = waits ? both('In line', why) : line === 'refused' ? (order.line && why) || 'Not started' : `Taken out of the line${person ? ` by ${person.name}` : ''}`
   return (
     <Row status={waits ? 'waiting' : line === 'refused' ? 'failed' : 'stopped'} done={false} name={nameOf(row)} to={recordPath('workOrder', key)} facts={[says]}
       stop={waits ? { label: 'Take out of the line', name: `Take out of the line, ${key}`, of: order.line?.press, isStopping: false, act: () => leaveLine(order) } : null} />
@@ -65,12 +66,12 @@ export function BuildRows({ project, builds, Row }: Props) {
   const attempts = useStore(s => s.workAttempts)
   return (
     <>
-      {builds.map(({ order, attempt: id, line, stops }) => {
+      {builds.map(({ order, attempt: id, line, stops, leftBy }) => {
         const row = rows.find(one => one.id === order)
         const hasStarted = line === 'waits' && row && !row.order.line && stageIs(row.stage, 'beingBuilt')
         const attempt = id || hasStarted ? attempts?.find(one => one.id === (id ?? row?.order.latestAttempt)) : undefined
         if (!row || (id && !attempt)) return null
-        return attempt ? <AttemptRow key={order} attempt={attempt} stops={stops} row={row} Row={Row} /> : <LineRow key={order} line={line} row={row} Row={Row} />
+        return attempt ? <AttemptRow key={order} attempt={attempt} stops={stops} row={row} Row={Row} /> : <LineRow key={order} line={line} leftBy={leftBy} row={row} Row={Row} />
       })}
     </>
   )

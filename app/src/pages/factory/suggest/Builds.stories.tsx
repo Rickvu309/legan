@@ -15,7 +15,7 @@ export default meta
 
 type Story = StoryObj<typeof meta>
 type ChatState = 'running' | 'done' | 'stopped'
-type Setup = { orders: readonly string[]; state?: ChatState; wokenUp?: string; about?: Partial<SubagentsOfChat>; withChat?: boolean; at?: string; change?: () => void; subagent?: 'running' | 'stopped' }
+type Setup = { orders: readonly string[]; state?: ChatState; wokenUp?: string; about?: Partial<SubagentsOfChat>; withChat?: boolean; at?: string; change?: () => void; leftBy?: string; subagent?: 'running' | 'stopped' }
 
 const CHAT = 'ses-builds'
 const SUBAGENT = 'ses-builds-sub'
@@ -26,16 +26,16 @@ const at = (minute: number) => new Date(Date.UTC(2027, 0, 13, 9, minute)).toISOS
 const orderOf = (key: string): WorkOrder | undefined => getState().workOrders!.find(one => one.key === key)
 const attemptOf = (order: WorkOrder | undefined): WorkAttempt | undefined => getState().workAttempts!.find(one => one.id === order?.latestAttempt)
 
-function buildOf(key: string, withChat: boolean): ChatBuild[] {
+function buildOf(key: string, withChat: boolean, leftBy?: string): ChatBuild[] {
   const order = orderOf(key)
   if (!order) return []
   const attempt = attemptOf(order)
   const line = order.line ? 'waits' : attempt ? null : 'out'
-  return [{ order: order.id, attempt: line ? null : attempt!.id, line, stops: line === 'waits' || (!line && (LIVE.has(attempt!.state) || !!attempt!.moving)), ...(withChat && { withChat }), ...(!line && attempt!.state === 'lost' && { lostAt: new Date().toISOString() }) }]
+  return [{ order: order.id, attempt: line ? null : attempt!.id, line, stops: line === 'waits' || (!line && (LIVE.has(attempt!.state) || !!attempt!.moving)), ...(withChat && { withChat }), ...(line === 'out' && leftBy && { leftBy }), ...(!line && attempt!.state === 'lost' && { lostAt: new Date().toISOString() }) }]
 }
 
-function answer({ orders, about, withChat = false, subagent }: Setup): SubagentsChat {
-  const builds = orders.flatMap(key => buildOf(key, withChat))
+function answer({ orders, about, withChat = false, subagent, leftBy }: Setup): SubagentsChat {
+  const builds = orders.flatMap(key => buildOf(key, withChat, leftBy))
   return { main: { subagents: subagent ? [{ session: SUBAGENT, ...(subagent === 'running' ? { state: 'works' } : { state: 'ended', stoppedBy: 'with_main' }) }] : [], ready: 0, goesOn: builds.some(one => one.stops) ? 'when_done' : null, until: null, used: { all: 0, cached: 0, notCounted: 0 }, webEnded: null, ...about, builds } }
 }
 
@@ -285,6 +285,37 @@ export const StartedMeanwhile: Story = {
     } finally {
       calls.leaveLine = leaveLine
     }
+  },
+}
+
+export const LeftMeanwhile: Story = {
+  ...open({ orders: ['WO-9', 'WO-11'] }),
+  name: 'Taking an order out of the line says so when it had left the line before',
+  play: async ({ canvasElement }) => {
+    const c = await blockIn(canvasElement)
+    const leave = await c.findByRole('button', { name: 'Take out of the line, WO-11' })
+    const calls = factoryApi()
+    const { leaveLine } = calls
+    calls.leaveLine = (id, input) => {
+      patch('workOrders', 'wor-11', { line: null })
+      return leaveLine(id, input)
+    }
+    try {
+      await userEvent.click(leave)
+      await waitFor(() => expect(screen.getByText('WO-11 was no longer in line, so nothing changed')).toBeVisible())
+      await expect(screen.queryByText('WO-11 is out of the line')).toBeNull()
+    } finally {
+      calls.leaveLine = leaveLine
+    }
+  },
+}
+
+export const LeftByAnother: Story = {
+  ...open({ orders: ['WO-11'], leftBy: 'tn', change: () => patch('workOrders', 'wor-11', { line: null }) }),
+  name: 'An order that another person took out of the line names that person',
+  play: async ({ canvasElement }) => {
+    const { name } = getState().people.find(one => one.id === 'tn')!
+    await expect(await (await blockIn(canvasElement)).findByText(`Taken out of the line by ${name}`)).toBeVisible()
   },
 }
 

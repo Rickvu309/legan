@@ -23,7 +23,7 @@ test('a build that the chat stopped itself is not told, and one that the person 
   await s.runs.stop(s.me, (await s.runOf(theirs!)) as RunId)
   await s.drain()
   const [wake] = await s.wakes(s.main)
-  assert.match(wake!.prompt, new RegExp(`${theirs!.key}.*was stopped, or taken out of the line, by the person`))
+  assert.match(wake!.prompt, new RegExp(`${theirs!.key}.*was stopped by the person`))
   assert.doesNotMatch(wake!.prompt.split('About the builds')[1]!, new RegExp(`${own!.key}\\b`))
   assert.deepEqual((await s.rows()).map(row => row.stopped_by), ['main_agent', null])
 })

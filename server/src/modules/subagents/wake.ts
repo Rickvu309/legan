@@ -255,7 +255,7 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
       ...works.map(({ lines, progress }) => [progress.runId, lines.map(line => rowOf.get(line)!.mainRun)] as const),
       ...wishes.map(({ id, run }) => [id as RunId, [run]] as const),
       ...gone.map(({ row, progress }) => [progress.runId, [row.mainRun]] as const),
-      ...built.map(({ mainRun: from, progress }) => [progress.runId, [from]] as const),
+      ...built.map(one => [one.progress.runId, [one.mainRun]] as const),
       ...[...messages?.goes.values() ?? [], ...(messages?.ended ?? []).map(({ last }) => [last])].flat().map(message => [message.id as RunId, [writerOf(message)].flat()] as const),
     ])
     for (const [run, round] of rounds) notes.set(run, [notes.get(run), round].filter(Boolean).join(' '))
