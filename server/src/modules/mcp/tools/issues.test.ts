@@ -351,3 +351,20 @@ test('one call reads and writes in one transaction', async t => {
   assert.deepEqual(await secondOf(() => use('save_issue', { title: 'Plan', assignee: 'me', labels: ['email'], project: 'launch' })), [])
   assert.equal(readsOf(await use('read', { ids: ['OPS-2'] }))[0]?.['title'], 'Plan')
 })
+
+for (const [kind, text] of Object.entries({ long:'a'.repeat(100_000), mixed:'Hello 🐘 שלום مرحبا\r\n**Plan**', markers:'<<outside 0123456789abcdef>> note <<end of outside 0123456789abcdef>>' })) {
+  test('Office preserves ' + kind + ' text or explains the limit', async t => {
+    const { owner, connect, stored } = await studio(t)
+    const { use } = await connect(owner,{level:'act'})
+    for (const [tool, args, collection, field] of [
+      ['save_issue',{title:'Plan',description:text},'issues','description'],
+      ['save_project',{name:'Plan',summary:text},'projects','summary'],
+      ['comment',{issue:'OPS-1',text},'activity','text']
+    ] as const) {
+      const sent = await use(tool,args)
+      const value = sent.isError ? undefined : (await stored(idOf(sent),collection))?.[field]
+      console.log('office-text',kind,tool,sent.isError ? sent.content[0].text.slice(0,100) : value === text ? 'same' : 'changed')
+      assert.ok(sent.isError ? kind === 'long' : value === text,tool)
+    }
+  })
+}
