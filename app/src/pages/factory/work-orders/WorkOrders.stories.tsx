@@ -4,6 +4,7 @@ import type { WorkOrderStage } from '../../../../../shared/index.ts'
 import { getState, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { standIn } from '../api.ts'
+import { DEMO_TARGET } from '../kit/fleet.ts'
 import { editRecord } from '../kit/useEdits.ts'
 import { DEFAULT_VIEW } from './view.ts'
 import { addNewerRevision, addOrder, addRepositories, startOver } from './samples.ts'
@@ -69,12 +70,26 @@ export const NothingApproved: Story = {
 }
 
 export const Draft: Story = {
-  ...order('draft'),
+  ...order('draft', { target: DEMO_TARGET }),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     await userEvent.click(await canvas.findByRole('button', { name: 'Mark ready' }))
     await waitFor(() => expect(current().stage).toBe('ready'))
     await expect(canvas.queryByRole('button', { name: 'Mark ready' })).toBeNull()
+  },
+}
+
+export const BuildADraft: Story = {
+  ...order('draft', { target: DEMO_TARGET }),
+  name: 'Build on a complete draft marks it ready and builds, with Ctrl Enter too',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByRole('button', { name: /^Build$/ })).toBeEnabled()
+    await expect(canvas.getByRole('button', { name: 'Mark ready' })).toBeEnabled()
+    await userEvent.click(await field(canvasElement, 'Out of scope'))
+    await userEvent.keyboard('{Control>}{Enter}{/Control}')
+    await waitFor(() => expect(current().attempts).toBe(1), { timeout: 5000 })
+    await expect(current().ready).toBe(true)
   },
 }
 

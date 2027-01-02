@@ -97,7 +97,7 @@ export function Themes({ project: { id: project }, open }: ListProps) {
       kind: 'theme', record: theme, open: isOpen,
       own: [
         { id: 'requirement', label: 'New requirement…', icon: 'facRequirements', onSelect: make('requirement') },
-        { id: 'order', label: 'New work order…', icon: 'facWorkOrders', onSelect: make('workOrder') },
+        { id: 'order', label: 'New work order', icon: 'facWorkOrders', onSelect: make('workOrder') },
       ],
       archive: theme.archivedAt ? null : () => {
         archiveThemes([theme])

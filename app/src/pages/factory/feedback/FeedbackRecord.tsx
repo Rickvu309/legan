@@ -18,6 +18,7 @@ import { PLACE, type Item, type ThemeRow } from './model.ts'
 import { whoOf } from './Quote.tsx'
 import { AddWork, ArchivedNote, ConnectedWork, FactRow, Labels, PickRow, ThemeWork } from './SheetParts.tsx'
 import { markedLines, oneLine, pickedQuote, wordsOf } from './words.ts'
+import { openMakeWork } from './MakeWork.tsx'
 import { whenText } from '../kit/clock.ts'
 
 type Props = { item: Item; themes: readonly ThemeRow[]; sources: readonly string[]; onTheme: (anchor: HTMLElement) => void; onDismiss: () => void }
@@ -38,6 +39,7 @@ export function FeedbackRecord({ item: saved, themes, sources, onTheme, onDismis
         {place === 'new' && !item.archivedAt && (
           <div className="fb-next">
             <Tooltip label="Add to a theme" keys="T"><Button ref={themeButton} kind="primary" size="sm" aria-haspopup="menu" aria-keyshortcuts="T" onClick={() => onTheme(themeButton.current!)}>Add to a theme</Button></Tooltip>
+            <Button size="sm" icon="facWorkOrders" onClick={() => openMakeWork({ project: item.project, from: { kind: 'feedback', id: item.id, key: item.key }, title: item.title, make: 'workOrder', quotes: [item] })}>New work order</Button>
             <Tooltip label="Dismiss" keys="D"><Button size="sm" aria-keyshortcuts="D" onClick={onDismiss}>Dismiss</Button></Tooltip>
           </div>
         )}

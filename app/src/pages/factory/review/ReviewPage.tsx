@@ -22,6 +22,7 @@ import { orderPath, reviewPath } from './paths.ts'
 import { ChangedPaths, OldNames, ShowFile } from './Place.tsx'
 import { oldNames, pathsOf } from './said.ts'
 import { SpecChangeEditor } from './SpecChange.tsx'
+import { useNextBuild } from './nextBuild.ts'
 import { useAttempts, useReview, useReviewKeys, useReviews, useSpecs, type ReviewState } from './useReview.ts'
 import { builtBy } from './words.ts'
 import './review.css'
@@ -80,7 +81,7 @@ function AttemptMenu({ order, attempt, attempts }: { order: WorkOrder; attempt: 
 function Review({ order, attempt, attempts, ask }: { order: WorkOrder; attempt: WorkAttempt; attempts: readonly WorkAttempt[]; ask: string | undefined }) {
   const leave = () => navigate(orderPath(order.key))
   const versions = useVersions(attempt.evidence)
-  const review = useReview(order, attempt, attempts, leave, versions.complete)
+  const review = useReview(order, attempt, attempts, leave, versions.complete, useNextBuild(order))
   const changesAsked = useRef(false)
   useEffect(() => {
     if (changesAsked.current || ask !== 'changes') return

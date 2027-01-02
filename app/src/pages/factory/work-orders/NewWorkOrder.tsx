@@ -20,7 +20,7 @@ import { chooseIssue, type SourceIssue } from './issueChoice.ts'
 import { IssuePicker } from './IssuePicker.tsx'
 import { blueprintItems } from './menus.tsx'
 import { offersOf, withOffers } from './offers.ts'
-import { useRepositories } from './repositories.ts'
+import { useRepositories, useUsualRepository } from './repositories.ts'
 import { repositoryItems } from './repositoryMenu.ts'
 import { useOrderFacts } from './useOrderFacts.ts'
 import './work-orders.css'
@@ -66,7 +66,7 @@ function NewWorkOrder({ project, blueprint: linked, only, links, found, close }:
     ...(found && { keptAt: foundKey(found.from) }),
     extra: { phase: currentPhase(project), priority: null, assignee: me, labels: [], type: null, parent: null, blockedBy: [], blueprint: null, criteria: [], repository: null, target: null },
     chosen: given(links),
-    send: (input, { blueprint, criteria, repository, target, sourceIssue, ...plan }) => factoryApi().createWorkOrder({ ...input, ...(sourceIssue && { issueRun: sourceIssue.id }), ...planned(plan), ...(blueprint && { blueprint }), ...(found && { from: found.from }), criteria, repository, ...(target && { target }) }),
+    send: (input, { blueprint, criteria, repository, target, sourceIssue, ...plan }) => factoryApi().createWorkOrder({ ...input, ...(sourceIssue && { issueRun: sourceIssue.id }), ...planned(plan), ...(blueprint ? { blueprint } : blueprint === '' && { blueprint: null }), ...(found && { from: found.from }), criteria, repository, ...(target && { target }) }),
   })
   const { draft: { project: here, extra }, setExtra, preset } = form
   const revisions = useStore(s => s.factoryRevisions) ?? NONE
@@ -95,10 +95,20 @@ function NewWorkOrder({ project, blueprint: linked, only, links, found, close }:
     else if (wrong) setExtra(wrong)
   }, [wrong, here])
 
-  const lone = repositories.length === 1 ? repositories[0]!.key : null
+  const usualRepository = useUsualRepository(here)
+  const filledRepository = useRef<string | null>(null)
   useLayoutEffect(() => {
-    if (lone && !extra.repository) preset({ repository: lone })
-  }, [lone])
+    if (extra.repository && extra.repository !== filledRepository.current) return
+    filledRepository.current = usualRepository
+    if (usualRepository !== extra.repository) preset({ repository: usualRepository })
+  }, [usualRepository])
+  const onlyBlueprint = approved.length === 1 ? approved[0]!.id : null
+  const filledBlueprint = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    if (linked || (extra.blueprint !== null && extra.blueprint !== filledBlueprint.current)) return
+    filledBlueprint.current = onlyBlueprint
+    if (onlyBlueprint !== extra.blueprint) preset(from(onlyBlueprint))
+  }, [onlyBlueprint])
   const { checking, ...ready } = useTargetFacts(extra.repository)
   const last = useLastTarget(extra.repository, null)
   const usual = checking ? null : usualTarget(ready, extra.repository, last)
@@ -115,7 +125,7 @@ function NewWorkOrder({ project, blueprint: linked, only, links, found, close }:
       <ComposerChip icon="facBlueprints" label={blueprint ? blueprint.title || blueprint.key : 'Blueprint'} on={!!blueprint} menuLabel="Blueprint" search={approved.length > 8} width={340}
         hint={blueprint ? '' : 'You can pick one later. It’s needed before the work order is ready.'}
         items={approved.length ? [
-          { id: 'none', label: 'Pick later', icon: 'facBlueprints', radio: true, checked: !blueprint, onSelect: () => setExtra(from(null)) },
+          { id: 'none', label: 'Pick later', icon: 'facBlueprints', radio: true, checked: !blueprint, onSelect: () => setExtra({ ...from(null), blueprint: '' }) },
           ...blueprintItems(approved, extra.blueprint, id => setExtra(from(id))),
         ] : blueprintItems(approved, null, () => {})} />
       <ComposePlan {...plan} />

@@ -105,8 +105,10 @@ Read the text before you tick anything. It can include private information or in
 <Step title="Add more if it helps">
 **Keep a lesson** saves a short rule for later work orders in this project. **Change the requirement or blueprint** suggests new text for one of them. Legan keeps what you type in the review, also when you close the editor or reload the page. Say why it should change, and select **Add to the review** when the text is ready. Neither takes effect until you confirm it on the work order with **Keep** or **Accept change**. After **Accept change**, the work order still builds from the old revision. Approve the blueprint there, then select **Use it in WO-12**, with the key of your work order.
 </Step>
-<Step title="Select Request changes again">
-The work order shows **Changes requested**. Select **Build attempt 2** when you are ready.
+<Step title="Select Send and build">
+Legan saves your request and starts attempt 2 with the computer and account of the work order. <Kbd>Ctrl</Kbd> <Kbd>Enter</Kbd> does the same, and so does <Kbd>⌘</Kbd> <Kbd>Enter</Kbd> on a Mac. To build later, select **Send only**. The work order then shows **Changes requested**, and you select **Build attempt 2** when you are ready.
+
+The button is **Request changes** when nothing can build now, and the reason stands above it. It is also **Request changes** when you suggested new text for the requirement or blueprint, so that you can decide on it first. If the build is refused after you press, your request is saved and the review says why.
 
 Under **GitHub items for this attempt**, tick each item as you check the work. These ticks last while the review is open. They don't affect acceptance or resolve anything on GitHub. If the instructions fill up, Legan takes the newest review first, comments before checks, and shows how many items it left out. The items go with retries until you accept the attempt.
 </Step>

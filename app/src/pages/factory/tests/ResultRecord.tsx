@@ -10,7 +10,7 @@ import { RecordBody, RefRow, Section } from '../kit/RecordPage.tsx'
 import { stageIs } from '../kit/stages.ts'
 import { noteTooLong } from '../kit/limits.ts'
 import { useRecords } from '../kit/useEdits.ts'
-import { useRepositories } from '../work-orders/repositories.ts'
+import { useUsualRepository } from '../work-orders/repositories.ts'
 import { CaseActivity } from './CaseActivity.tsx'
 import { useEvidence } from './evidence.ts'
 import { EvidenceFiles, EvidencePicker } from './Evidence.tsx'
@@ -139,7 +139,7 @@ type ResultFormProps = { run: TestRun; testCase: TestCase; draft: NonNullable<Re
 function ResultForm({ run, testCase, draft, setDraft, onLeave }: ResultFormProps) {
   const orders = useOrders()
   const evidence = useEvidence(draftKey(run.id, testCase.id))
-  const repository = useFixRepository(run.project)
+  const repository = useUsualRepository(run.project)
   const note = useRef<HTMLTextAreaElement>(null)
   const [missing, setMissing] = useState(false)
   const [over, setOver] = useState(false)
@@ -201,19 +201,13 @@ function IncludeSteps({ on, onChange }: { on: boolean; onChange: (on: boolean) =
   )
 }
 
-function useFixRepository(project: string): string | null {
-  const repositories = useRepositories(null)
-  const orders = useRecords('workOrders', project)
-  return orders.findLast(one => one.repository)?.repository ?? (repositories.length === 1 ? repositories[0]!.key : null)
-}
-
 const ENDED: Partial<Record<WorkOrderStage, string>> = { canceled: 'was canceled', closed: 'was closed without a merge' }
 
 function Recorded({ result, testCase }: { result: TestResult; testCase: TestCase }) {
   const orders = useOrders()
   const orderWords = useOrderWords()
   const fix = result.workOrder ? orders.get(result.workOrder) : null
-  const repository = useFixRepository(testCase.project)
+  const repository = useUsualRepository(testCase.project)
   const open = useRecords('workOrders', testCase.project).filter(one => !stageIs(one.stage, 'over') && !comesToNothing(one)).toReversed()
   const [busy, setBusy] = useState(false)
   const [steps, setSteps] = useState(false)

@@ -40,10 +40,10 @@ export function createPlanActions(factory: Factory): PlanActions {
       const { requestId, issueRun, ...fields } = workOrderInput.parse(input)
       const accountId = actor.workspace
       const receipt = await store.onceFor(actor, { projects: [fields.project], records: [['blueprints', fields.blueprint || null], ['workOrders', fields.parent], ['workAttempts', fields.from?.attempt], ...(fields.blockedBy ?? []).map(id => ['workOrders', id] as const)] }, `work-order:${records.replayKey(actor, requestId)}`, async tx => {
-        if (!issueRun) return createWorkOrderIn(factory, tx, accountId, fields)
+        if (!issueRun) return createWorkOrderIn(factory, tx, accountId, actor.person, fields)
         const snapshot = await issueResult(factory, accountId, actor.person, issueRun, tx)
         if (!snapshot || !('issue' in snapshot)) throw new HttpError(422, 'issue_required', 'Choose an issue first.')
-        const made = await createWorkOrderIn(factory, tx, accountId, { ...fields, githubIssue: snapshot.issue })
+        const made = await createWorkOrderIn(factory, tx, accountId, actor.person, { ...fields, githubIssue: snapshot.issue })
         return { id: made.id, issueRun }
       })
       if (('issueRun' in receipt ? receipt.issueRun : undefined) !== issueRun) throw new HttpError(409, 'issue_changed', 'This request was already used for a different issue.')

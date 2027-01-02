@@ -10,7 +10,7 @@ A work order is one piece of a blueprint that an agent can build and you can che
 
 <Steps>
 <Step title="Start from the blueprint">
-Open the approved blueprint and select **New work order**. If it has open work orders already, **New work order** is in its **⋯** menu. You can also start from **Work orders** in the sidebar, or press <Kbd>N</Kbd> then <Kbd>W</Kbd>. Then choose the blueprint yourself, now or later.
+Open the approved blueprint and select **New work order**. If it has open work orders already, **New work order** is in its **⋯** menu. You can also start from **Work orders** in the sidebar, or press <Kbd>N</Kbd> then <Kbd>W</Kbd>. Then choose the blueprint, now or later. If the project has only one approved blueprint, it's filled in.
 </Step>
 <Step title="Say what to build">
 Write what the agent should build. The blueprint's title is filled in. Change it to name this piece only.
@@ -19,10 +19,10 @@ Write what the agent should build. The blueprint's title is filled in. Change it
 The criteria of the blueprint's requirements are filled in, each marked with its requirement. Remove the ones this work order won't cover, and add your own. The blueprint's page lists the criteria that [no work order has yet](/software-factory/write-a-blueprint#cut-it-into-work-orders).
 </Step>
 <Step title="Set the rest">
-Below the text you choose the phase, the priority, the assignee and the repository. Legan fills in the current phase, you as the assignee, and the repository if there is only one. **More fields** has labels, the type, a parent and what it waits for. If one of your computers can build it, you can also choose the computer now or later.
+Below the text you choose the phase, the priority, the assignee and the repository. Legan fills in the current phase, you as the assignee, and the repository: the one last chosen in this project, or your only one. **More fields** has labels, the type, a parent and what it waits for. If one of your computers can build it, you can also choose the computer now or later.
 </Step>
 <Step title="Create it">
-Select **Create work order**. It gets a key, such as `WO-1`.
+Select **Create work order**. It gets a key, such as `WO-1`. A work order made from feedback, a theme or a chat gets the only approved blueprint and the repository the same way. You can change them on the work order.
 </Step>
 </Steps>
 
@@ -38,7 +38,7 @@ Use **Out of scope** to say what the agent should leave alone. It's the simplest
 
 ## Mark it ready
 
-Select **Mark ready** when the text is finished. Nothing is built until you select **Build**.
+Select **Mark ready** when the text is finished. Nothing is built until you select **Build**. To do both at once, select **Build** on a draft, or press <Kbd>Ctrl</Kbd> <Kbd>Enter</Kbd>, or <Kbd>⌘</Kbd> <Kbd>Enter</Kbd> on a Mac.
 
 A work order needs an approved blueprint, text, at least one criterion and a repository first. Until it has them, **Before it's ready** lists everything that is missing. Select a line to fill it in: it opens the choices, or puts the cursor in the right place.
 

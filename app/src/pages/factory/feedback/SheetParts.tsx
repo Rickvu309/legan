@@ -77,7 +77,7 @@ function useWork({ from: { kind, record }, quotes }: WorkProps) {
   const count = shownRequirements.length + shownOrders.length + followed.blueprints.length + followed.orders.length
   const items: MenuItem[] = [
         { id: 'requirement', label: 'New requirement…', icon: 'facRequirements', onSelect: make('requirement') },
-        { id: 'order', label: 'New work order…', icon: 'facWorkOrders', onSelect: make('workOrder') },
+        { id: 'order', label: 'New work order', icon: 'facWorkOrders', onSelect: make('workOrder') },
         { separator: true },
         { id: 'link-order', label: 'Link a work order', icon: 'link', disabled: !orders.length, submenu: pick('workOrders', orders), submenuSearch: true, submenuWidth: 340 },
         { id: 'link-requirement', label: 'Link a requirement', icon: 'link', disabled: !requirements.length, submenu: pick('requirements', requirements), submenuSearch: true, submenuWidth: 340 },

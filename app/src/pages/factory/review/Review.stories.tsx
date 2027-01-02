@@ -4,6 +4,7 @@ import type { WorkEvidence } from '../../../../../shared/index.ts'
 import { getState, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { standIn } from '../api.ts'
+import { DEMO_TARGET } from '../kit/fleet.ts'
 import { attempt, evidence, textOnly, LONG_CRITERIA, manyFiles, PASSED, review, showReview } from './fixtures.ts'
 import { storedTexts } from './standIn.ts'
 
@@ -23,7 +24,7 @@ const online = () => {
 }
 const story = (setup: () => string) => page(PATH, { setup, beforeEach: online })
 
-const clean = () => showReview({ attempts: [attempt(1, { evidence: textOnly() })] })
+const clean = () => showReview({ attempts: [attempt(1, { evidence: textOnly() })], order: { target: DEMO_TARGET } })
 const second = () => showReview({ attempts: [attempt(1, { review: 'rvw-1' }), attempt(2, { evidence: evidence({ checks: PASSED, branch: 'legan/wo-7-attempt-2' }) })], reviews: [review(1, 'changes_requested')] })
 const goesOn = (since: WorkEvidence['since']) => () => showReview({
   attempts: [attempt(1, { review: 'rvw-1' }), attempt(2, { builtOn: { attempt: 1, how: 'commit' }, evidence: evidence({ checks: PASSED, branch: 'legan/wo-7-attempt-2', ...(since && { since }) }) })],
@@ -197,7 +198,7 @@ export const RequestedMessage: Story = {
     await judge(c, 1, 'Not met')
     await userEvent.click(decision.getByRole('button', { name: /^Request changes/ }))
     await userEvent.type(await decision.findByRole('textbox', { name: 'What should change?' }), 'Send it once.')
-    await userEvent.click(decision.getByRole('button', { name: /^Request changes/ }))
+    await userEvent.click(decision.getByRole('button', { name: 'Send only' }))
     const next = await decision.findByRole('button', { name: 'Go to build attempt 2' })
     const message = (await screen.findByText('Changes requested on attempt 1')).closest('.toast')!
     await waitFor(() => expect(message.getBoundingClientRect().bottom, 'the message ends above the decision').toBeLessThanOrEqual(next.closest('.fac-rv-bar')!.getBoundingClientRect().top))
@@ -402,6 +403,56 @@ export const UnclearIsSentToo: Story = {
   },
 }
 
+const built = () => getState().workAttempts?.filter(one => one.order === getState().workOrders?.find(order => order.key === 'WO-7')?.id).map(one => one.n)
+
+const askFor = async (canvasElement: HTMLElement) => {
+  const { decision } = await parts(canvasElement)
+  await userEvent.click(decision.getByRole('button', { name: /^Request changes/ }))
+  await userEvent.type(await decision.findByRole('textbox', { name: 'What should change?' }), 'Make the button bigger.')
+  return decision
+}
+
+export const SendAndBuild: Story = {
+  ...story(clean),
+  name: 'From a change request to the next running build in two presses',
+  play: async ({ canvasElement }) => {
+    const decision = await askFor(canvasElement)
+    await expect(await decision.findByRole('button', { name: /^Send and build/ })).toBeEnabled()
+    await expect(decision.getByRole('button', { name: 'Send only' })).toBeEnabled()
+    await userEvent.keyboard('{Control>}{Enter}{/Control}')
+    await waitFor(() => expect(built()).toEqual([1, 2]))
+    await expect(getState().workReviews).toHaveLength(1)
+  },
+}
+
+export const SendWithoutBuilding: Story = {
+  ...story(clean),
+  name: 'Send only keeps the next build for later',
+  play: async ({ canvasElement }) => {
+    const decision = await askFor(canvasElement)
+    await userEvent.click(await decision.findByRole('button', { name: 'Send only' }))
+    await expect(await decision.findByRole('button', { name: 'Go to build attempt 2' })).toBeVisible()
+    await expect(built()).toEqual([1])
+  },
+}
+
+export const ComputerGone: Story = {
+  ...story(() => {
+    const path = clean()
+    update(s => ({ computer: { ...s.computer, status: 'not_connected' as const } }))
+    return path
+  }),
+  name: 'The chosen computer is gone, so the request is only sent and the page says why',
+  play: async ({ canvasElement }) => {
+    const decision = await askFor(canvasElement)
+    await expect(await decision.findByText(/was removed from Legan/)).toBeVisible()
+    await expect(decision.queryByRole('button', { name: /^Send and build/ })).toBeNull()
+    await userEvent.keyboard('{Control>}{Enter}{/Control}')
+    await expect(await decision.findByRole('button', { name: 'Go to build attempt 2' })).toBeVisible()
+    await expect(built()).toEqual([1])
+  },
+}
+
 export const Offline: Story = {
   ...story(clean),
   name: 'A note survives when Legan can’t be reached',
@@ -410,12 +461,12 @@ export const Offline: Story = {
     standIn.reachable = false
     await userEvent.click(decision.getByRole('button', { name: 'Request changes' }))
     await userEvent.type(await decision.findByRole('textbox', { name: 'What should change?' }), 'Send it once.')
-    await userEvent.click(decision.getByRole('button', { name: /^Request changes/ }))
+    await userEvent.click(decision.getByRole('button', { name: 'Send only' }))
     await expect(await decision.findByText(/Your review wasn’t saved/)).toBeVisible()
     await expect(decision.getByRole('textbox', { name: 'What should change?' })).toHaveValue('Send it once.')
     await expect(Object.values(getState().composerDrafts).join()).toContain('Send it once.')
     standIn.reachable = true
-    await userEvent.click(decision.getByRole('button', { name: /^Request changes/ }))
+    await userEvent.click(decision.getByRole('button', { name: 'Send only' }))
     await waitFor(() => expect(getState().workReviews?.length).toBe(1))
     await expect(Object.values(getState().composerDrafts).join()).not.toContain('Send it once.')
   },

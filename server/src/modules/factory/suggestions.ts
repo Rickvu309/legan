@@ -391,15 +391,15 @@ export function createSuggestionLane(factory: Factory): Lane {
     return [...new Set(made)]
   }
 
-  const make = async (tx: Tx, accountId: AccountId, { project, kind, tests }: FactorySuggestion, record: SuggestedRecord, links: { parent: string | null; requirements: string[]; blockedBy: string[] }): Promise<{ id: string }> => {
+  const make = async (tx: Tx, accountId: AccountId, person: AccountId, { project, kind, tests }: FactorySuggestion, record: SuggestedRecord, links: { parent: string | null; requirements: string[]; blockedBy: string[] }): Promise<{ id: string }> => {
     const text = { project, title: record.title, body: record.body }
     if (kind === 'requirement') return createRequirementIn(factory, tx, accountId, { ...text, criteria: withLastingIds(record.criteria, []), parent: links.parent, section: requirementSection.parse(record.section) })
     if (kind === 'blueprint') return createBlueprintIn(factory, tx, accountId, { ...text, requirements: links.requirements, parent: links.parent, section: blueprintSection.parse(record.section) })
     if (kind === 'testCase') return makeTestCase(tx, accountId, { ...record, project })
-    return createWorkOrderIn(factory, tx, accountId, { ...text, criteria: withLastingIds(record.criteria, await approvedCriteria(tx, accountId, record)), outOfScope: record.outOfScope ?? '', blueprint: record.blueprint ?? '', blockedBy: links.blockedBy, tests: tests && { ...tests, cases: await madeCases(tx, accountId, tests.cases) } })
+    return createWorkOrderIn(factory, tx, accountId, person, { ...text, criteria: withLastingIds(record.criteria, await approvedCriteria(tx, accountId, record)), outOfScope: record.outOfScope ?? '', blueprint: record.blueprint || undefined, blockedBy: links.blockedBy, tests: tests && { ...tests, cases: await madeCases(tx, accountId, tests.cases) } })
   }
 
-  const decideRecord = async (tx: Tx, accountId: AccountId, suggestion: FactorySuggestion, decision: 'accept' | 'reject', seen: string | undefined, done: Done): Promise<Answer> => {
+  const decideRecord = async (tx: Tx, accountId: AccountId, person: AccountId, suggestion: FactorySuggestion, decision: 'accept' | 'reject', seen: string | undefined, done: Done): Promise<Answer> => {
     const { id, record, kind } = suggestion
     if (!isOpen(suggestion)) return answer(id, suggestion.state === 'accepted' ? 'accepted' : 'rejected', { record: await refOf(tx, accountId, kind, suggestion.made) })
     const settle = (state: 'accepted' | 'rejected', made: string | null) => {
@@ -418,7 +418,7 @@ export function createSuggestionLane(factory: Factory): Lane {
     const waiting = [parent, requirements, blockedBy].find(item => item.waiting)?.waiting
     if (waiting) return answer(id, 'blocked', { message: `Accept ${quoted(waiting.record?.title ?? '')} first.` })
     try {
-      const made = await make(tx, accountId, suggestion, record, { parent: parent.ids[0] ?? null, requirements: requirements.ids, blockedBy: blockedBy.ids })
+      const made = await make(tx, accountId, person, suggestion, record, { parent: parent.ids[0] ?? null, requirements: requirements.ids, blockedBy: blockedBy.ids })
       if (kind === 'blueprint' && suggestion.read) await store.patch(tx, accountId, 'blueprints', made.id, { read: suggestion.read })
       await settle('accepted', made.id)
       done.made.push({ kind, id: made.id, rev: (await store.require(accountId, COLLECTION[kind], made.id, tx)).rev })
@@ -444,7 +444,7 @@ export function createSuggestionLane(factory: Factory): Lane {
         if (suggestion?.of) kept.suggestions.set(item.suggestion, suggestion)
         const made = !suggestion
           ? [answer(item.suggestion, 'blocked', { message: 'This suggestion is gone.' })]
-          : suggestion.of ? await decideChanges(tx, accountId, suggestion, decision, item.changes, done, kept) : [await decideRecord(tx, accountId, suggestion, decision, item.seen, done)]
+          : suggestion.of ? await decideChanges(tx, accountId, suggestion, decision, item.changes, done, kept) : [await decideRecord(tx, accountId, person, suggestion, decision, item.seen, done)]
         results.set(item, made)
         if (made.some(result => result.outcome === 'blocked')) blocked.push(item)
       }

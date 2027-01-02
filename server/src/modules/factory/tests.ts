@@ -115,7 +115,7 @@ export function createTests(factory: Factory): Lane {
           const projectOrders = requirement ? (await known('workOrders', { fields: ['project', 'stage', 'latestDelivery', 'pins'] })).filter(each => each.project === result.project) : []
           const deliveryIds = projectOrders.flatMap(each => each.latestDelivery ?? [])
           const blockedBy = requirement && deliveryIds.length ? unmergedFor(requirement.id, projectOrders, await known('workDeliveries', { ids: deliveryIds, fields: ['pullRequest'] })) : []
-          return link(await createWorkOrderIn(factory, tx, accountId, { ...words, type: 'fix', project: result.project, repository: input.repository, blueprint: another ? null : blueprint?.id, blockedBy }))
+          return link(await createWorkOrderIn(factory, tx, accountId, reader.person, { ...words, type: 'fix', project: result.project, repository: input.repository, blueprint: requirement ? (another ? null : blueprint?.id ?? null) : undefined, blockedBy }))
         })
         return c.json(made)
       })

@@ -6,6 +6,7 @@ import type { Factory, Lane } from './context.ts'
 import { blocksOfWords, oneLine, quotedBody } from './customerWords.ts'
 import type { Reader } from '../workspace/index.ts'
 import { within } from './store.ts'
+import { createWorkOrderIn } from './workOrders.ts'
 
 const MAX_MANY_REQUEST = 20_000_000
 const MOST_AT_ONCE = 200
@@ -33,7 +34,8 @@ const work = z.object({ requestId, project: recordId, from: z.object({ kind: z.e
 type Said = z.output<typeof many>['items'][number]
 type Links = Partial<Pick<FeedbackTheme, 'status' | 'statusAt' | 'requirements' | 'workOrders'>>
 
-export function createCustomerFeedback({ platform, records, requireReader, store }: Factory): Lane {
+export function createCustomerFeedback(factory: Factory): Lane {
+  const { platform, records, requireReader, store } = factory
   const inProject = within(store)
   const now = () => platform.clock.now().toISOString()
 
@@ -103,9 +105,7 @@ export function createCustomerFeedback({ platform, records, requireReader, store
           const text = { project, title, body: quotedBody(from.kind === 'theme' ? data.body : [], quoted, data.key), criteria: [] }
           const { data: record } = make === 'requirement'
             ? await store.create(tx, accountId, 'requirement', { ...text, revision: null, revisionMark: null, section: 'features', parent: null })
-            : await store.create(tx, accountId, 'workOrder', {
-              ...text, type: data.type === 'bug' ? 'fix' : 'build', outOfScope: '', ready: false, repository: null, target: null, pins: null, stage: 'draft', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null,
-            })
+            : { data: await createWorkOrderIn(factory, tx, accountId, reader.person, { ...text, type: data.type === 'bug' ? 'fix' : 'build' }) }
           const field = make === 'requirement' ? 'requirements' : 'workOrders'
           const linked: Links = { [field]: [...(data[field] ?? []), record.id as string], ...(data.status === 'new' && { status: 'planned', ...(from.kind === 'theme' && { statusAt: now() }) }) }
           await store.patch(tx, accountId, collection, from.id, { ...linked, updatedAt: now() })

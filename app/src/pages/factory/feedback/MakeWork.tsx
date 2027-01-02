@@ -4,6 +4,7 @@ import { Button, Dialog, Field, Input, openDialog, toast } from '../../../design
 import { navigate } from '../../../lib/router.ts'
 import { arrived, factoryApi } from '../api.ts'
 import type { DraftKey } from '../kit/edits.ts'
+import { askForCriterion } from '../work-orders/askedCriterion.ts'
 import { useKeptText } from '../kit/keptText.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { sendOnce } from '../kit/sendOnce.ts'
@@ -63,14 +64,38 @@ type MakeWork = { project: string; from: { kind: 'feedback' | 'theme'; id: strin
 
 const SHOWN = 3
 
-export function openMakeWork({ project, from, title, make, quotes }: MakeWork): void {
-  const what = make === 'requirement' ? 'requirement' : 'work order'
+async function drafted({ project, from, make, quotes }: Omit<MakeWork, 'title'>, title: string) {
+  await Promise.all([recordSaved(from.kind === 'theme' ? 'feedbackThemes' : 'feedback', from.id), ...quotes.map(one => recordSaved('feedback', one.id))])
+  const input = { project, from: { kind: from.kind, id: from.id }, make, title }
+  const made = await sendOnce(['feedback-work', input], requestId => factoryApi().workFromFeedback({ requestId, ...input }))
+  await arrived(make === 'requirement' ? 'requirements' : 'workOrders', made.id)
+  return made
+}
+
+const making = new Set<string>()
+
+async function openDraftedOrder(asked: Omit<MakeWork, 'title' | 'make'>, title: string): Promise<void> {
+  if (making.has(asked.from.id)) return
+  making.add(asked.from.id)
+  const here = location.pathname
+  try {
+    const made = await drafted({ ...asked, make: 'workOrder' }, oneLine(title).slice(0, 300))
+    if (location.pathname !== here) return void toast(`${made.key} drafted`, { action: 'Open', onAction: () => navigate(recordPath('workOrder', made.key)), replaceKey: 'feedback' })
+    askForCriterion(made.id)
+    navigate(recordPath('workOrder', made.key))
+  } catch (error) {
+    toast(problemOf(error, 'The work order may not have been created.'), { tone: 'error' })
+  } finally {
+    making.delete(asked.from.id)
+  }
+}
+
+export function openMakeWork({ title, ...asked }: MakeWork): void {
+  const { from, make, quotes } = asked
+  if (make === 'workOrder') return void openDraftedOrder(asked, title)
   openDialog(close => (
-    <TitleDialog keep={`factory:title:${make}:${from.id}`} heading={`New ${what} from ${from.key}`} label="Title" initial={title} submit={`Create ${what}`} close={close} onSubmit={async words => {
-      await Promise.all([recordSaved(from.kind === 'theme' ? 'feedbackThemes' : 'feedback', from.id), ...quotes.map(one => recordSaved('feedback', one.id))])
-      const input = { project, from: { kind: from.kind, id: from.id }, make, title: words }
-      const made = await sendOnce(['feedback-work', input], requestId => factoryApi().workFromFeedback({ requestId, ...input }))
-      await arrived(make === 'requirement' ? 'requirements' : 'workOrders', made.id)
+    <TitleDialog keep={`factory:title:${make}:${from.id}`} heading={`New requirement from ${from.key}`} label="Title" initial={title} submit="Create requirement" close={close} onSubmit={async words => {
+      const made = await drafted(asked, words)
       toast(`${made.key} drafted`, { action: 'Open', onAction: () => navigate(recordPath(make, made.key)), replaceKey: 'feedback' })
     }}>
       {quotes.length > 0 && (

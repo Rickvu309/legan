@@ -1,0 +1,83 @@
+sign-in builder
+feature factory on
+note a computer with a repository, and a project with one approved blueprint
+go /router
+drawn
+click button Add computer
+find dialog Add computer
+connect-computer
+in dialog Add computer: find listitem Claude Code: Ready
+click button Done
+repository add
+server computers has github.com/acme/stock-room
+go /projects
+drawn
+click button New project
+fill textbox Project name = Stock room
+click button Create project
+url /project/
+drawn
+click tab Factory
+url /factory/
+drawn
+click link Requirements
+drawn
+click button New requirement
+fill textbox Requirement title = Show what to reorder
+fill textbox Add a criterion = Items at or below their threshold are listed
+click button Create requirement
+find-no dialog New requirement
+click link ~Show what to reorder
+url /requirement/REQ-1
+drawn
+click button New blueprint
+fill textbox Blueprint title = Low stock list in the stock module
+fill textbox Description = Add lowStock(items) to src/stock.mjs.
+click button Create blueprint
+find-no dialog New blueprint
+click link ~Low stock list in the stock module
+url /blueprint/BP-1
+drawn
+click button Approve
+see Approved revision 1
+click button Blueprints, back to the main menu
+note from a client's complaint to a running build: 7 presses, the clicks, uploads and keys from here to the next note
+in complementary Factory: click link ~Feedback
+drawn
+click button New feedback
+fill textbox What did they say? = {stand-in:work:fix} The low stock list misses items that sit on their threshold.
+upload ci/verify/fixtures/import.csv to Files
+see import.csv
+click button Create feedback
+url /feedback/FB-1
+drawn
+shot a-complaint
+click button New work order
+url /work-order/WO-1
+drawn
+find button Mark ready
+server workOrders has github.com/acme/stock-room
+server workOrders has "pins":{
+shot b-work-order
+type An item that sits exactly on its threshold is listed
+find button Build
+shot c-one-press-from-a-build
+press Mod+Enter
+wait run settled done
+server workOrders has "attempts":1
+see Ready for review
+note from "make the button bigger" on the review to the next running build: 2 presses after the typing, 1 of them before it
+click link Review attempt 1
+url /work-order/WO-1/review
+drawn
+click button ~Request changes
+type List the item that sits exactly on its threshold too.
+see Attempt 2 builds on Verify computer.
+shot d-send-and-build
+press Mod+Enter
+url /work-order/WO-1
+wait run settled done
+server workOrders has "attempts":2
+server workReviews has changes_requested
+see Ready for review
+shot e-second-attempt
