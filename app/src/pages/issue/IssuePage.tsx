@@ -928,7 +928,7 @@ const Comment = memo(function Comment({ c, issueId, team, isPrivate, fromOutside
     </>
   )
   return (
-    <ActivityItem {...(c.agent && { label: `Comment by ${byline(nameOf(c.who), c.agent)}` })} actor={c.who as string | undefined} actorName={c.agent ? c.agent.name : sent ? sent.sender : nameOf(c.who)} icon={c.agent ? AGENT_ICON : sent?.icon} action={c.agent ? `for ${nameOf(c.who)}` : sent?.action} time={time(feedTime(c))} className="iss-cm" actions={tools}
+    <ActivityItem {...(c.agent && { label: `Comment by ${byline(nameOf(c.who), c.agent)}` })} actor={c.who as string | undefined} actorName={c.agent ? c.agent.name : sent ? sent.sender : nameOf(c.who)} icon={c.agent ? AGENT_ICON : sent?.icon} action={sent?.action} time={time(feedTime(c))} className="iss-cm" actions={tools}
       reactions={Object.values(c.reactions || {}).some(w => w.length) && <ReactionChips reactions={c.reactions} onToggle={react} />}
       footer={session ? <SessionReply session={session} placeholder="Leave a reply…" /> : reply}>
       {editing != null
