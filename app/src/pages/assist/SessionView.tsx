@@ -3,6 +3,7 @@ import { Fragment, isValidElement, memo, useCallback, useContext, useEffect, use
 import type { ComponentProps, ReactElement, ReactNode, RefObject } from 'react'
 import {
   ActivityItem, Avatar, Badge, Button, Callout, Composer, DURATION, Dialog, Icon, IconButton, Menu, ResourceLink, StatusIcon, copyWithToast, exitGhost, openDialog, toast, useArrived, usePopover,
+  ShimmerSheen,
 } from '../../design-system/index.ts'
 import { hrefTo, navigate } from '../../lib/router.ts'
 import { getState, useStore } from '../../lib/store.ts'
@@ -1034,7 +1035,7 @@ export function SessionState({ session: stored }: { session: Session }) {
   const checking = useCheckingOn(latestRun(session))
   if (waiting) return <span className="ses-state" data-state="waiting">is {lowerFirst(waiting.label)}</span>
   if (checking) return <span className="ses-state" data-state="waiting">is {lowerFirst(waitingForComputer(checking))}</span>
-  return <span className="ses-state" data-state={state}>{DOING[state]}</span>
+  return <span className={'ses-state' + (state === 'active' ? ' shimmer' : '')} data-state={state}>{DOING[state]}{state === 'active' && <ShimmerSheen text={DOING[state]} />}</span>
 }
 
 export function SessionBody({ session, skipFirstPrompt = false, hideEnding = false, onReply = () => focusReply(session.id) }: { session: Session; skipFirstPrompt?: boolean; hideEnding?: boolean; onReply?: () => void }) {

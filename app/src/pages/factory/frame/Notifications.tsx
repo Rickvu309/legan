@@ -45,7 +45,7 @@ export function Notifications({ project }: { project: string }) {
               <ul ref={firstStop} onKeyDown={stepThrough}>
                 {start.map(({ latest }) => (
                   <li key={latest.id}>
-                    <a href={hrefTo(notes.find(one => one.note === latest)!.to)} data-unread={!latest.read || undefined} onClick={() => { read(new Set([latest.id])); panel.close() }}>
+                    <a className="press-row" href={hrefTo(notes.find(one => one.note === latest)!.to)} data-unread={!latest.read || undefined} onClick={() => { read(new Set([latest.id])); panel.close() }}>
                       {latest.agent ? <AgentMark size={18} /> : <Avatar id={latest.who} size={18} />}
                       <span className="fac-note-line"><NoteLine note={latest} /></span>
                       <span className="fac-note-at">{whenText(latest.at ?? latest.time, { short: true })}</span>

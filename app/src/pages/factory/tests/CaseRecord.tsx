@@ -92,7 +92,7 @@ function RunLine({ run, testCase, result, toConfirm, orders }: { run: TestRun; t
   const shown = result ?? toConfirm
   return (
     <li>
-      <a className="tst-line" href={hrefTo(runPath(run, testCase))}>
+      <a className="tst-line press-row" href={hrefTo(runPath(run, testCase))}>
         <span className="tst-line-text"><span className="tst-line-name">{run.title}</span><span className="tst-line-end">{[dayText(shown ? whenOf(shown) : run.createdAt), shown && tester(shown).name, fix?.key, run.archivedAt && 'archived, not counted'].filter(Boolean).join(', ')}</span></span>
         <span className="tst-line-tag"><Standing last={asRecorded(result, toConfirm)} again={false} waiting={null} /></span>
       </a>

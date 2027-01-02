@@ -3,7 +3,6 @@
 .doccard { position: relative; display: flex; flex-direction: column; align-items: stretch; width: 176px; height: 220px; padding: 14px 14px var(--space-3); border-radius: var(--r-card); background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline), var(--shadow-control); text-align: left; color: var(--heading); overflow: hidden; transition: box-shadow var(--duration-base) var(--ease-out), transform var(--duration-base) var(--ease-out); }
 .doccard.is-link { cursor: pointer; }
 .doccard.is-link:hover { box-shadow: var(--shadow-menu); }
-.doccard.is-link:active { transform: scale(.985); }
 .doccard.is-selected { background: var(--selected); box-shadow: inset 0 0 0 1px var(--selected-edge), var(--shadow-control); }
 .doccard.is-selected.is-link:hover { background: color-mix(in srgb, var(--selected), var(--ink) 3%); box-shadow: inset 0 0 0 1px var(--selected-edge), var(--shadow-menu); }
 .doccard-icon { display: flex; color: var(--muted); margin-bottom: var(--space-2-5); }

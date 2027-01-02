@@ -1,15 +1,18 @@
 import type { ReactNode } from 'react'
-import { Button, Icon } from '../../../design-system/index.ts'
+import { Button, Icon, ShimmerSheen } from '../../../design-system/index.ts'
 import { useStore } from '../../../lib/store.ts'
 import { QuotedText } from './QuotedText.tsx'
 import './icons.ts'
 import './thread.css'
 
-export const Shimmer = ({ children, detail = null, still = false, className = '' }: { children?: ReactNode; detail?: ReactNode; still?: boolean; className?: string }) => (
-  <p className={'as-shimmer' + (still ? ' is-still' : '') + (detail ? ' has-detail' : '') + (className ? ' ' + className : '')} role="status">
-    {detail ? <><span className="as-shimmer-label">{children}</span><span className="as-shimmer-detail">{detail}</span></> : children}
-  </p>
-)
+export const Shimmer = ({ children, detail = null, still = false, className = '' }: { children: string; detail?: ReactNode; still?: boolean; className?: string }) => {
+  const sheen = !still && <ShimmerSheen text={children} />
+  return (
+    <p className={'as-shimmer' + (still ? ' is-still' : '') + (detail ? ' has-detail' : still ? '' : ' shimmer') + (className ? ' ' + className : '')} role="status">
+      {detail ? <><span className={'as-shimmer-label' + (still ? '' : ' shimmer')}>{children}{sheen}</span><span className="as-shimmer-detail">{detail}</span></> : <>{children}{sheen}</>}
+    </p>
+  )
+}
 
 type Attachment = string | { name: string; open: () => void }
 

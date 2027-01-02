@@ -45,7 +45,8 @@
 .hcard.wsess-card { padding: 0; pointer-events: none; }
 .wsess-preview-main { display: flex; flex-direction: column; gap: 10px; padding: 14px; }
 .wsess-preview-state { font-size: var(--text-sm); line-height: 16px; font-weight: var(--weight-normal); color: var(--muted); }
-.wsess-preview-state.working { width: fit-content; }
+.wsess-preview-state.working { width: fit-content; color: var(--caption); }
+[data-sync=paused] .wsess-preview-state.working { color: var(--muted); }
 .wsess-preview-summary { display: -webkit-box; margin: calc(-1 * var(--first-line)) 0 0; padding-top: var(--first-line); overflow: hidden; -webkit-line-clamp: 3; -webkit-box-orient: vertical; font-size: var(--text-sm); line-height: 16px; color: var(--body); overflow-wrap: anywhere; }
 .wsess-preview-artifacts { padding: 14px var(--space-2) var(--space-2); border-top: 1px solid var(--hairline); }
 .wsess-preview-label { display: block; padding: 0 6px var(--space-1); font-size: var(--text-xs); line-height: 15px; color: var(--muted); }
@@ -67,17 +68,17 @@
 .wsess-done { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; color: var(--wsess-faint); }
 .wsess-done .ico { max-width: 14px; max-height: 14px; }
 .wsess-dot.is-unread { width: 6px; height: 6px; background: var(--accent-dot); }
-.wsess-spinner { display: block; overflow: visible; color: var(--muted); }
+.wsess-spinner { display: block; overflow: visible; color: var(--muted); animation: spin-rot .75s linear infinite; }
+.wsess-spinner.fade-in { animation: fade var(--duration-base) var(--ease-out), spin-rot .75s linear infinite; }
 .wsess-item-lead .wsess-spinner { flex: none; width: calc((var(--wsess-mark) - 1.5px) * 16 / 12); height: calc((var(--wsess-mark) - 1.5px) * 16 / 12); }
 .wsess-item-lead :is(.wsess-spinner-track, .wsess-spinner-arc) { stroke-width: 2.12; }
 .wsess-spinner-track, .wsess-spinner-arc { fill: none; stroke: currentColor; stroke-width: 1.75; }
 .wsess-spinner-track { opacity: .2; }
-.wsess-spinner-arc { stroke-linecap: round; stroke-dasharray: 25 75; stroke-dashoffset: 25; animation: wsess-turn .75s linear infinite; }
-@keyframes wsess-turn { from { stroke-dashoffset: 25; } to { stroke-dashoffset: -75; } }
-.wsess-spinner.is-static .wsess-spinner-arc { animation: none; }
-[data-sync=paused] .wsess-spinner-arc { animation: none; }
+.wsess-spinner-arc { stroke-linecap: round; stroke-dasharray: 25 75; stroke-dashoffset: 25; }
+.wsess-spinner.is-static, [data-sync=paused] .wsess-spinner { animation: none; }
+.wsess-spinner.fade-in.is-static { animation: fade var(--duration-base) var(--ease-out); }
 @media (prefers-reduced-motion: reduce) {
-  .wsess-spinner-arc { animation: none; }
+  .wsess-spinner { animation: none; }
   .wsess-item-sub.fresh { animation: none; }
 }
 .wsess-guides { position: absolute; inset: 0; pointer-events: none; }

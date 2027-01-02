@@ -44,7 +44,7 @@ export const RoadmapRow = memo(function RoadmapRow({ row, group, top, at, of, sp
   return (
     <ContextMenu className="wor-row" role="listitem" aria-setsize={of} aria-posinset={at + 1} data-card={row.id} data-in={group.id} data-open={open || undefined} data-held={held || undefined} style={{ top }} items={() => menu(row)} width={240}>
       {named && (
-        <div className="wor-name" data-grab="name">
+        <div className="wor-name press-row" data-grab="name">
           <RowMark row={row} />{opener}
           {!span && <BlockedTag row={row} short />}
           <span className="wor-key">{row.key}</span>

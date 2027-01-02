@@ -110,7 +110,7 @@ export function AddComputer({ close }: { close: () => void }) {
         {!joined && <Expiry until={pairing.pairing?.until} />}
         <Button ref={done} kind={joined ? 'primary' : 'secondary'} onClick={close}>Done</Button>
       </>}>
-      <div ref={body} className="dialog-body" onTransitionEnd={event => { if (joined && event.propertyName === 'grid-template-rows') showJoined() }}>
+      <div ref={body} className="dialog-body">
         <Stack gap={4}>
           <Text as="p" id={subId} tone="muted" className="ac-sub">{installAdvice()}</Text>
           <SegmentedControl label="System" variant="inset" fill options={SYSTEMS} value={system} onChange={setSystem} />

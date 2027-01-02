@@ -155,7 +155,7 @@ function Card({ order, attempt, delivery }: { order: WorkOrder; attempt: WorkAtt
       <div className="dlv-head">
         <div className="dlv-words">
           {pullRequest
-            ? <a className="dlv-title" href={pullRequest.url} target="_blank" rel="noreferrer">{title} <span className="dlv-number">#{pullRequest.number}</span></a>
+            ? <a className="dlv-title press-link" href={pullRequest.url} target="_blank" rel="noreferrer">{title} <span className="dlv-number">#{pullRequest.number}</span></a>
             : <span className="dlv-title">{title}</span>}
           {branch && <span className="type-id dlv-branch"><span>{branch}</span>{target && <><Icon name="arrowRight" /><span className="sr-only">into</span><span>{target}</span></>}</span>}
         </div>

@@ -28,7 +28,7 @@ export function FoundBy({ order }: { order: Pick<WorkOrder, 'id' | 'project' | '
           const now = resultIn(results, run.id, testCase.id)
           return (
             <li key={one.id}>
-              <a className="tst-line" href={hrefTo(runPath(run, testCase))}>
+              <a className="tst-line press-row" href={hrefTo(runPath(run, testCase))}>
                 <span className="tst-line-tag"><Standing last={asRecorded(now)} again={readyAgain(now, orders)} waiting={waitingFor(now, orders)} /></span>
                 <span className="tst-line-name">{testCase.title}</span><span className="tst-line-end">{testCase.key} in {run.key}</span>
               </a>

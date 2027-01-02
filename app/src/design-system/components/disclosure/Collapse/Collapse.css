@@ -1,10 +1,8 @@
-.collapse { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows var(--duration-shift) var(--ease-out), opacity var(--duration-medium) var(--ease-out); }
-.collapse[data-open] { grid-template-rows: 1fr; opacity: 1; }
-.collapse > div { min-width: 0; min-height: 0; overflow: hidden; }
-.collapse[data-open] > div { animation: unclip 0s var(--duration-shift) forwards; }
-@keyframes unclip { to { overflow: visible; } }
-.collapse[data-at-rest] > div { animation: none; overflow: visible; }
+.collapse { display: grid; grid-template-rows: 0fr; }
+.collapse[data-open] { grid-template-rows: 1fr; }
+.collapse > div { min-width: 0; min-height: 0; overflow: hidden; opacity: 0; transform: translateY(calc(var(--space-1) * -1)); }
+.collapse[data-open] > div { overflow: visible; opacity: 1; transform: none; transition: opacity var(--duration-base) var(--ease-out), transform var(--duration-base) var(--ease-out); }
 .chev { transition: transform var(--duration-shift) var(--ease-out); }
 .chev.shut { transform: rotate(-90deg); }
-[data-input=key] .collapse, [data-input=key] .chev { transition: none; }
-[data-input=key] .collapse[data-open] > div { animation: none; overflow: visible; }
+:is(.side, .side-pane, [data-input=key]) .collapse > div { transform: none; transition: none; }
+[data-input=key] .chev { transition: none; }

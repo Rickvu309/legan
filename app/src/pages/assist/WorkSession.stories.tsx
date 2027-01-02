@@ -281,7 +281,7 @@ export const SessionRunning: Story = {
     await expect(shimmer).toBe(line)
     await expect(within(shimmer).getByText('data-room/**/*.pdf')).toHaveClass('as-shimmer-detail')
     await expect(within(shimmer).getByText('Searched files for “land rent”')).toHaveClass('as-shimmer-label')
-    await expect(shimmer.getAnimations().map(cssName)).toEqual(['shimmer-sweep'])
+    await expect(shimmer.getAnimations({ subtree: true }).map(cssName).toSorted()).toEqual(['shimmer-hold', 'shimmer-sweep'])
     const stop = c.getByRole('button', { name: 'Stop responding' })
     const said = shimmer.textContent
     await userEvent.click(stop)
@@ -430,7 +430,6 @@ export const SessionRunningThenDone: Story = {
     })
     await expect([...canvasElement.querySelectorAll<HTMLElement>('.ses-response')].at(-1)).toBe(thought)
     const fold = thought.closest<HTMLElement>('.ses-seg')!.querySelector<HTMLElement>('.as-worked')!
-    await expectMotion(fold.querySelector<HTMLElement>('.collapse')!, { property: 'grid-template-rows', duration: '--duration-shift', easing: '--ease-out' })
     await expect(canvasElement.querySelector<HTMLElement>('.ses-status:not(.exit-ghost)')).toBeNull()
     await waitFor(() => expect(within(fold).getByRole('button', { name: /^Worked for/ })).toHaveAttribute('aria-expanded', 'false'))
     await waitFor(() => expect(stillRunning(canvasElement)).toEqual([]))
@@ -1517,7 +1516,7 @@ export const SessionCheckingOnComputer: Story = {
     const c = within(canvasElement)
     const line = await c.findByText(CHECKING, { selector: '.ses-status .as-shimmer' })
     await expect(line).toHaveClass('is-still')
-    await expect(line.getAnimations().map(cssName)).not.toContain('shimmer-sweep')
+    await expect(line.getAnimations({ subtree: true }).map(cssName)).not.toContain('shimmer-sweep')
     await expect(within(thread(canvasElement)).queryByText('Edited Land rights memo.md', { selector: '.as-shimmer' })).toBeNull()
     await expect(within(thread(canvasElement)).queryByText(/thinking/i)).toBeNull()
     await expect(c.getByRole('button', { name: 'Stop responding' })).toBeVisible()
