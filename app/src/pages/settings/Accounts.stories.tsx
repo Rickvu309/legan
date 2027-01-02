@@ -327,14 +327,16 @@ const LOCAL: AiSource = { ...PAID, id: 'asrc_local', name: 'Small model', kind: 
 
 export const AddressesSayWhatTheyCost: Story = {
   ...shown([CLAUDE], {}, {}, [PAID, LOCAL]),
-  name: 'An address with a key costs money per use, a local model does not',
+  name: 'An address with a key can cost money for each use',
   play: async ({ canvasElement }) => {
+    const add = rowOf(canvasElement, /^Add an address or change one/)
+    await expect(add.getByRole('button', { name: 'Copy ~/.legan/bin/legan source add' })).toBeVisible()
     const paid = rowOf(canvasElement, /^Team gateway/)
-    await expect(paid.getByText(/^Costs money per use\./)).toBeVisible()
+    await expect(paid.getByText(/^Can cost money for each use\./)).toBeVisible()
     await expect(paid.getByText(/ai\.example\.net, big-model/)).toBeVisible()
     const local = rowOf(canvasElement, /^Small model/)
     await expect(local.getByText(/^Runs on Studio Mac\./)).toBeVisible()
-    await expect(local.queryByText(/Costs money/)).toBeNull()
+    await expect(local.queryByText(/cost money/i)).toBeNull()
     await expect(within(canvasElement).getByText(/Whoever runs an address can read/)).toBeVisible()
     await stacked(canvasElement)
   },
@@ -351,7 +353,7 @@ export const CodexOnAnAddressOrAProvider: Story = {
     await expect(own.getByText(/To build with Codex, sign in to it/)).toBeVisible()
     const address = rowOf(canvasElement, /^Team gateway/)
     await expect(address.getByText('ai.example.net, open-models/big-model:free, works with Codex')).toBeVisible()
-    await expect(address.getByText(/^Costs money per use\./)).toBeVisible()
+    await expect(address.getByText(/^Can cost money for each use\./)).toBeVisible()
     await expect(address.getByText(/Responses API/)).toBeVisible()
     await stacked(canvasElement)
   },

@@ -63,9 +63,9 @@ function fromAddress({ source, agent, name, kind, state }: AiSource, computer: C
     own: { name, heldBy: computer.id, readyOn: state === 'ready' && runsWithoutSignIn(computer, agent) ? [computer.id] : [] },
     stops: state === 'ready' ? stoppedOn(computer, agent) : ADDRESS_STOPS[state],
     canPick: state === 'ready' || state === 'key_refused',
-    cost: kind === 'key' ? 'Charged per use' : `Runs on ${computer.name}`,
+    cost: kind === 'key' ? 'May be charged per use' : `Runs on ${computer.name}`,
     paid: kind === 'key',
-    price: kind === 'key' ? 'Your provider charges per use.' : `Runs on ${computer.name}. Good for drafts and small jobs.`,
+    price: kind === 'key' ? 'This address can cost money for each use.' : `Runs on ${computer.name}. Good for drafts and small jobs.`,
   }
 }
 

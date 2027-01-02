@@ -263,7 +263,8 @@ export function addressOptions({ computers, addresses = [], answer }: Facts, mac
 const costsMoney = ({ agent, method, address }: AgentAccount): boolean => !!address || (method !== 'oauth_token' && method !== AGENTS[agent].planSignIn?.method)
 
 function priceOf({ account, through, address, costs }: AccountOption, computer: Computer, { hubBecause: because }: Choice): string | null {
-  if (!through) return costs ? costLine(address?.name ?? `${AGENTS[account.agent].label}, ${account.label}`) : null
+  if (address) return costs ? `${address.name} can cost money for each use.` : null
+  if (!through) return costs ? costLine(`${AGENTS[account.agent].label}, ${account.label}`) : null
   return because ? hubStandsIn({ because, agent: account.agent, computer: computer.name }, through) : through.cost && through.price
 }
 
