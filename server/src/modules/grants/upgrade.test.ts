@@ -4,8 +4,8 @@ import { mkdtempSync, copyFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { migrate } from './index.ts'
-import { testPlatform } from './testing/index.ts'
+import { migrate } from '../../platform/index.ts'
+import { testPlatform } from '../../platform/testing/index.ts'
 
 test('connections keep earlier rows and accept writes from the previous release', async t => {
   const platform = await testPlatform()
@@ -13,8 +13,8 @@ test('connections keep earlier rows and accept writes from the previous release'
   t.after(() => platform.close())
   const folder = mkdtempSync(join(tmpdir(), 'legan-review-'))
   t.after(() => rmSync(folder, { recursive: true, force: true }))
-  const grants = { name: 'grants', migrations: new URL('../modules/grants/migrations/', import.meta.url) }
-  const mcp = { name: 'mcp', migrations: new URL('../modules/mcp/migrations/', import.meta.url) }
+  const grants = { name: 'grants', migrations: new URL('./migrations/', import.meta.url) }
+  const mcp = { name: 'mcp', migrations: new URL('../mcp/migrations/', import.meta.url) }
   for (const name of ['001_grants.sql', '002_clients.sql']) copyFileSync(new URL(name, grants.migrations), join(folder, name))
   const previous = [{ name: 'grants', migrations: pathToFileURL(folder + '/') }]
   await migrate(db, previous)
