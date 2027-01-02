@@ -4,6 +4,7 @@ import { Button, toast } from '../../../design-system/index.ts'
 import { api, newRequestId, remote } from '../../../lib/remote/index.ts'
 import { useTime } from '../../../lib/presentation.ts'
 import { mayDeliver } from '../kit/mayDeliver.ts'
+import { ReasonButton } from '../kit/ReasonButton.tsx'
 import { useStore } from '../../../lib/store.ts'
 import { onGitHub, repositoryName } from '../kit/repository.ts'
 import { stageIs } from '../kit/stages.ts'
@@ -133,7 +134,7 @@ export function useDelivery(order: WorkOrder, attempts: readonly WorkAttempt[], 
   return {
     primary: waiting
       ? <Button loading={stopping.busy} onClick={() => void stopping.ask(() => stopDelivery(run!.id))}>Stop delivery</Button>
-      : <Button kind="primary" loading>Delivering</Button>,
-    note: <span role="status">{waiting ?? (attempt.onto ? `Adding one commit to pull request #${attempt.onto.number}.` : `Pushing the branch from ${machineName} and opening the pull request.`)}</span>,
+      : <><Button kind="primary" loading>Open pull request</Button><ReasonButton reason="The pull request isn’t open yet.">Request changes</ReasonButton></>,
+    note: <span role="status">{waiting ?? (attempt.onto ? `Adding one commit to pull request #${attempt.onto.number}.` : 'Opening the pull request.')}</span>,
   }
 }

@@ -149,11 +149,20 @@ test('a passed check with a warning, an unseen file and a change that was not sh
 test('the bar says every reason why accepting is not the main button', () => {
   const issues: ReviewGap[] = [{ kind: 'evidence' }, { kind: 'checks' }, { kind: 'check', name: 'Lint', status: 'failed' }, { kind: 'check_doubt', name: 'Lint', reason: 'x' }]
   const other: ReviewGap[] = [{ kind: 'redacted' }, { kind: 'unseen', files: ['a.png'] }, { kind: 'unread_tests', files: ['a.test.js'] }, { kind: 'changes' }]
-  for (const gap of issues) assert.deepEqual(barShort([gap]), { issues: evidenceShort([gap]), weak: '', other: '' })
-  for (const gap of other) assert.deepEqual(barShort([gap]), { issues: '', weak: '', other: evidenceShort([gap]) })
+  for (const gap of issues) assert.deepEqual(barShort([gap]), { issues: evidenceShort([gap]), weak: '', other: '', old: '' })
+  for (const gap of other) assert.deepEqual(barShort([gap]), { issues: '', weak: '', other: evidenceShort([gap]), old: '' })
   assert.ok([...issues, ...other].every(gap => evidenceShort([gap])))
-  assert.deepEqual(barShort([{ kind: 'weak_tests' }]), { issues: '', weak: 'The new tests don’t show that it works', other: '' })
+  assert.deepEqual(barShort([{ kind: 'weak_tests' }]), { issues: '', weak: 'The new tests don’t show that it works', other: '', old: '' })
   assert.equal(barShort([{ kind: 'unread_tests', files: ['a.test.js'] }]).other, 'Legan couldn’t read a changed test')
+})
+
+test('a check that failed before the build too is not counted as this build’s failure', () => {
+  const check = (name: string, before?: 'failed' | 'passed') => ({ name, command: name, status: 'failed' as const, exitCode: 1, durationMs: 1, log: null, ...(before && { before }) })
+  const gap = (name: string): ReviewGap => ({ kind: 'check', name, status: 'failed' })
+  const bar = (checks: ReturnType<typeof check>[]) => barShort(checks.map(one => gap(one.name)), checks)
+  assert.deepEqual([bar([check('Stock', 'failed')]).issues, bar([check('Stock', 'failed')]).old], ['', '1 check failed before this build too'])
+  assert.deepEqual([bar([check('Stock', 'failed'), check('Lint', 'passed')]).issues, bar([check('Stock', 'failed'), check('Lint', 'passed')]).old], ['Checks: 1 failed', '1 check failed before this build too'])
+  assert.deepEqual([bar([check('A', 'failed'), check('B', 'failed')]).old, bar([check('Lint')]).issues], ['2 checks failed before this build too', 'Checks: 1 failed'])
 })
 
 test('changes that are whole are no gap when only the list of files was cut', () => {

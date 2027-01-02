@@ -1,6 +1,7 @@
 import { HELD, holdOf } from '../attempts/held.ts'
+import { isStarting, STARTING, type Startable } from '../attempts/starting.ts'
 import { byId } from './byId.ts'
-import type { AgentRun, WorkAttempt, WorkOrder, WorkOrderStage } from '../../../../../shared/index.ts'
+import type { WorkOrder, WorkOrderStage } from '../../../../../shared/index.ts'
 import type { Tone } from '../../../design-system/index.ts'
 
 export const STAGE_GROUPS = ['Needs you', 'Working', 'Ready', 'Draft', 'Delivered', 'Canceled'] as const
@@ -38,10 +39,12 @@ export const factsOf = (stage: WorkOrderStage): StageFacts => knownStage(stage) 
 
 export const stageIs = (stage: WorkOrderStage, trait: Trait): boolean => factsOf(stage).is.includes(trait)
 
-export function heldLabel(order: WorkOrder, { workAttempts, agentRuns }: { workAttempts?: WorkAttempt[] | undefined; agentRuns?: AgentRun[] | undefined }): string | null {
-  if (order.stage !== 'queued' || !order.latestAttempt || !workAttempts || !agentRuns) return null
+export function liveLabel(order: WorkOrder, { workAttempts, agentRuns, agentSessions }: Startable): string | null {
+  if ((order.stage !== 'queued' && order.stage !== 'running') || !order.latestAttempt || !workAttempts || !agentRuns) return null
   const attempt = byId(workAttempts).get(order.latestAttempt)
-  return attempt && holdOf(attempt, byId(agentRuns).get(attempt.run)) ? HELD : null
+  if (!attempt) return null
+  if (order.stage === 'queued' && holdOf(attempt, byId(agentRuns).get(attempt.run))) return HELD
+  return isStarting(attempt, agentRuns, agentSessions?.find(one => one.id === attempt.session)) ? STARTING : null
 }
 
 export const unknownStage = (keys: string, one = true): string =>

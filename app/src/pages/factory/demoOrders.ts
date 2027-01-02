@@ -92,7 +92,7 @@ const LIVE: ReadonlySet<WorkAttempt['state']> = new Set(['queued', 'running', 'w
 const QUESTION = 'Which country’s public holidays count: the client’s, or Vietnam’s for everyone?'
 
 const runOf = ({ run, session, state, order, n, target, startedAt }: WorkAttempt, key: string): AgentRun => ({
-  id: run, session, requestId: null, issue: null, document: null, state, agent: target.agent, model: target.model, requestedModel: target.model, machine: state === 'queued' ? null : target.machine, requestedMachine: target.machine, queuedReason: null, queuedCause: null,
+  id: run, session, requestId: null, issue: null, document: null, state, agent: target.agent, model: target.model, requestedModel: target.model, machine: state === 'queued' ? null : target.machine, requestedMachine: target.machine, queuedReason: null, queuedCause: state === 'queued' ? 'computer_full' : null,
   stopRequested: false, interrupted: false, lostWhile: null, sources: [], agentSessionId: null, question: state === 'waiting_input' ? QUESTION : null, text: null, error: null, reason: null, files: [], costUsd: null, durationMs: null, agentDurationMs: null, events: 0,
   createdAt: startedAt, claimedAt: state === 'queued' ? null : startedAt, lostAt: null, endedAt: null, saving: false, notKept: false, work: { action: 'build', order, key, attempt: n },
 })

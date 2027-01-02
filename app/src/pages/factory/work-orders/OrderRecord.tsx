@@ -20,7 +20,8 @@ import { OrderDetails } from './OrderInline.tsx'
 import { OrderLinks } from './OrderLinks.tsx'
 import { attemptsId, OrderNext, useNextStep } from './OrderNext.tsx'
 import { useAskedCriterion } from './askedCriterion.ts'
-import { OrderPull } from './OrderPull.tsx'
+import { OpeningPull, OrderPull } from './OrderPull.tsx'
+import { onGitHub, repositoryName } from '../kit/repository.ts'
 import { rowsOf, settled, useOrderRows } from './rows.ts'
 import { slots } from './slots.ts'
 import { useLinkedList } from './useLinkedList.ts'
@@ -71,7 +72,9 @@ export function OrderRecord({ order: saved, open }: { order: WorkOrder; open: nu
   useAskedCriterion(id, ref)
   useMainKey(ref, step?.main)
   useFreshPulls([id, ...(order.blockedBy ?? [])])
-  const closed = settled(order)
+  const [openedSettled] = useState(() => settled(order))
+  const closed = settled(order) && (openedSettled || stage === 'canceled')
+  const opening = stage === 'delivering' && !row.pull && order.repository && onGitHub(order.repository) ? { title: `${key} ${order.title}`, repository: repositoryName(order.repository) } : null
   const [writing, setWriting] = useState<'body' | 'scope' | null>(null)
   const stopWriting = () => setWriting(null)
   const scopeNote = useId()
@@ -83,11 +86,11 @@ export function OrderRecord({ order: saved, open }: { order: WorkOrder; open: nu
       <aside className="wo-side" aria-label="Work order details">
         <PropertyList className={inline ? 'wo-flow' : 'wo-card wo-rows'}>
           <OrderNext order={order} step={step} latest={latest} />
-          {row.pull && <OrderPull pull={row.pull} />}
+          {row.pull ? <OrderPull pull={row.pull} /> : opening && <OpeningPull {...opening} />}
           <OrderDetails inline={inline} order={order} row={row} rows={rows} edit={edits.edit} attempts={attempts} />
           <PropertyList className={inline ? 'wo-inline-more' : 'wo-related'}>
-            <OrderContext order={order} />
-            <OrderLinks order={order} rows={rows} blockedBy={blockedBy} blocking={blocking} />
+            <OrderContext order={order} closed={closed} />
+            <OrderLinks order={order} closed={closed} rows={rows} blockedBy={blockedBy} blocking={blocking} />
           </PropertyList>
         </PropertyList>
       </aside>
@@ -114,8 +117,8 @@ export function OrderRecord({ order: saved, open }: { order: WorkOrder; open: nu
           <Textarea bare autoSize rows={1} className="wo-scope type-reading" aria-label="Out of scope" aria-describedby={closed ? undefined : scopeNote} onFocus={() => setWriting('scope')} onBlur={stopWriting} placeholder="What should the agent leave alone?" value={order.outOfScope} onChange={event => edits.edit({ outOfScope: event.target.value })} />
           {!closed && <p id={scopeNote} className="fac-hint">What you write here before a build also goes into its pull request.</p>}
         </Section>}
-        <OrderCriteria order={order} attempts={attempts} onChange={criteria => edits.edit({ criteria })} />
-        <OrderChildren order={order} rows={rows} list={children} />
+        <OrderCriteria order={order} closed={closed} attempts={attempts} onChange={criteria => edits.edit({ criteria })} />
+        <OrderChildren order={order} closed={closed} rows={rows} list={children} />
         {latest && AttemptsSlot && (
           <div id={attemptsId(id)} className="wo-attempts" tabIndex={-1}>
             <Section title="Attempts" count={attempts.length}>

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { checkingOn, computerList, runMachineNames, runLine, waitingForComputer } from './waiting.ts'
+import { checkingOn, computerList, doing, runMachineNames, runLine, waitingForComputer } from './waiting.ts'
 
 const listState = (fields: object) => fields as Parameters<typeof computerList>[0]
 
@@ -44,6 +44,12 @@ test('the line about the step going on names it in plain words, without JSON bes
   assert.deepEqual(now('Writing checks.json', '12 lines'), { text: 'Writing the points to check', detail: null, moving: true })
   assert.deepEqual(now('Ran a command', 'echo \'{ "checks": [] }\' > checks.json'), { text: 'Ran a command', detail: null, moving: true })
   assert.deepEqual(now('Writing brief.md', '12 lines'), { text: 'Writing brief.md', detail: '12 lines', moving: true })
+})
+
+test('the live line of a build says what the agent does now', () => {
+  const now = (tool: string, label: string) => runLine({ state: 'running' }, doing({ tool, label, detail: '', state: 'done' }), null).text
+  assert.deepEqual([now('Read', 'Read tidewater/index.html'), now('Edit', 'Edited hero.css'), now('Write', 'Writing report.md'), now('Grep', 'Searched files for “hero”'), now('Bash', 'Used Bash'), now('command_execution', 'Ran a command'), now('Other', 'Used Other'), now('Legan', 'Getting github.com/k/p ready')],
+    ['Reads index.html', 'Edits hero.css', 'Writes the document', 'Searches files for “hero”', 'Runs a command', 'Runs a command', 'Takes a step', 'Getting github.com/k/p ready'])
 })
 
 test('a run that was sent says only that it was sent, whether or not its computer has confirmed it', () => {

@@ -6,6 +6,7 @@ import { NOT_OPEN } from '../target/notOpen.ts'
 import { sentBack } from '../review/words.ts'
 import { reasonOf } from './failures.ts'
 import { moveWords } from './move.ts'
+import { STARTING } from './starting.ts'
 
 type State = { words: string; stage: WorkOrderStage }
 
@@ -26,7 +27,8 @@ const REVIEWED: Record<WorkReview['decision'], State> = {
 
 const UNKNOWN: State = { words: 'Unknown state', stage: 'draft' }
 
-export function stateOf({ state, moving }: Pick<WorkAttempt, 'state' | 'moving'>, review: Pick<WorkReview, 'decision'> | null): State {
+export function stateOf({ state, moving }: Pick<WorkAttempt, 'state' | 'moving'>, review: Pick<WorkReview, 'decision'> | null, starting = false): State {
+  if (starting) return { words: STARTING, stage: 'running' }
   const moves = state === 'stopping' && moveWords({ moving })
   if (moves) return { ...STATES.stopping, words: moves }
   if (state !== 'done') return STATES[state] ?? UNKNOWN

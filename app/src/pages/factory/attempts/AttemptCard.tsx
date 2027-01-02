@@ -24,7 +24,8 @@ import { openGiven } from './Given.tsx'
 import { Asked } from './Said.tsx'
 import { hasSteps, questionOf, sessionOf } from './runs.ts'
 import { clock, isLive, isTicking, timeLine, workedMs } from './times.ts'
-import { focusAnswer, useContent, useReviewOf, useRuns, useStop } from './useAttempt.ts'
+import { buildId, focusAnswer, useContent, useReviewOf, useRuns, useStarting, useStop } from './useAttempt.ts'
+import { STARTING } from './starting.ts'
 import { stateOf } from './words.ts'
 import { nowMs } from '../kit/clock.ts'
 import './attempts.css'
@@ -40,7 +41,8 @@ export function AttemptCard({ order, attempts, attempt, latest = false, seek = f
   const session = useMemo(() => sessionOf(attempt, stored, runs), [attempt, stored, runs])
   const SessionBody = useSessionBody()
   useEffect(() => { if (seek) content.current?.closest('article')?.scrollIntoView({ block: 'start' }) }, [seek])
-  const { words, stage } = stateOf(attempt, review)
+  const starting = useStarting(attempt)
+  const { words, stage } = stateOf(attempt, review, starting)
   const computers = useStore(s => s.computers)
   const failure = failureOf(attempt, computers)
   const run = runs.at(-1)
@@ -52,15 +54,15 @@ export function AttemptCard({ order, attempts, attempt, latest = false, seek = f
   const { ReviewSlot } = slots
   return (
     <ActivityItem className="fac-at-item" label={`Attempt ${n}`} icon={<StageMark stage={stage} latestAttempt={state} />} actorName={`Attempt ${n}`} action={<span role="status">{holdOf(attempt, run) ? HELD : words}</span>} actions={end}>
-      <div ref={content} className="fac-at">
+      <div ref={content} id={buildId(order.id, n)} className="fac-at">
         <Bar attempt={attempt} runs={runs} />
         {latest && <Outdated order={order} attempt={attempt} />}
         {feedback && <Asked feedback={feedback} />}
         {failure && (latest ? <LatestFailed order={order} failure={failure} noneWith={attempt.reason === 'plan_limit' ? run?.choice?.noneWith : undefined} /> : <Callout tone="error" size="sm" title={reasonOf(attempt) || failure.title} />)}
         {attempt.moving?.state === 'refused' && latest && <Callout tone="error" size="sm" title={`This didn’t move to ${attempt.moving.computer}, and the build has stopped`}><p>{attempt.moving.text}</p></Callout>}
         {(from || stopped || kept) && <p className="fac-at-quiet">{[from, stopped, kept].filter(Boolean).join(' ')}</p>}
-        <Run attempt={attempt} run={run} session={session} SessionBody={SessionBody} />
-        {state === 'waiting_input' && (!run || run.state === 'waiting_input') && <Answer key={run?.id ?? attempt.run} attempt={attempt} run={run?.id ?? attempt.run} question={SessionBody && session ? null : questionOf(stored, runs)} />}
+        <Run attempt={attempt} run={run} session={session} SessionBody={SessionBody} starting={starting} />
+        {state === 'waiting_input' && (!run || run.state === 'waiting_input') && <Answer key={run?.id ?? attempt.run} attempt={attempt} run={run?.id ?? attempt.run} ready={!session || !!SessionBody} question={SessionBody && session ? null : questionOf(stored, runs)} />}
         {latest && <UnsentAnswer attempt={attempt} />}
         {!finished && (attempt.builtOn?.why || (attempt.onto && attempt.builtOn?.how === 'summary')) && !isWithoutCode(attempt) && <p className="fac-at-quiet">{builtOnLine(attempt)}</p>}
         {!finished && attempt.resumed && <p className="fac-at-quiet">{resumedLine(attempt)}</p>}
@@ -133,11 +135,14 @@ function useSessionBody() {
   return SessionBody
 }
 
-type RunProps = { attempt: WorkAttempt; run: AgentRun | undefined; session: AgentSession | null; SessionBody: typeof actions.SessionBody }
+type RunProps = { attempt: WorkAttempt; run: AgentRun | undefined; session: AgentSession | null; SessionBody: typeof actions.SessionBody; starting: boolean }
 
-function Run({ attempt, run, session, SessionBody }: RunProps) {
+function Run({ attempt, run, session, SessionBody, starting }: RunProps) {
   const time = useTime()
   const { id, state, target, summary } = attempt
+  if (starting && (state === 'running' || !hasSteps(session))) {
+    return <p className="fac-at-quiet">{STARTING} on {target.machineName}. What the agent does shows here as it works.</p>
+  }
   if (state === 'queued' && !hasSteps(session)) {
     const hold = holdOf(attempt, run)
     return (
@@ -150,5 +155,5 @@ function Run({ attempt, run, session, SessionBody }: RunProps) {
   }
   if (!session || (!hasSteps(session) && !isTicking(state))) return summary ? <p className="fac-at-typed">{summary}</p> : null
   if (!SessionBody) return <p className="fac-at-quiet" aria-busy="true">{isLive(state) ? 'Opening the build…' : 'Opening what the agent did…'}</p>
-  return <div className="fac-at-run ses-threaded"><SessionBody session={session} skipFirstPrompt hideEnding onReply={() => focusAnswer(id)} /></div>
+  return <div className="fac-at-run ses-threaded"><SessionBody session={session} skipFirstPrompt hideEnding follow onReply={() => focusAnswer(id)} /></div>
 }

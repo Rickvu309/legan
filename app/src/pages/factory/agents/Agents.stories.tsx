@@ -138,6 +138,32 @@ export const BesideTheChat: Story = {
   },
 }
 
+const builtAgain = () => {
+  builtProject()
+  update(s => {
+    const order = s.workOrders!.find(one => one.key === 'WO-10')!
+    const last = s.workAttempts!.find(one => one.id === order.latestAttempt)!
+    const again = { ...last, id: `${order.id}:${last.n + 1}`, n: last.n + 1, run: 'run-again', state: 'running' as const, evidence: null, summary: null, review: null, endedAt: null, startedAt: new Date(Date.parse(last.startedAt) + 3_600_000).toISOString() }
+    return {
+      workOrders: s.workOrders!.map(one => one.id === order.id ? { ...one, stage: 'running' as const, attempts: again.n, latestAttempt: again.id } : one),
+      workAttempts: [...s.workAttempts!, again],
+    }
+  })
+}
+
+export const BuiltAgain: Story = {
+  ...page(PATH, { setup: builtAgain }),
+  name: 'While an order builds again, the workspace names the attempt that runs and keeps the last result one press away',
+  play: async ({ canvasElement }) => {
+    const work = await workspace(canvasElement)
+    await userEvent.click(within(work.getByRole('region', { name: 'Other builds' })).queryByRole('button', { name: /WO-10/ }) ?? work.getByRole('tab', { name: 'Review' }))
+    await expect(await work.findByRole('link', { name: 'WO-10, attempt 3' })).toBeVisible()
+    await expect(work.getByText('Nothing of attempt 3 to review yet.')).toBeVisible()
+    await expect(work.queryByRole('region', { name: 'Checks' })).toBeNull()
+    await expect(work.getByRole('link', { name: 'Open review of attempt 2' })).toBeVisible()
+  },
+}
+
 export const Workspace: Story = { ...page(PATH, { setup: builtProject }) }
 
 export const WorkspaceDark: Story = { ...page(PATH, { setup: builtProject }), globals: { theme: 'dark' } }

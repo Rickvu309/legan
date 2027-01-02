@@ -264,6 +264,7 @@ export const QueuedOnAPhone: Story = phone('queued')
 
 const held = (waits: WorkHold['waits'], resetsAt?: () => string) => scene(() => ({ stage: 'queued', attempts: [attempt(1, 'queued', { hold: { id: 'hld_1', waits, resetsAt: resetsAt?.() ?? null } })], steps: { 'run-1': { claimed: null, run: { queuedCause: 'plan_limit', queuedReason: 'Waiting for the account’s limit to reset.' } } } }))
 
+const STARTS = 'Starting on Studio Mac. What the agent does shows here as it works.'
 const EVERY = 'Go on ends this wait for all builds. Another limit can still keep some waiting.'
 const heldOnAPhone = (story: string): Story => ({
   ...phone(story),
@@ -315,10 +316,10 @@ export const WaitsForGoOn: Story = {
     const one = await card(canvasElement, 1)
     await expect(one.getByText('The account’s limit was reached, and Legan doesn’t know when it ends. Select Go on to start.')).toBeVisible()
     await userEvent.click(one.getByRole('button', { name: 'Go on' }))
-    await waitFor(() => expect(one.getByText('Waiting for Studio Mac to be free.')).toBeVisible())
+    await waitFor(() => expect(one.getByText(STARTS)).toBeVisible())
     await expect(one.queryByRole('button', { name: 'Go on' })).toBeNull()
     await expect(one.queryByText(EVERY)).toBeNull()
-    await expect(one.getByRole('status')).toHaveTextContent('Waiting for a computer')
+    await expect(one.getByRole('status')).toHaveTextContent('Starting')
   },
 }
 const tomorrowAt = (hour: number, minute: number): string => {
@@ -351,7 +352,7 @@ export const GoOnRefused: Story = {
     standIn.reachable = true
     await userEvent.click(one.getByRole('button', { name: 'Go on' }))
     await waitFor(() => expect(one.queryByText(words)).toBeNull())
-    await expect(one.getByText('Waiting for Studio Mac to be free.')).toBeVisible()
+    await expect(one.getByText(STARTS)).toBeVisible()
   },
 }
 
@@ -361,7 +362,7 @@ export const Running: Story = {
     const one = await card(canvasElement, 1)
     await expect(one.getByRole('timer', { name: 'Time worked' })).toHaveTextContent(/^6:1\d$/)
     await expect(one.getByText(/Studio Mac, Claude Code on Workstation/)).toBeVisible()
-    await waitFor(() => expect(one.getByText(/Ran npm test/)).toBeVisible())
+    await waitFor(() => expect(one.getByText(/Runs npm test/)).toBeVisible())
     await userEvent.click((await side(canvasElement)).getByRole('button', { name: 'Stop' }))
     await waitFor(() => expect(one.getByText(/^You stopped this build\. Its unfinished code is kept on Studio Mac until /)).toBeVisible())
     await expect(one.queryByText('Building')).toBeNull()
@@ -369,6 +370,64 @@ export const Running: Story = {
   },
 }
 export const RunningOnAPhone: Story = phone('running')
+
+const told = (labels: readonly string[]) => {
+  const [session] = getState().agentSessions.filter(one => one.id === attempts()[0]!.session)
+  const run = attempts()[0]!.run
+  update(s => ({ agentSessions: s.agentSessions.map(one => one.id !== session!.id ? one : { ...one, runs: one.runs.map(found => ({ ...found, state: 'running' as const })), activities: [...one.activities.filter(activity => activity.type === 'prompt'), ...labels.map((label, i) => ({ id: `told-${i}`, runId: run, at: at(2, 11), type: 'action' as const, action: { tool: label.startsWith('Edited') ? 'Edit' : 'Read', label, detail: '', state: 'done' as const } }))] }) }))
+}
+
+export const StartsThenBuilds: Story = {
+  ...scene({ stage: 'queued', attempts: [attempt(1, 'queued')], steps: { 'run-1': { claimed: null } } }),
+  name: 'A build the computer is about to take says it is starting, and says building from its first step',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const one = await card(canvasElement, 1)
+    const next = await side(canvasElement)
+    await expect(one.getByText('Starting')).toBeVisible()
+    await expect(next.getByText('Starting on Studio Mac. You can leave this page.')).toBeVisible()
+    await expect(canvas.queryByText(/Waiting for/)).toBeNull()
+    patch('agentRuns', 'run-1', { state: 'running', claimedAt: at(2, 10) })
+    patch('workAttempts', 'wor-1:1', { state: 'running' })
+    patch('workOrders', 'wor-1', { stage: 'running' })
+    await expect(one.getByText('Starting')).toBeVisible()
+    await expect(canvas.queryByText('Building')).toBeNull()
+    told(['Read server/jobs/schedule.ts'])
+    await waitFor(() => expect(one.getByText('Building')).toBeVisible())
+    await waitFor(() => expect(one.getByText('Reads schedule.ts')).toBeVisible())
+    told(['Read server/jobs/schedule.ts', 'Edited app/styles/hero.css'])
+    await waitFor(() => expect(one.getByText('Edits hero.css')).toBeVisible())
+    await expect(one.getByRole('button', { name: /^Read 1 file, edited 1 file/ })).toHaveAttribute('aria-expanded', 'false')
+  },
+}
+
+export const BuildComesIntoView: Story = {
+  ...scene({ stage: 'ready', order: { body: Array.from({ length: 24 }, (_, i) => ({ id: `b${i}`, type: 'p' as const, text: 'Add the hourly job that picks invoices due in three days and sends one email for each.' })) } }),
+  name: 'After Build the attempt comes into view and the focus stays where it was',
+  play: async ({ canvasElement }) => {
+    const next = await side(canvasElement)
+    const build = await next.findByRole('button', { name: 'Build' })
+    await waitFor(() => expect(build).toBeEnabled())
+    await new Promise(done => setTimeout(done, SAFE_AFTER_MS))
+    await userEvent.click(build)
+    const started = await within(canvasElement).findByRole('article', { name: 'Attempt 1' })
+    await waitFor(() => expect(started.getBoundingClientRect().top).toBeLessThan(innerHeight - 200), { timeout: 3000 })
+    await expect(started.getBoundingClientRect().top).toBeGreaterThanOrEqual(0)
+    await expect(started.contains(document.activeElement)).toBe(false)
+  },
+}
+
+export const AnswerFromHome: Story = {
+  ...page('/factory/invoices', { setup: () => show({ stage: 'needs_input', attempts: [attempt(1, 'waiting_input')], steps: { 'run-1': { end: asked } }, order: { body: Array.from({ length: 24 }, (_, i) => ({ id: `b${i}`, type: 'p' as const, text: 'Add the hourly job that picks invoices due in three days and sends one email for each.' })) } }) }),
+  name: 'Answer the agent on Home opens the work order in the answer field',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(await canvas.findByRole('link', { name: /Answer the agent/ }))
+    const box = await canvas.findByRole('textbox', { name: 'Your answer' }, { timeout: 5000 })
+    await waitFor(() => expect(box).toHaveFocus(), { timeout: 3000 })
+    await expect(box.getBoundingClientRect().bottom).toBeLessThanOrEqual(innerHeight)
+  },
+}
 
 export const GettingTheCode: Story = {
   ...scene({ stage: 'running', attempts: [first(), second('running', { target: THERE, builtOn: { attempt: 1, how: 'commit', computer: 'Workstation', coming: true } })], reviews: [review(1, 'changes_requested')], steps: { 'run-2': { steps: ['Getting the code of attempt 1'], detail: '9.0 MB so far' } } }),
