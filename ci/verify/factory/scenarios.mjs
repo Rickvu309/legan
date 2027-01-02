@@ -1186,14 +1186,19 @@ const OUTSIDE = {
     await reached(agent, id, 'done')
     const refused = await agent.call('review_work', await inspectBuild(agent, id, 'failed'))
     assert.ok(refused.isError)
-    assert.ok(refused.content[0].text.includes(`/${w.person.slug}/work-order/${key}/review?attempt=2`), refused.content[0].text)
+    const message = refused.content[0].text
+    const [, address] = message.match(/^Ask the person to review at (\S+)\nNot proved: The check on this attempt failed\./) ?? []
+    assert.equal(address, `${w.state.site}/${w.person.slug}/work-order/${key}/review?attempt=2`, message)
     assert.equal(await w.stage(order), 'review')
     assert.deepEqual(pulls(w), [])
     await page.go(`${w.state.site}/${w.person.slug}/work-order/${key}`)
     await press(page, 'See what it was given')
     await until(async () => (await page.text()).includes('Kestrel answered for you'), 'the answer and its author', 8000)
-    await w.accept(order, 2)
-    assert.equal(await w.stage(order), 'accepted')
+    await page.go(address)
+    await press(page, 'Met', 'radio')
+    await press(page, '~Accept')
+    await press(page, '~Accept anyway')
+    await until(async () => (await w.stage(order)) === 'accepted', 'the person to accept attempt 2')
   },
   async line({ w, page, agent }) {
     const first = await w.order('stall')
@@ -1215,10 +1220,11 @@ const OUTSIDE = {
   },
   async finish({ w, page, agent, issue, shot }) {
     const main = git(w.bench.remote, 'rev-parse', 'main')
-    const { requirement, blueprint, order, delivered, url } = await finishIssue(agent, issue, w.bench.key)
+    const { requirement, blueprint, order, delivered, url, commit } = await finishIssue(agent, issue, w.bench.key)
     const [pull, ...others] = pulls(w)
     assert.deepEqual(others, [])
     assert.deepEqual([pull.state, pull.url, pull.headRefOid], ['OPEN', url, delivered.commit])
+    assert.equal(pull.headRefOid, commit)
     assert.equal(git(w.bench.remote, 'rev-parse', 'main'), main)
     const open = path => page.go(`${w.state.site}/${w.person.slug}/${path}`)
     const words = async () => (await page.text()).replace(/\s+/g, ' ')
@@ -1249,6 +1255,8 @@ const OUTSIDE = {
     await open('issue/' + issue)
     await shot('completed-issue')
     if (!(await page.find('article', 'Comment by ' + signature, 1000))) missing.push('comment by ' + signature)
+    const comment = await page.js(`document.querySelector('article[aria-label="Comment by ${signature}"]')?.innerText`)
+    assert.ok(comment?.replace(/\s+/g, ' ').includes(signature), comment)
     if (!(await words()).split(signature).slice(1).some(line => /^ [^.!?]{0,100}Done/.test(line))) missing.push('Done by ' + signature)
     await settings(page, w)
     await press(page, `~Actions by ${agent.name}.`)

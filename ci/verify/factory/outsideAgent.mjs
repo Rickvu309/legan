@@ -145,7 +145,8 @@ async function planOrder(agent, issue, repository, steps) {
   const criteria = [{ text: 'Items at or below their threshold are listed' }]
   const requirement = await agent.use('save_record', { kind: 'requirement', project, title, criteria, text: 'List items to reorder each morning.' })
   const blueprint = await agent.use('save_record', { kind: 'blueprint', project, title: 'Low stock list', requirements: [requirement.id], text: 'Add lowStock(items) to src/stock.mjs.' })
-  await agent.read(requirement.id)
+  const saved = await agent.read(requirement.id)
+  assert.deepEqual(saved.parts.filter(p => p.part === 'criterion').map(p => p.text.split('\nId: ')[0]), criteria.map(c => c.text))
   await agent.read(blueprint.id)
   await agent.use('approve_blueprint', { id: blueprint.id })
   const order = await agent.use('save_record', { kind: 'work_order', project, title, blueprint: blueprint.id, criteria, repository, text: `[stand-in:work:${steps}] Add lowStock(items) to src/stock.mjs.` })
@@ -199,6 +200,7 @@ export async function finishIssue(agent, issue, repository) {
   const review = await agent.use('review_work', await inspectBuild(agent, id, 'passed', true))
   assert.equal(review.decision, 'accepted')
   await inspectBuild(agent, id, 'passed')
+  const { commit } = await agent.read(id)
   const delivery = await agent.use('deliver_work', { id, review: review.id })
   await reached(agent, delivery.id, 'delivered')
   const delivered = await agent.read(delivery.id)
@@ -209,7 +211,7 @@ export async function finishIssue(agent, issue, repository) {
   assert.ok(fresh.parts.some(p => p.part === 'comment' && p.text.includes(url)))
   await agent.use('save_issue', { id: issue, expected: fresh.rev, status: 'done' })
   assert.equal((await agent.read(issue)).status, 'done')
-  return { ...plan, delivered, url }
+  return { ...plan, delivered, url, commit }
 }
 
 export function losingAnswers(agent) {
