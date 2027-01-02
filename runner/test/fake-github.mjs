@@ -10,6 +10,21 @@ const GH = `const fs = require('node:fs')
 const { execFileSync } = require('node:child_process')
 const [statePath, bare] = STATE
 const args = process.argv.slice(2)
+const lock = statePath + '.lock'
+const holderGone = () => {
+  try { process.kill(Number(fs.readFileSync(lock, 'utf8')), 0); return false } catch (error) { return error.code === 'ESRCH' }
+}
+const taken = () => {
+  try { fs.writeFileSync(lock, String(process.pid), { flag: 'wx' }); return true } catch { return false }
+}
+while (!taken()) {
+  if (holderGone()) fs.rmSync(lock, { force: true })
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5)
+}
+const letGo = () => {
+  try { if (fs.readFileSync(lock, 'utf8') === String(process.pid)) fs.rmSync(lock) } catch {}
+}
+process.on('exit', letGo)
 const state = JSON.parse(fs.readFileSync(statePath, 'utf8'))
 const save = () => {
   const next = statePath + '.' + process.pid
@@ -26,12 +41,25 @@ const show = pr => {
 }
 state.calls.push(args)
 save()
-const [, verb] = args
+const fields = {}
+for (let i = 0; i < args.length; i++) {
+  if (args[i] !== '-f' && args[i] !== '-F') continue
+  const raw = String(args[i + 1] ?? '')
+  const cut = raw.indexOf('=')
+  if (cut > 0) fields[raw.slice(0, cut)] = raw.slice(cut + 1)
+}
+const query = String(fields.query ?? '')
+const verb = query.includes('createPullRequest(') ? 'create' : query.includes('pullRequests(headRefName:') ? 'list' : args[1]
 const trouble = state.trouble[verb]
 if (state.trouble.all) fail(...state.trouble.all)
 if (trouble && trouble.when !== 'after') fail(...trouble.fail)
 if (verb === 'view' && args[0] === 'repo') console.log(JSON.stringify({ nameWithOwner: state.name, defaultBranchRef: { name: state.base } }))
-else if (verb === 'list') console.log(JSON.stringify(state.prs.filter(pr => pr.headRefName === flag('--head')).map(show)))
+else if (verb === 'list') {
+  let oid = ''
+  try { oid = git('rev-parse', '--verify', '--quiet', fields.ref) } catch {}
+  const nodes = state.prs.filter(pr => pr.headRefName === fields.head).map(show)
+  console.log(JSON.stringify({ data: { repository: { id: 'R_app', nameWithOwner: state.name, defaultBranchRef: { name: state.base }, ref: oid ? { target: { oid } } : null, pullRequests: { nodes } } } }))
+}
 else if (verb === 'view' && flag('--json') === 'reviewRequests,reviews') console.log(JSON.stringify(state.reviewers ?? { reviewRequests: [], reviews: [] }))
 else if (verb === 'view') {
   const pr = state.prs.find(p => p.number === Number(args[2]))
@@ -39,33 +67,26 @@ else if (verb === 'view') {
   console.log(JSON.stringify(show(pr)))
 }
 else if (verb === 'create') {
-  const head = flag('--head')
-  if (state.prs.some(pr => pr.headRefName === head && pr.state === 'OPEN' && !pr.isCrossRepository)) fail(1, 'a pull request for branch "' + head + '" already exists')
+  const head = fields.head
+  if (state.prs.some(pr => pr.headRefName === head && pr.state === 'OPEN' && !pr.isCrossRepository)) fail(1, 'GraphQL: A pull request already exists for Acme:' + head + '. (createPullRequest)')
   const number = state.prs.length + 1
-  const pr = { number, baseRefName: flag('--base'), isDraft: args.includes('--draft'), url: 'https://github.com/' + state.name + '/pull/' + number, title: args.find(a => a.startsWith('--title=')).slice(8), state: 'OPEN', headRefName: head, headRefOid: git('rev-parse', 'refs/heads/' + head), isCrossRepository: false }
+  const pr = { number, baseRefName: fields.base, isDraft: fields.draft === 'true', url: 'https://github.com/' + state.name + '/pull/' + number, title: fields.title, state: 'OPEN', headRefName: head, headRefOid: git('rev-parse', 'refs/heads/' + head), isCrossRepository: false }
   state.prs.push(show(pr))
   if (state.moveTarget) git('update-ref', 'refs/heads/' + pr.baseRefName, state.moveTarget)
-  state.created.push({ base: flag('--base'), body: fs.readFileSync(0, 'utf8') })
+  state.created.push({ base: fields.base, body: fs.readFileSync(0, 'utf8') })
   save()
   if (trouble) fail(...trouble.fail)
-  console.log(pr.url)
+  console.log(JSON.stringify({ data: { createPullRequest: { pullRequest: pr } } }))
 }
 else if (args[0] === 'api' && verb.endsWith('/requested_reviewers')) {
   if (state.refuse?.includes(flag('-f').split('=')[1])) fail(1, 'Unknown reviewer')
   console.log('{}')
 }
 else if (args[0] === 'api' && verb === 'graphql') {
-  const fields = {}
-  for (let i = 0; i < args.length; i++) {
-    if (args[i] !== '-f' && args[i] !== '-F') continue
-    const raw = String(args[i + 1] ?? '')
-    const cut = raw.indexOf('=')
-    if (cut > 0) fields[raw.slice(0, cut)] = raw.slice(cut + 1)
-  }
   const kept = state.graphql && state.graphql[fields.number]
   let answer = Array.isArray(kept) ? kept.shift() : kept
   if (Array.isArray(kept)) save()
-  if (answer === 'hang') { setInterval(() => {}, 1000); return }
+  if (answer === 'hang') { letGo(); setInterval(() => {}, 1000); return }
   const pr = String(fields.query).includes('defaultBranchRef{name} pullRequest(') && state.prs.find(p => p.number === Number(fields.number))
   if (pr && (!answer || answer.data)) answer = { ...answer, data: { repository: { nameWithOwner: state.name, defaultBranchRef: { name: state.base }, pullRequest: { ...show(pr), ...answer?.data.repository.pullRequest } } } }
   if (!answer) return
@@ -83,7 +104,7 @@ else if (args[0] === 'api') {
   const kept = state.rest && (state.rest[path] ?? state.rest[bare])
   const answer = Array.isArray(kept) ? kept.shift() : kept
   if (Array.isArray(kept)) save()
-  if (answer === 'hang') { setInterval(() => {}, 1000); return }
+  if (answer === 'hang') { letGo(); setInterval(() => {}, 1000); return }
   if (!answer) return
   if (typeof answer.raw === 'string') {
     process.stdout.write(answer.raw)
@@ -123,7 +144,14 @@ export function fakeGitHub(t) {
   git('update-ref', `refs/heads/${branch}`, head)
   writeFileSync(statePath, JSON.stringify({ name: 'Acme/app', base: 'main', prs: [], calls: [], created: [], trouble: {} }))
   const read = () => JSON.parse(readFileSync(statePath, 'utf8'))
-  const set = change => writeFileSync(statePath, JSON.stringify({ ...read(), ...change(read()) }))
+  const own = (...args) => execFileSync('git', ['--git-dir', bare, ...args], { stdio: 'ignore' })
+  const set = change => {
+    const next = { ...read(), ...change(read()) }
+    writeFileSync(statePath, JSON.stringify(next))
+    for (const pr of next.stale ? [] : next.prs) {
+      if (pr.state === 'OPEN') try { own('update-ref', `refs/pull/${pr.number}/head`, `refs/heads/${pr.headRefName}`) } catch {}
+    }
+  }
   const rename = name => {
     git('config', '--add', `url.${bare}.insteadOf`, `https://github.com/${name.toLowerCase()}.git`)
     set(({ prs }) => ({ name, prs: prs.map(pr => ({ ...pr, url: `https://github.com/${name}/pull/${pr.number}` })) }))

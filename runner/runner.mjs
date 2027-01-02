@@ -55,7 +55,7 @@ import { filesFirst } from './files-first.mjs'
 import { toolsDoor } from './tools-door.mjs'
 import { WHY_NOT, givenTools, promptWith } from './tools.mjs'
 import { invalidTest, testAttempt } from './tests.mjs'
-import { LEGAN, WorkError, build, canCheckAgain, checkAgain, checkAttempt, forgetOld, hasAgent, identity, invalidJob, mayBuild, openPlace, tryChecks } from './work.mjs'
+import { LEGAN, WorkError, build, canCheckAgain, checkAgain, checkAttempt, fetchAhead, forgetOld, hasAgent, identity, invalidJob, mayBuild, openPlace, tryChecks } from './work.mjs'
 import { createLeftovers } from './leftovers.mjs'
 import { DAY_MS, tidyUnfinished } from './unfinished.mjs'
 import { ANYWHERE } from './command.mjs'
@@ -735,19 +735,23 @@ export function createRunner({
     }
     if (run.job.action === 'deliver' || run.job.action === 'feedback' || run.job.action === 'issues') return deliverJob(run)
     if (run.job.action === 'compare') return compareJob(run)
+    const { agent, prompt, job } = run
+    const signedIn = hasAgent(job) && needsAgentHere(run) ? signInProblem(run) : null
+    signedIn?.catch(() => {})
+    const repo = job.action === 'build' && !job.onto && !job.code && !sharedStarter(job) && home.readRepos().find(one => one.key === job.repository)
+    const ahead = repo && existsSync(repo.path) ? fetchAhead(repo, run.work.signal, line => log(`run ${run.id}: ${line}`)) : null
     blocked = await sandbox.problem()
     if (run.job.action === 'checks') {
       dispatch(run, { type: 'spawned' })
       return (run.job.order ? checkAttempt : tryChecks)(run.job, buildContext(run))
     }
-    const { agent, prompt, job } = run
-    const refusal = needsAgentHere(run) && (buildProblem({ agent, version: agents.find(a => a.id === agent)?.version, commands: !blocked, notArranged: blocked && sandbox.arrangedState?.()?.problem === blocked ? blocked : null }) ?? await signInProblem(run))
+    const refusal = needsAgentHere(run) && (buildProblem({ agent, version: agents.find(a => a.id === agent)?.version, commands: !blocked, notArranged: blocked && sandbox.arrangedState?.()?.problem === blocked ? blocked : null }) ?? await signedIn)
     if (refusal) throw Object.assign(new Error(refusal.error), { reason: refusal.reason })
     const source = await sourceOf(run)
     if (job.order) leftovers.instead(job.order)
     const does = job.action === 'test' ? testAttempt : build
     return does(job, {
-      ...buildContext(run), agent, model: modelOf(run), prompt, limitMs: buildMs, ...agentFor(run, source),
+      ...buildContext(run), agent, model: modelOf(run), prompt, ahead, limitMs: buildMs, ...agentFor(run, source),
       onAgent(facts) {
         if (facts) leftovers.begin(run, facts.dir, { repository: job.repository, key: job.key, attempt: job.attempt, title: job.title, resolve: job.onto?.resolve, base: facts.base, start: facts.start, branch: facts.branch, order: job.order, apart: !!job.proxy?.address, ...(job.shared && { shared: job.shared }) })
         dispatch(run, { type: 'spawned' })

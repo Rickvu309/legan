@@ -29,10 +29,11 @@ test('the real gh knows every command, flag and field that a delivery uses', onl
   assert.equal((await send({ options: { reviewers: ['sue'] } })).type, 'done')
   assert.equal((await send({ pullRequest: 1 })).type, 'done')
   const calls = hub.read().calls
-  assert.deepEqual([...new Set(calls.map(call => call.slice(0, 2).join(' ')))].sort(), ['api graphql', 'api repos/acme/app/pulls/1/requested_reviewers', 'pr create', 'pr list', 'pr view', 'repo view'])
+  assert.deepEqual([...new Set(calls.map(call => call.slice(0, 2).join(' ')))].sort(), ['api graphql', 'api repos/acme/app/pulls/1/requested_reviewers', 'pr view'])
   for (const call of calls) understood(hub, call)
-  assert.match(ask(hub, ['pr', 'list', '-R', 'github.com/acme/app', '--json', 'number,noSuchField']), /Unknown JSON field: "noSuchField"/)
-  assert.match(ask(hub, ['pr', 'list', '-R', 'github.com/acme/app', '--no-such-flag']), /unknown flag: --no-such-flag/)
+  understood(hub, ['repo', 'view', 'github.com/acme/app', '--json', 'nameWithOwner,defaultBranchRef'])
+  assert.match(ask(hub, ['pr', 'view', '1', '-R', 'github.com/acme/app', '--json', 'number,noSuchField']), /Unknown JSON field: "noSuchField"/)
+  assert.match(ask(hub, ['api', 'graphql', '--no-such-flag']), /unknown flag: --no-such-flag/)
   assert.match(ask(hub, ['auth', 'token', '--hostname', 'github.com']), /not-a-token/)
 })
 

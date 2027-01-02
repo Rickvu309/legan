@@ -17,19 +17,19 @@ const COMMIT = 'a'.repeat(40)
 const BRANCH = 'legan/wo-1-attempt-2'
 const PUSH = ['push', '--porcelain', '--no-verify', '--no-follow-tags', '--recurse-submodules=no', 'origin']
 const VIEW = ['pr', 'view', '7', '-R', 'github.com/acme/app', '--json', 'number,url,title,state,headRefName,headRefOid,isCrossRepository,baseRefName,isDraft']
-const CREATE = ['pr', 'create', '-R', 'github.com/acme/app', '--head', BRANCH, '--base', 'main', '--title=Add a greeting', '--body-file', '-']
 const FETCH = ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-auto-maintenance', '--no-recurse-submodules', 'origin']
 const COPY = ['commit-tree', COMMIT, '-p', COMMIT, '-F', '-']
+const LEASES = [`--force-with-lease=refs/heads/${BRANCH}:${COMMIT}`, `--force-with-lease=refs/heads/${BRANCH}`, '--force-with-lease', '--force-with-lease=refs/heads/main:', `--force-with-lease=refs/heads/${BRANCH}-2:`]
 const ASK = ['api', 'graphql', '--hostname', 'github.com', '-f', 'query=query{viewer{login}}', '-f', 'owner=acme', '-f', 'name=app', '-F', 'number=7']
 
 const REFUSED = {
   gh: [
     ['pr', 'merge', '7', '--auto'], ['pr', 'merge', '7', '-R', 'github.com/acme/app'], ['api', 'repos/acme/app/pulls/7/merge', '-X', 'PUT'], ['auth', 'token'], [], ASK, ASK.with(5, 'query=mutation{x}'),
-    [...VIEW, '--web'], ['-R', 'github.com/acme/app', ...VIEW], VIEW.with(2, '--web'), VIEW.with(4, 'example.com/acme/app'), [...CREATE, '--fill'], CREATE.with(5, 'main'), CREATE.with(7, '--fill'),
+    [...VIEW, '--web'], ['-R', 'github.com/acme/app', ...VIEW], VIEW.with(2, '--web'), VIEW.with(4, 'example.com/acme/app'), ['pr', 'create', '--fill'], ['pr', 'list'],
   ],
   git: [
     [...PUSH, `${COMMIT}:refs/heads/main`], [...PUSH, `+${COMMIT}:refs/heads/${BRANCH}`], [...PUSH, `:refs/heads/${BRANCH}`], [...PUSH, `HEAD:refs/heads/${BRANCH}`], [...PUSH, `${COMMIT}:${BRANCH}`], [...PUSH, `${COMMIT}:refs/tags/${BRANCH}`],
-    PUSH, [...PUSH, `${COMMIT}:refs/heads/${BRANCH}`, `${COMMIT}:refs/heads/main`], [...PUSH.with(1, '--force'), `${COMMIT}:refs/heads/${BRANCH}`], [...PUSH.with(5, '--mirror'), `${COMMIT}:refs/heads/${BRANCH}`],
+    PUSH, [...PUSH, `${COMMIT}:refs/heads/${BRANCH}`, `${COMMIT}:refs/heads/main`], ...LEASES.map(lease => PUSH.toSpliced(5, 0, lease).concat(`${COMMIT}:refs/heads/${BRANCH}`)), [...PUSH.with(1, '--force'), `${COMMIT}:refs/heads/${BRANCH}`], [...PUSH.with(5, '--mirror'), `${COMMIT}:refs/heads/${BRANCH}`],
     ['-C', '/tmp', ...PUSH, `${COMMIT}:refs/heads/${BRANCH}`], ['-c', 'core.hooksPath=x', ...PUSH, `${COMMIT}:refs/heads/${BRANCH}`], ['send-pack', 'origin', 'main'], ['commit', '-m', 'x'], ['config', 'remote.origin.url', 'x'], ['rev-parse', 'HEAD'],
     [...FETCH, '+refs/pull/7/head:refs/heads/main'], [...FETCH, '+refs/pull/7/head:refs/legan-pull/8'], [...FETCH, 'refs/heads/main:refs/legan-pull/7'], [...FETCH, 'refs/heads/main:refs/heads/next'], [...FETCH, 'refs/heads/*'], [...FETCH, 'refs/heads/main\n'], ['update-ref', '-d', `refs/heads/${BRANCH}`], ['update-ref', 'refs/legan-pull/7', COMMIT], ['cat-file', 'blob', COMMIT], COPY.with(4, '-m'),
   ],
@@ -60,6 +60,9 @@ test('a delivery pushes one commit to one branch of a build, and never to the de
   assert.equal((await ask('git', push)).code, 0)
   const [args, ...rest] = started()
   assert.deepEqual([args.slice(-push.length), rest], [push, []])
+  const onlyIfNew = push.toSpliced(5, 0, `--force-with-lease=refs/heads/${BRANCH}:`)
+  assert.equal((await ask('git', onlyIfNew)).code, 0)
+  assert.deepEqual(started().at(-1).slice(-onlyIfNew.length), onlyIfNew)
 })
 
 test('a delivery copies a commit under the name of its author, and sets nothing else for git', async t => {

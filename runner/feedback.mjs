@@ -62,6 +62,14 @@ const missed = () => new Failed('gh_missing', 'The GitHub command line tool, gh,
 const signedOut = () => new Failed('gh_signed_out', 'gh is signed out of GitHub on this computer. Run "gh auth login" there, then try again.')
 const offline = () => new Failed('github_unreachable', "This computer couldn't reach GitHub. Check its connection, then try again.")
 const refused = name => new Failed('pull_request_refused', UNREADABLE(name))
+const endsTheRead = error => error instanceof Stopped || error instanceof Failed && (error.reason === 'gh_missing' || error.reason === 'gh_signed_out')
+
+async function together(...reads) {
+  const ended = await Promise.allSettled(reads)
+  const broke = ended.find(({ status }) => status === 'rejected')
+  if (broke) throw broke.reason
+  return ended.map(({ value }) => value)
+}
 
 function exec(command, args, { signal, timeoutMs, log = () => {}, secrets, maxStdout = MAX_OUTPUT }) {
   return new Promise((ok, no) => {
@@ -416,13 +424,15 @@ async function feedbackWork(work, { repo, commands, signal, onStep, checkAccess,
   const gh = commands.gh ?? 'gh'
   onStep('Reading the pull request')
 
+  let lost = false
   async function call(args, { maxStdout = MAX_OUTPUT, soft = false } = {}) {
     if (checkAccess) {
       try { await checkAccess() } catch (error) {
-        if (error?.code === 'factory_access_lost') throw new Stopped()
-        throw error
+        if (error?.code !== 'factory_access_lost') throw error
+        lost = true
       }
     }
+    if (lost) throw new Stopped()
     const remaining = left() - (soft ? Math.min(5000, timeoutMs / 4) : 0)
     if (remaining <= 0) throw offline()
     const result = await exec(gh, args, { signal, timeoutMs: remaining, log, secrets, maxStdout })
@@ -502,14 +512,14 @@ async function feedbackWork(work, { repo, commands, signal, onStep, checkAccess,
   }
 
   async function failedChecks() {
-    const runs = await readJson(['api', '--hostname', 'github.com', '--include', `repos/${owner}/${repoName}/commits/${head}/check-runs?per_page=100`])
+    const readStatuses = () => readJson(['api', '--hostname', 'github.com', '--include', `repos/${owner}/${repoName}/commits/${head}/status?per_page=100`]).catch(error => {
+      if (endsTheRead(error) || error instanceof Failed && error.message.startsWith("GitHub's hourly limit")) throw error
+      return null
+    })
+    const [runs, statuses] = await together(readJson(['api', '--hostname', 'github.com', '--include', `repos/${owner}/${repoName}/commits/${head}/check-runs?per_page=100`]), readStatuses())
     if (runs?.denied === true) return actionsFallback()
     if (runs?.denied instanceof Failed) throw runs.denied
     if (!Array.isArray(runs?.json?.check_runs)) throw refused(name)
-    let statuses = null
-    try { statuses = await readJson(['api', '--hostname', 'github.com', '--include', `repos/${owner}/${repoName}/commits/${head}/status?per_page=100`]) } catch (error) {
-      if (error instanceof Stopped || error instanceof Failed && (error.reason === 'gh_missing' || error.reason === 'gh_signed_out' || error.message.startsWith("GitHub's hourly limit"))) throw error
-    }
     const checks = []
     const list = Array.isArray(runs.json.check_runs) ? runs.json.check_runs : []
     for (const run of list) {
@@ -603,18 +613,11 @@ async function feedbackWork(work, { repo, commands, signal, onStep, checkAccess,
     return { sent, extra: Math.max(0, ordered.length - MOST_CHECKS) }
   }
 
-  let commentsRead = null
-  let commentsFailure = null
-  try { commentsRead = await comments() } catch (error) {
-    if (error instanceof Stopped || error instanceof Failed && (error.reason === 'gh_missing' || error.reason === 'gh_signed_out')) throw error
-    commentsFailure = error instanceof Failed ? error : refused(name)
-  }
-  let checksRead = null
-  let checksFailure = null
-  try { checksRead = await failedChecks() } catch (error) {
-    if (error instanceof Stopped || error instanceof Failed && (error.reason === 'gh_missing' || error.reason === 'gh_signed_out')) throw error
-    checksFailure = error instanceof Failed ? error : refused(name)
-  }
+  const attempt = read => read().then(value => ({ value, failure: null }), error => {
+    if (endsTheRead(error)) throw error
+    return { value: null, failure: error instanceof Failed ? error : refused(name) }
+  })
+  let [{ value: commentsRead, failure: commentsFailure }, { value: checksRead, failure: checksFailure }] = await together(attempt(comments), attempt(failedChecks))
   if (checksRead?.unread) checksFailure = checksFailure ?? refused(name)
   const unread = [!commentsRead && 'comments', (!checksRead || checksRead.unread) && 'checks'].filter(Boolean)
   if (unread.length === 2) throw [commentsFailure, checksFailure].find(error => error?.message.startsWith("GitHub's hourly limit")) ?? commentsFailure ?? checksFailure ?? offline()

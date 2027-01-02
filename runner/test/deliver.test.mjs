@@ -18,6 +18,7 @@ const refused = async (hub, reason, ...rest) => {
   assert.equal(event.reason, reason, event.error)
   return event.error
 }
+const creations = hub => hub.read().calls.filter(call => call.some(part => part.startsWith('query=mutation') && part.includes('createPullRequest')))
 const untouched = hub => {
   assert.equal(hub.remote(`refs/heads/${hub.branch}`), '')
   assert.equal(hub.read().prs.length, 0)
@@ -116,6 +117,23 @@ test('a delivery that loses Factory access after opening the pull request leaves
   assert.deepEqual(result, { type: 'stopped' })
   assert.equal(hub.read().prs.length, 1)
   assert.ok(!hub.read().calls.some(call => call[1].endsWith('/requested_reviewers')))
+})
+
+test('a new pull request takes three steps with GitHub, and reads nothing back', only, async t => {
+  const hub = fakeGitHub(t)
+  assert.equal((await send(hub)).type, 'done')
+  assert.deepEqual(hub.read().calls.map(call => call.find(part => part.startsWith('query='))?.slice(6).split('(')[0]), ['query', 'mutation'])
+})
+
+test('a branch that appears on GitHub after it was read is not pushed over', only, async t => {
+  const hub = fakeGitHub(t)
+  const theirs = hub.commit('Someone else', hub.base)
+  for (const other of [theirs, hub.base]) {
+    assert.match(await refused(hub, 'branch_moved', {}, { onStep: step => { if (step.startsWith('Pushing')) hub.git('push', '-qf', 'origin', `${other}:refs/heads/${hub.branch}`) } }), /left it alone/)
+    assert.equal(hub.remote(`refs/heads/${hub.branch}`), other)
+    hub.git('push', '-q', 'origin', `:refs/heads/${hub.branch}`)
+  }
+  assert.equal(hub.read().prs.length, 0)
 })
 
 test('delivering again links the same pull request', only, async t => {
@@ -383,8 +401,7 @@ test('after a rename on GitHub, accepted work is delivered whether the git remot
     assert.equal(hub.remote(`refs/heads/${hub.branch}`), hub.head)
     assert.equal((await send(hub)).pullRequest.number, 1)
     assert.equal(hub.read().created.length, 1)
-    const asked = hub.read().calls.filter(call => call[0] === 'pr' && ['create', 'list'].includes(call[1]))
-    assert.deepEqual([...new Set(asked.map(call => call[call.indexOf('-R') + 1]))], ['github.com/Acme/renamed'])
+    assert.deepEqual(creations(hub).map(call => call.filter(part => part.startsWith('repositoryId='))), [['repositoryId=R_app']])
   }
 })
 
@@ -678,7 +695,7 @@ test('a refused draft never falls back to a ready pull request', only, async t =
   hub.set(() => ({ trouble: { create: { fail: [1, 'Draft pull requests are not supported'] } } }))
   assert.match(await refused(hub, 'pull_request_refused', { options: { draft: true } }), /supports drafts/)
   assert.equal(hub.read().prs.length, 0)
-  assert.equal(hub.read().calls.filter(call => call[1] === 'create').length, 1)
+  assert.equal(creations(hub).length, 1)
 })
 
 test('a lost creation answer links the draft without another review request', only, async t => {

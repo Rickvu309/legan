@@ -228,6 +228,34 @@ test('gh opens one pull request per pushed branch, and lists it with the head Gi
   assert.deepEqual(pull, { number: 41, headRefOid: git(b.remote, 'rev-parse', branch), body: 'REQ-1 revision 2' })
 })
 
+test('a delivery of the runner opens and then updates a pull request through the stand-ins', t => {
+  const b = bench(t)
+  const { path, branch } = worktree(b)
+  agent(b, path, work('good'))
+  git(path, 'commit', '-qam', 'WO-1: add the low stock list')
+  const base = git(b.checkout, 'rev-parse', 'origin/main')
+  const send = job => {
+    const module = join(import.meta.dirname, '../../runner/deliver.mjs')
+    const repo = { key: 'github.com/acme/stock-room', path: b.checkout, remote: 'origin' }
+    const script = `const { deliver } = await import(${JSON.stringify(module)}); console.log(JSON.stringify(await deliver(${JSON.stringify(job)}, { repo: ${JSON.stringify(repo)}, commands: { gh: process.env.LEGAN_GH } })))`
+    const ran = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', env: envOf(b.computers.build) })
+    assert.equal(ran.status, 0, ran.stderr)
+    return JSON.parse(ran.stdout)
+  }
+  const job = { action: 'deliver', order: 'wo_1', key: 'WO-1', attempt: 1, repository: 'github.com/acme/stock-room', branch, base, head: git(path, 'rev-parse', 'HEAD'), title: 'Add the low stock list', body: 'REQ-1 revision 2', pullRequest: null }
+  const opened = send(job)
+  assert.equal(opened.type, 'done', opened.error)
+  assert.deepEqual([opened.pullRequest.number, opened.pullRequest.head], [41, job.head])
+  git(b.checkout, 'worktree', 'add', '-q', '-b', 'legan/wo-1-attempt-2', join(b.dir, 'attempt-2'), job.head)
+  writeFileSync(join(b.dir, 'attempt-2', 'more.txt'), 'More\n')
+  git(join(b.dir, 'attempt-2'), 'add', 'more.txt')
+  git(join(b.dir, 'attempt-2'), 'commit', '-qm', 'More')
+  const updated = send({ ...job, attempt: 2, branch: 'legan/wo-1-attempt-2', head: git(join(b.dir, 'attempt-2'), 'rev-parse', 'HEAD'), onto: { number: 41, head: job.head } })
+  assert.equal(updated.type, 'done', updated.error)
+  assert.equal(updated.pullRequest.head, updated.pullRequest.pushed)
+  assert.equal(git(b.remote, 'rev-parse', branch), updated.pullRequest.pushed)
+})
+
 test('the stand-in acts on every form GitHub was seen to act on, and on none it left alone', () => {
   for (const form of FORMS) for (const markdown of [true, false]) assert.ok(actsOn(`Fixes ${form}, thanks.`, { markdown }).length, form)
   for (const text of HARMLESS) for (const markdown of [true, false]) assert.deepEqual(actsOn(`Fixes ${text}, thanks.`, { markdown }), [], text)

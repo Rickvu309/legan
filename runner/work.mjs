@@ -49,6 +49,7 @@ const MAX_UPLOADS = 4
 const CLAIM_STEP_MS = 250
 export const LEGAN = { GIT_AUTHOR_NAME: 'Legan', GIT_AUTHOR_EMAIL: 'legan@localhost', GIT_COMMITTER_NAME: 'Legan', GIT_COMMITTER_EMAIL: 'legan@localhost' }
 const MAX_RESTARTS = 3
+const AHEAD_MS = 10_000
 const CHANGES = { A: 'added', D: 'deleted', R: 'renamed' }
 
 export class WorkError extends Error {
@@ -167,6 +168,12 @@ async function fetchBase(repo, signal, log, target) {
 
 const newestTip = (repo, signal, log) => alone(repo.path, () => fetchBase(repo, signal, log))
 
+export function fetchAhead(repo, signal, log) {
+  const tip = newestTip(repo, signal, log)
+  tip.catch(() => {})
+  return { tip, from: performance.now() }
+}
+
 async function pulledStart(repo, onto, tip, signal, log, from) {
   const seen = `refs/legan-pull/${onto.number}`
   const fetched = await git(['fetch', '-q', '--no-tags', '--no-recurse-submodules', '--no-write-fetch-head', repo.remote, `+refs/pull/${onto.number}/head:${seen}`], { cwd: repo.path, timeout: FETCH_MS, signal })
@@ -240,8 +247,10 @@ export async function openPlace(repo, dir, branch, { signal, contain, reads: too
     if (ok) return stdout.trim()
     throw new Error(`${what}: ${timedOut ? 'it took too long' : redact(gitSaid(stderr)).replaceAll(dir, '') || 'Git gave no reason'}`)
   }
-  const showCommit = at => inside(SHOW, { FORMAT: format, OWN: own, BRANCH: branch, AT: at })
+  const shown = at => ({ FORMAT: format, OWN: own, BRANCH: branch, AT: at })
+  const showCommit = at => inside(SHOW, shown(at))
   const putBack = (at, { ignored }) => inside(PUT_BACK, { ...env, AT: at, CLEAN: ignored ? '-x' : '' })
+  const layOut = (at, { ignored }) => inside(`${PUT_BACK} && unset GIT_DIR GIT_WORK_TREE && ${SHOW}`, { ...env, ...shown(at), CLEAN: ignored ? '-x' : '' })
   const saveFiles = async () => {
     await inside('git add -A', env, 'Couldn’t save the changes')
     return mine(['write-tree'], 'Couldn’t save the changes')
@@ -279,7 +288,7 @@ export async function openPlace(repo, dir, branch, { signal, contain, reads: too
     return aside
   }
 
-  return { dir, code, own, temp, ownHome, objects, format, env, mine, inside, reads, showCommit, putBack, saveFiles, keepInstalled, seed, versions, givePackages, giveAgentHome, withFiles, setAside }
+  return { dir, code, own, temp, ownHome, objects, format, env, mine, inside, reads, showCommit, putBack, layOut, saveFiles, keepInstalled, seed, versions, givePackages, giveAgentHome, withFiles, setAside }
 }
 
 export async function checkout(repo, dir, { base, start, earlier }, branch, options) {
@@ -291,9 +300,29 @@ export async function checkout(repo, dir, { base, start, earlier }, branch, opti
   await copyCommits(objects, own, [base, start, ...(earlier ? [earlier] : [])], signal)
   mkdirSync(join(own, 'info'), { recursive: true })
   writeFileSync(join(own, 'info/attributes'), '* !diff\n')
-  await place.putBack(start, { ignored: true })
-  await place.showCommit(start)
+  await place.layOut(start, { ignored: true })
   return place
+}
+
+async function checkoutLastSeen(repo, dir, branch, { kept, agent, ...options }) {
+  const { ok, stdout } = await git(['rev-parse', '--verify', '--quiet', `refs/remotes/${repo.remote}/${repo.defaultBranch}^{commit}`], { cwd: repo.path, signal: options.signal })
+  if (!ok) return null
+  const commit = stdout.trim()
+  const lay = async () => {
+    const place = await checkout(repo, dir, { base: commit, start: commit }, branch, options)
+    if (!kept || !keptFor(kept, dir, { commit, install: repo.install })) return place
+    await place.givePackages(kept)
+    await place.putBack(commit, { ignored: false })
+    place.laid = { kept, agentHome: await place.giveAgentHome(kept, agent) }
+    return place
+  }
+  return { commit, place: await lay().catch(() => null) }
+}
+
+async function checkoutOr(early, repo, dir, from, branch, options) {
+  if (early?.place && early.commit === from.base && early.commit === from.start) return early.place
+  if (early) for (const name of ['code', 'git', 'tmp', 'home', 'out']) await removeTree(join(dir, name))
+  return checkout(repo, dir, from, branch, options)
 }
 
 export async function identity(repo) {
@@ -551,8 +580,7 @@ async function earlierFor(job, commit, place, context, defaultBranch = context.r
 async function installed(commit, place, kept, context, earlier) {
   const { repo, signal } = context
   const log = join(place.dir, 'out/install.log')
-  await place.putBack(commit, { ignored: true })
-  await place.showCommit(commit)
+  await place.layOut(commit, { ignored: true })
   const run = async () => {
     if (!context.shared) return commandRun(repo.install, log, place, true, context)
     const door = await sharedInstallDoor(place.temp)
@@ -565,8 +593,7 @@ async function installed(commit, place, kept, context, earlier) {
   const clean = async () => {
     since = Date.now()
     await removeTree(place.setAside([place.code, place.temp, place.ownHome]))
-    await place.putBack(commit, { ignored: true })
-    await place.showCommit(commit)
+    await place.layOut(commit, { ignored: true })
     return run()
   }
   const onEarlier = async () => {
@@ -623,6 +650,7 @@ function endOnly({ log, reason, ...result }) {
 
 export async function packagesFor(job, base, place, kept, context, start = job.from ?? base, defaultBranch) {
   if (!kept) return null
+  if (place.laid?.kept === kept) return kept
   const copy = () => step(context, 'packages', 'Copying the installed packages', async () => {
     await place.givePackages(kept)
     await place.putBack(start, { ignored: false })
@@ -639,10 +667,7 @@ export async function packagesFor(job, base, place, kept, context, start = job.f
     return kept
   }
   await install(base, place, kept, context, undefined, earlier)
-  if (start !== base) {
-    await place.putBack(start, { ignored: false })
-    await place.showCommit(start)
-  }
+  if (start !== base) await place.layOut(start, { ignored: false })
   return kept
 }
 
@@ -710,6 +735,7 @@ export async function build(asked, context) {
   try {
     log(`builds ${asked.key}, attempt ${asked.attempt}, in ${dir}`)
     const { job, prompt, tip } = await withStart(asked, context.prompt, dir, context)
+    const ahead = context.ahead && performance.now() - context.ahead.from < AHEAD_MS ? context.ahead.tip : null
     const tools = sharedTools ?? openedTools(repo, log)
     const contain = blocked ? uncontained : contained
     const { base, start, defaultBranch, place, resolution } = await step(context, 'ready', `Getting ${repo.key} ready`, async () => {
@@ -719,18 +745,24 @@ export async function build(asked, context) {
         const ended = await looking
         if (ended) throw ended
       }
-      const { base, start, defaultBranch, resolution, merged } = await startingPoint(repo, job.from, signal, log, job.code?.unfinished, onto, context, tip).catch(async error => {
-        if (error.reason === 'pull_request_moved') await stopIfEnded()
-        throw error
-      })
-      const problem = await unsupported(repo.path, start)
-      if (problem) throw new WorkError('repo_unsupported', problem)
-      const place = await checkout(repo, dir, { base, start, earlier: merged }, wanted, { signal, contain, reads: tools })
-      await stopIfEnded()
-      return { base, start, defaultBranch, resolution, place }
+      const options = { signal, contain, reads: tools }
+      const early = ahead && !job.from ? checkoutLastSeen(repo, dir, wanted, { ...options, kept, agent }) : null
+      try {
+        const { base, start, defaultBranch, resolution, merged } = await startingPoint(repo, job.from, signal, log, job.code?.unfinished, onto, context, tip ?? await ahead).catch(async error => {
+          if (error.reason === 'pull_request_moved') await stopIfEnded()
+          throw error
+        })
+        const problem = await unsupported(repo.path, start)
+        if (problem) throw new WorkError('repo_unsupported', problem)
+        const place = await checkoutOr(await early, repo, dir, { base, start, earlier: merged }, wanted, options)
+        await stopIfEnded()
+        return { base, start, defaultBranch, resolution, place }
+      } finally {
+        await early
+      }
     })
     const packages = await packagesFor(job, base, place, kept, context, start, defaultBranch)
-    const agentHome = packages && await place.giveAgentHome(packages, agent)
+    const agentHome = packages && (place.laid?.agentHome ?? await place.giveAgentHome(packages, agent))
 
     onAgent({ dir, base, start, branch: wanted })
     place.used = true
@@ -873,8 +905,7 @@ export async function runChecks(commit, place, packages, context, { log: prefix,
     if (place.used) await removeTree(place.setAside([place.code, place.temp, place.ownHome])).catch(() => {})
     place.used = true
     if (packages) await place.givePackages(packages)
-    await place.putBack(commit, { ignored: !packages })
-    await place.showCommit(commit)
+    await place.layOut(commit, { ignored: !packages })
   })
   const unready = await fresh()
   if (unready) return [...asked.map(check => notRun(check, unready)), ...held]

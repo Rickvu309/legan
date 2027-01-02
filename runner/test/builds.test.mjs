@@ -386,6 +386,19 @@ const refusing = when => {
 const PREPARES = command => command.startsWith('git read-tree')
 const nth = (at, is) => { let seen = 0; return command => is(command) && ++seen === at }
 
+test('a build whose folder could not be laid out ahead lays it out again, and builds', UNIX, async t => {
+  let refused = 0
+  const b = await builder(t, { checks: ['test -f src/sum.js'], sandbox: { ...plainly, contained: (command, place) => {
+    if (PREPARES(command) && !refused++) throw new NotArranged(WHY)
+    return plainly.contained(command, place)
+  } } })
+  const done = await b.last(b.order(FIX))
+  assert.equal(done.type, 'done', done.error)
+  assert.ok(refused > 1, 'the folder was laid out again')
+  assert.deepEqual(done.evidence.checks.map(({ status }) => status), ['passed'])
+  assert.deepEqual(done.evidence.files.map(({ path }) => path), ['src/sum.js'])
+})
+
 test('a check whose code can’t be put back safely is not run and says why, and the checks around it keep their results', UNIX, async t => {
   const b = await builder(t, { checks: ['true', 'test "$(basename "$PWD")" = code && echo second', 'echo third'], sandbox: refusing(nth(2, PREPARES)) })
   const done = await b.last(b.order(FIX))

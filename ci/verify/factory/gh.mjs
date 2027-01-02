@@ -35,23 +35,37 @@ if (mode === 'signed_out') quit(4, 'To get started with GitHub CLI, please run: 
 if (mode === 'offline') quit(1, 'error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com')
 
 const tip = (remote, branch) => git(remote, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`).stdout.trim()
+const idOf = name => `R_${Buffer.from(name).toString('base64url')}`
+const branchOf = remote => git(remote, 'symbolic-ref', '--short', 'HEAD').stdout.trim()
 const shown = (remote, pull) => ({ ...pull, headRefOid: tip(remote, pull.headRefName) || pull.headRefOid })
 
-if (topic === 'api') {
-  const fields = Object.fromEntries(args.flatMap((arg, i) => (['-f', '-F'].includes(args[i - 1]) && arg.includes('=') ? [[arg.slice(0, arg.indexOf('=')), arg.slice(arg.indexOf('=') + 1)]] : [])))
-  if (!fields.query?.includes('mergeable reviewDecision statusCheckRollup{state contexts(first:100)')) quit(1, 'stand-in gh: of api graphql it knows only the read of one pull request')
+const fields = topic !== 'api' ? {} : Object.fromEntries(args.flatMap((arg, i) => (['-f', '-F'].includes(args[i - 1]) && arg.includes('=') ? [[arg.slice(0, arg.indexOf('=')), arg.slice(arg.indexOf('=') + 1)]] : [])))
+const creates = fields.query?.includes('createPullRequest(')
+const onBranch = fields.query?.includes('pullRequests(headRefName:')
+if (onBranch) {
+  const named = `${fields.owner}/${fields.name}`
+  const remote = join(remotes, `${named}.git`)
+  if (git(home, 'ls-remote', remote).status !== 0) quit(1, `gh: Could not resolve to a Repository with the name '${named}'.`)
+  const oid = git(remote, 'rev-parse', '--verify', '--quiet', fields.ref).stdout.trim()
+  const nodes = (readTool(home, 'gh').pulls ?? []).filter(pull => pull.repository === named && pull.headRefName === fields.head).map(pull => shown(remote, pull))
+  console.log(JSON.stringify({ data: { repository: { id: idOf(named), nameWithOwner: named, defaultBranchRef: { name: branchOf(remote) }, ref: oid ? { target: { oid } } : null, pullRequests: { nodes } } } }))
+  process.exit(0)
+}
+if (topic === 'api' && !creates) {
+  if (!fields.query?.includes('mergeable reviewDecision statusCheckRollup{state contexts(first:100)')) quit(1, 'stand-in gh: of api graphql it knows only the reads of a pull request and of a branch, and the opening of a pull request')
   const named = `${fields.owner}/${fields.name}`
   const pull = (readTool(home, 'gh').pulls ?? []).find(each => each.repository.toLowerCase() === named.toLowerCase() && String(each.number) === fields.number)
   if (!pull) quit(1, `gh: Could not resolve to a PullRequest with the number of ${fields.number}.`)
   const remote = join(remotes, `${pull.repository}.git`)
-  console.log(JSON.stringify({ data: { repository: { nameWithOwner: pull.repository, defaultBranchRef: { name: git(remote, 'symbolic-ref', '--short', 'HEAD').stdout.trim() }, pullRequest: { mergeable: 'MERGEABLE', reviewDecision: null, statusCheckRollup: null, ...shown(remote, pull) } } } }))
+  console.log(JSON.stringify({ data: { repository: { nameWithOwner: pull.repository, defaultBranchRef: { name: branchOf(remote) }, pullRequest: { mergeable: 'MERGEABLE', reviewDecision: null, statusCheckRollup: null, ...shown(remote, pull) } } } }))
   process.exit(0)
 }
 
 const text = { type: 'string' }
-let values, positionals
+let values = { head: fields.head, base: fields.base, title: fields.title, draft: fields.draft === 'true', 'body-file': '-' }
+let positionals = []
 try {
-  ;({ values, positionals } = parseArgs({
+  if (!creates) ({ values, positionals } = parseArgs({
     args: args.slice(2), allowPositionals: true,
     options: {
       repo: { ...text, short: 'R' }, title: { ...text, short: 't' }, body: { ...text, short: 'b' }, 'body-file': { ...text, short: 'F' }, head: { ...text, short: 'H' }, base: { ...text, short: 'B' },
@@ -62,7 +76,8 @@ try {
   quit(1, `stand-in gh: ${error.message}`)
 }
 
-const named = ((topic === 'repo' ? positionals[0] : values.repo) ?? git(process.cwd(), 'config', '--get', 'remote.origin.url').stdout.trim()).replace(/\.git$/, '').replace(/^.*github\.com[:/]/, '')
+const asked = creates ? Buffer.from(fields.repositoryId.slice(2), 'base64url').toString() : topic === 'repo' ? positionals[0] : values.repo
+const named = (asked ?? git(process.cwd(), 'config', '--get', 'remote.origin.url').stdout.trim()).replace(/\.git$/, '').replace(/^.*github\.com[:/]/, '')
 if (!named) quit(1, 'no git remotes found')
 const remote = join(remotes, `${named}.git`)
 if (git(home, 'ls-remote', remote).status !== 0) quit(1, `GraphQL: Could not resolve to a Repository with the name '${named}'. (repository)`)
@@ -114,4 +129,4 @@ const url = `https://github.com/${named}/pull/${number}`
 writeTool(home, 'gh', { pulls: [...all, { repository: named, number, url, title: values.title, body, headRefName: head, headRefOid: tip(remote, head), baseRefName: base, state: 'OPEN', isCrossRepository: false, isDraft: Boolean(values.draft), acts, createdAt: new Date().toISOString() }] })
 git(remote, 'update-ref', `refs/pull/${number}/head`, tip(remote, head))
 if (mode === 'lost-answer') quit(1, 'Post "https://api.github.com/graphql": net/http: TLS handshake timeout')
-console.log(url)
+console.log(creates ? JSON.stringify({ data: { createPullRequest: { pullRequest: shown(remote, readTool(home, 'gh').pulls.at(-1)) } } }) : url)

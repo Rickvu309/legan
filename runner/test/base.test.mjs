@@ -7,7 +7,7 @@ import test from 'node:test'
 import { legan } from '../home.mjs'
 import { repo } from '../repos.mjs'
 import { build, checkAgain } from '../work.mjs'
-import { plainly, UNIX } from './builder.mjs'
+import { builder, plainly, SLOW_BUILD, UNIX } from './builder.mjs'
 import { commit, repository, run } from './git-fixture.mjs'
 
 async function fixture(t) {
@@ -57,4 +57,16 @@ test('a new build needs a confirmed default branch', UNIX, async t => {
   b.current('upcoming')
   await assert.rejects(b.attempt(), { reason: 'fetch_failed', message: 'The remote origin of git.example.com/acme/app has no default branch now. Set one on its Git server, then build again.' })
   assert.deepEqual(b.starts, [])
+})
+
+test('a build starts from what the default branch has now, although its folder was laid out for what was seen before', UNIX, async t => {
+  const b = await builder(t)
+  run(b.folder, 'rm', '-q', 'src/sum.js')
+  const moved = commit(b.folder, { 'src/total.js': 'new\n' }, 'Moved')
+  run(b.folder, 'push', '-q', 'origin', 'main')
+  run(b.folder, 'update-ref', 'refs/remotes/origin/main', b.first)
+  const done = await b.last(b.order("if (fs.existsSync('src/sum.js') || fs.readFileSync('src/total.js', 'utf8') !== 'new\\n') throw new Error('old files'); fs.writeFileSync('src/total.js', 'newer\\n'); done('Done.')"), SLOW_BUILD)
+  assert.equal(done.type, 'done', done.error)
+  assert.equal(done.evidence.base, moved)
+  assert.deepEqual(done.evidence.files.map(file => file.path), ['src/total.js'])
 })

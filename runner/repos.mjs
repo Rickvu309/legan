@@ -99,8 +99,9 @@ export async function defaultBranchOf(path, remote, signal) {
 
 export async function unsupported(path, revision, env) {
   const has = async args => (await git(args, { cwd: path, env })).ok
-  if (await has(['cat-file', '-e', `${revision}:.gitmodules`])) return 'This repository has submodules, and Legan can’t build those yet.'
-  if (await has(['grep', '-qE', 'filter=lfs', revision, '--', ':(glob)**/.gitattributes'])) return 'This repository keeps files in Git LFS, and Legan can’t build those yet.'
+  const [submodules, lfs] = await Promise.all([has(['cat-file', '-e', `${revision}:.gitmodules`]), has(['grep', '-qE', 'filter=lfs', revision, '--', ':(glob)**/.gitattributes'])])
+  if (submodules) return 'This repository has submodules, and Legan can’t build those yet.'
+  if (lfs) return 'This repository keeps files in Git LFS, and Legan can’t build those yet.'
   return null
 }
 
