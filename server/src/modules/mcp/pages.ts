@@ -3,25 +3,17 @@ import { z } from 'zod'
 import { HttpError, ToolRefused } from '../../platform/index.ts'
 import type { Grant } from '../grants/index.ts'
 import { MISSING, readScope, writeScope } from './scope.ts'
-import { instead, recent, reverse, summary } from './tools/undo.ts'
+import { finalOf, recent, reverse, summary } from './tools/undo.ts'
 import type { Lane, Outcome, ToolParts } from './types.ts'
 
 type Row = { request_id: string; tool: string; done_at: Date; recent: boolean; undone_at: Date | null; record: Outcome['records'][number] | null; issue: string | null }
 
-const words: ReadonlyMap<string, string> = new Map([
-  ['approve_blueprint', 'Approved a blueprint'], ['save_record', 'Saved a Factory record'], ['set_order', 'Changed a work order'],
-  ['comment', 'Added a comment'], ['undo', 'Undid a change'], ['delete', 'Deleted a record'], ['take_back', 'Withdrew a suggestion'],
-  ['suggest_text', 'Suggested text'], ['suggest_record', 'Suggested a change'], ['start_work', 'Started work'], ['build', 'Started a build'],
-  ['review', 'Reviewed a build'], ['deliver', 'Delivered a pull request'],
-])
-
 function description({ tool, record }: Row) {
-  if (record && tool.startsWith('save_') && instead(tool) === null) {
-    const what = record.kind === 'issue' ? 'an issue' : `a ${record.kind}`
-    if (record.before === record.after) return `Left ${what} unchanged`
-    return `${record.before === null ? 'Created' : 'Changed'} ${what}`
-  }
-  return words.get(tool) ?? tool.replaceAll('_', ' ')
+  if (!record) return 'Made a change'
+  const what = record.kind === 'issue' ? 'an issue' : `a ${record.kind}`
+  if (tool === 'delete') return `Deleted ${what}`
+  if (record.before === record.after) return `Left ${what} unchanged`
+  return `${record.before === null ? 'Created' : 'Changed'} ${what}`
 }
 
 const asked = z.strictObject({ target: z.string().regex(/^[A-Za-z0-9_.:-]{1,64}$/) })
@@ -58,9 +50,9 @@ export const pages: (app: Parameters<Lane>[0], parts: Pick<ToolParts, 'platform'
       return rows.map((row, at) => {
         const target = targets[at]
         const link = target && links.get(`${target.kind} ${target.id}`)
-        const reason = instead(row.tool)
-        const canUndo = !reason && (!!link || row.tool === 'delete') && row.recent && !row.undone_at
-        return { id: row.request_id, at: row.done_at, label: description(row), link, canUndo, note: row.undone_at ? 'Undone' : reason }
+        const final = finalOf(row.tool)
+        const canUndo = !final && (!!link || row.tool === 'delete') && row.recent && !row.undone_at
+        return { id: row.request_id, at: row.done_at, label: final?.label ?? description(row), link, canUndo, note: row.undone_at ? 'Undone' : final?.next ?? null }
       })
     }))
   })

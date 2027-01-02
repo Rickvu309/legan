@@ -21,7 +21,7 @@ type Tried = ReturnType<Watch['tried']>[number]
 
 export type Named = Readonly<Partial<Record<Kind, readonly string[]>>>
 
-export type NewId = <C extends string>(collection: C, ...place: C extends 'issues' ? [{ team: string | null }] : C extends 'projects' ? [{ name: string }] : []) => Promise<string>
+type NewId = <C extends string>(collection: C, ...place: C extends 'issues' ? [{ team: string | null }] : C extends 'projects' ? [{ name: string }] : []) => Promise<string>
 
 type Decided = {
   grant: Grant

@@ -36,7 +36,7 @@ export type Reading = Omit<Glance, 'hit' | 'last' | 'earlier'> & { turns: Turn[]
 
 export type From = { turn: number } | { before: number } | { words: string } | null
 
-export type ChatFound = Pick<Glance, 'sessionId' | 'title' | 'titleOutside' | 'titleFrom'> & {
+type ChatFound = Pick<Glance, 'sessionId' | 'title' | 'titleOutside' | 'titleFrom'> & {
   inTitle: readonly number[]
   runs: { runId: RunId; state: RunState; inText: readonly number[]; issueId: string | null; documentId: string | null; projectId: string | null }[]
 }

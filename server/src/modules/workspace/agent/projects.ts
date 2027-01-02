@@ -20,7 +20,7 @@ export type AskedProject = {
   team?: { id: string; name: string } | undefined; labels?: readonly string[] | undefined; milestones?: readonly AskedMilestone[] | undefined
 }
 
-export type ProjectChange = { data: Partial<Project>; lines: readonly string[] }
+type ProjectChange = { data: Partial<Project>; lines: readonly string[] }
 
 type NewLines = { id: string; lines: readonly string[]; health?: HealthLabel | undefined }
 

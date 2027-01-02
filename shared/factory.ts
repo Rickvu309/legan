@@ -14,7 +14,7 @@ export type AgentStep = { by: string; agent: AgentSignature }
 
 export type TextAuthor = AgentStep & { edited?: true }
 
-export type ApprovedRevision = { revision: number; at: string; by: string; agent?: AgentSignature; requirements: SpecPin[] }
+type ApprovedRevision = { revision: number; at: string; by: string; agent?: AgentSignature; requirements: SpecPin[] }
 
 type FactoryRecord = {
   id: string

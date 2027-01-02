@@ -21,7 +21,7 @@ export type AskedIssue = Pick<Issue, 'title'> & { [K in 'description' | 'status'
 
 export type AskedChange = { [K in 'title' | 'description' | 'status' | 'priority' | 'assignee' | 'project' | 'parent' | 'due']?: Issue[K] | undefined } & { labelsAdded?: readonly string[] | undefined; labelsRemoved?: readonly string[] | undefined }
 
-export type IssueChange = { data: Partial<Issue>; lines: readonly string[]; replacesText: boolean }
+type IssueChange = { data: Partial<Issue>; lines: readonly string[]; replacesText: boolean }
 
 export type IssuesWrites = {
   openRows<C extends string>(tx: Tx, reader: Reader, collection: C, options?: { ids?: readonly string[]; fields?: readonly string[] }): Promise<WorkspaceRecord<C>[]>

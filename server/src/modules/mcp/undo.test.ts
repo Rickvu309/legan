@@ -106,13 +106,23 @@ test('Settings keeps the last hundred actions after disconnect and checks the re
   assert.doesNotMatch(JSON.stringify((await list()).body), /Original|New|ONE/)
 })
 
-test('irreversible actions give a next step', async t => {
-  const { c, save, undo } = await setup(t)
+test('an action that can’t be undone has its own name in Settings and the same next step there and in the tool', async t => {
+  const { agent, c, owner, path, save, undo } = await setup(t)
   await save()
-  for (const [tool, next] of [['run', /Stop the run/], ['build', /Stop the build/], ['approve_blueprint', /Revise/], ['review', /new review/], ['deliver', /Close the pull request/], ['undo', /new change/]] as const) {
+  const finals = (await agent.offered()).filter(name => !['status', 'find', 'read', 'wait', 'save_issue', 'save_project', 'save_document', 'delete'].includes(name))
+  assert.ok(finals.includes('undo') && finals.includes('comment'))
+  const labels = new Set<string>()
+  for (const tool of finals) {
     await c.db.query("update mcp_actions set tool = $1 where request_id = 'edit'", [tool])
-    assert.match((await undo('edit')).content[0].text, next)
+    const { body: [row] } = await c.page(owner, 'GET', path + '/actions')
+    assert.notEqual(row.label, 'Made a change', tool)
+    assert.equal(row.canUndo, false)
+    assert.equal((await undo('edit')).content[0].text, row.note)
+    labels.add(row.label)
   }
+  assert.equal(labels.size, finals.length)
+  await c.db.query("update mcp_actions set tool = 'delete' where request_id = 'edit'")
+  assert.equal((await c.page(owner, 'GET', path + '/actions')).body[0].label, 'Deleted an issue')
 })
 
 test('undo of a delete restores links, history, favourites, threads and inbox rows and names what is gone', async t => {

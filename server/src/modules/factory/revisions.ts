@@ -51,7 +51,7 @@ const view = (row: Row): SpecRevision => ({
   cause: row.cause,
 })
 
-export type Freeze = { cause: SpecRevision['cause']; requirements?: SpecPin[]; by?: AccountId; agent?: AgentSignature | undefined }
+type Freeze = { cause: SpecRevision['cause']; requirements?: SpecPin[]; by?: AccountId; agent?: AgentSignature | undefined }
 
 export type Revisions = {
   freeze(tx: Tx, accountId: AccountId, kind: SpecKind, id: string, how: Freeze): Promise<SpecRevision>

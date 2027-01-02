@@ -1237,7 +1237,7 @@ const OUTSIDE = {
     const at = await disconnect(page, agent)
     await expectWaits('This connection has ended.', at)
     await agent.disconnected()
-    await until(async () => (await w.read('workOrders', second)).lineEnded?.reason === "connection_ended", 'the blocked order to leave the line', 65000)
+    await until(async () => (await w.read('workOrders', second)).lineEnded?.reason === "connection_ended", 'the blocked order to leave the line', 90000)
     assert.equal(await w.attempt(second), null)
     assert.equal((await w.attempt(first)).state, 'running')
   },

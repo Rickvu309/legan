@@ -36,16 +36,25 @@ const reasons = (skipped: Set<string>, unavailable: Set<string>) =>
 const facts = Object.fromEntries([...names, ...names.map(unavailableKey), 'threads'].map(name => [name, 'boolean' as const]))
 const later = 'There is new work here. Keep it and make any changes on the page.'
 
-export function instead(tool: string): string | null {
-  if (collections.has(tool) || tool === 'delete') return null
-  if (tool === 'undo') return 'An undo is final. Make a new change.'
-  if (tool.includes('deliver')) return 'Close the pull request on its page.'
-  if (tool.includes('review')) return 'Ask for a new review.'
-  if (tool.includes('approve')) return 'Revise the blueprint and ask for approval again.'
-  if (tool.includes('build')) return 'Stop the build if it is still running.'
-  if (tool.includes('run') || tool === 'start_work') return 'Stop the run if it is still going.'
-  return 'Make a new change on the page instead.'
-}
+const onPage = 'Make a new change on the page instead.'
+const finals: ReadonlyMap<string, { label: string; next: string }> = new Map([
+  ['approve_blueprint', { label: 'Approved a blueprint', next: 'Revise the blueprint and ask for approval again.' }],
+  ['review_work', { label: 'Reviewed a build', next: 'Ask for a new review.' }],
+  ['deliver_work', { label: 'Delivered a pull request', next: 'Close the pull request on its page.' }],
+  ['start_work', { label: 'Started work', next: 'Stop the work if it is still going.' }],
+  ['stop_work', { label: 'Stopped work', next: 'Start the work again if you still need it.' }],
+  ['answer_question', { label: 'Answered a question', next: onPage }],
+  ['save_record', { label: 'Saved a Factory record', next: onPage }],
+  ['set_order', { label: 'Changed a work order', next: onPage }],
+  ['suggest_text', { label: 'Suggested text', next: onPage }],
+  ['suggest_record', { label: 'Suggested a change', next: onPage }],
+  ['take_back', { label: 'Withdrew a suggestion', next: onPage }],
+  ['comment', { label: 'Added a comment', next: onPage }],
+  ['undo', { label: 'Undid a change', next: 'An undo is final. Make a new change.' }],
+])
+
+export const finalOf = (tool: string): { label: string; next: string } | null =>
+  collections.has(tool) || tool === 'delete' ? null : finals.get(tool) ?? { label: 'Made a change', next: onPage }
 
 export function summary({ records, facts: left }: Outcome) {
   const kept = names.filter(name => left[name]).map(shown)
@@ -151,7 +160,7 @@ export async function reverse(parts: Sources, tx: Tx, scope: WriteScope, key: st
   }
   const collection = collections.get(tool)
   const [first] = outcome.records
-  if (!collection || !first) throw new ToolRefused(instead(tool) ?? MISSING)
+  if (!collection || !first) throw new ToolRefused(finalOf(tool)?.next ?? MISSING)
   const changes = outcome.records.filter(one => one.kind === first.kind)
   const ids = changes.map(one => one.id)
   const named = { [collection]: ids }

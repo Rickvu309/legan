@@ -30,7 +30,7 @@ export type AttemptInputs = {
   requirements: SpecRevisionContent[]
 }
 
-export type OrderFact = { attempt: WorkAttempt; move?: Partial<WorkOrder> } | { review: WorkReview } | { delivery: WorkDelivery }
+type OrderFact = { attempt: WorkAttempt; move?: Partial<WorkOrder> } | { review: WorkReview } | { delivery: WorkDelivery }
 
 export type Orders = {
   lock(tx: Tx, accountId: AccountId, id: string): Promise<WorkOrder>

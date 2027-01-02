@@ -504,7 +504,7 @@ export const workspace: Module<WorkspaceHandle> = {
       unknownOrigin: UNKNOWN_ORIGIN,
       withOrigins: (accountId, ids, options = {}) => readOrigins(options.tx ?? platform.db, accountId, ids),
       oldLinks: (accountId, collection, links, options = {}) => readOldLinks(options.tx ?? platform.db, accountId, collection, links),
-      lastChanges: (tx, accountId, collection, ids) => readLastChanges(tx, accountId, collection, ids),
+      lastChanges: readLastChanges,
       madeAgainAt: async (accountId, issueIds, { tx } = {}) => new Map((await readMadeAgain(tx ?? platform.db, accountId, issueIds)).toSorted((a, b) => a.seq - b.seq).map(({ id, at }) => [id, at])),
       known: (reader, ids, options = {}) => typeof reader === 'string'
         ? readKnown(options.tx ?? platform.db, reader, ids)

@@ -4,7 +4,7 @@ import { AGENT_WORDS } from './signing.ts'
 
 const STAMPS = ['changedAt', AGENT_WORDS]
 
-export type ChangedSince = { rev: number; fields: readonly string[] | null }
+type ChangedSince = { rev: number; fields: readonly string[] | null }
 
 type Values = Record<string, unknown>
 type Past = { id: string; rev: string; earlier: Values; written: Values; current: Values; later: string[] }
