@@ -1,4 +1,5 @@
-import { shortened } from '../../platform/whole.ts'
+import { nfc, shortened } from '../../platform/whole.ts'
+import { blockRuns, tableRuns, withoutControls } from './inline.ts'
 import type { Block } from './model.ts'
 
 type Picture = Extract<Block, { type: 'picture' }>
@@ -16,8 +17,14 @@ const LINE = /^\[Picture(?: \d+)?(?:: (.*))?\]$/
 const MENTION = /(?:^|[^\\!])\[Picture(?: \d+)?(?:: |\])/
 
 const isPicture = (block: Block): block is Picture => block.type === 'picture'
-const altOf = (picture: Picture): string => (typeof picture.alt === 'string' ? picture.alt.replace(/\s+/g, ' ').trim() : '')
-const bare = (text: string): string => text.replace(/\\(.)/g, '$1').replace(/\s+/g, ' ').trim()
+const oneLine = (text: string): string => nfc(withoutControls(text)).replace(/\s+/g, ' ').trim()
+const altOf = (picture: Picture): string => (typeof picture.alt === 'string' ? oneLine(picture.alt) : '')
+const bare = (text: string): string => oneLine(text.replace(/\\(.)/g, '$1'))
+const withoutCode = (line: string): string => line.replace(/<code>.*?<\/code>/g, '').replace(/(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/g, '')
+const inlineCodeOf = (block: Block): string[] => {
+  const runs = block.type === 'table' ? tableRuns(block).flat(2) : 'text' in block && block.type !== 'code' ? blockRuns(block) : []
+  return runs.flatMap(({ text, code }) => (code ? [text] : []))
+}
 
 function createWords(): (alt: string) => string {
   const counted = new Map<string, number>()
@@ -94,6 +101,7 @@ export function heldPictures(markdown: string, previous: readonly Block[]): { ma
   }))
   const taken = new Set<string>()
   let mentioned: ReturnType<typeof firstIn> | undefined
+  let own: string | undefined
   let searched = 0
   const problems: string[] = []
   const read = outsideCode(markdown.replace(/\r\n?/g, '\n'), line => {
@@ -110,7 +118,10 @@ export function heldPictures(markdown: string, previous: readonly Block[]): { ma
       }
       mentioned ??= firstIn(known.keys())
       const inside = mentioned(text, places)
-      if (inside) problems.push(`${shortened(inside, QUOTED_MOST)} stands inside a list, a table or a line of text. Give it a line of its own, with an empty line before and after it.`)
+      if (!inside) return line
+      own ??= oneLine(previous.flatMap(inlineCodeOf).join('\n'))
+      if (own.includes(inside) && !bare(withoutCode(line)).includes(inside)) own = own.replace(inside, () => '')
+      else problems.push(`${shortened(inside, QUOTED_MOST)} stands inside a list, a table or a line of text. Give it a line of its own, with an empty line before and after it.`)
       return line
     }
     const words = bare(line)

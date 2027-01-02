@@ -10,7 +10,8 @@ import type { Reader, Shown } from './reading.ts'
 import { partAround, wantedIn } from './searching.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Steps } from './steps.ts'
-import { clockTime, folded, idsIn, tokens } from './words.ts'
+import { folded } from '../../platform/whole.ts'
+import { clockTime, idsIn, tokens } from './words.ts'
 
 const MAX_REQUEST_BYTES = 64 * 1024
 const MESSAGES = { rows: 40, tokens: 1000 } as const
