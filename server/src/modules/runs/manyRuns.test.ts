@@ -28,11 +28,11 @@ async function studio() {
     await tx.query('set transaction isolation level repeatable read, read only')
     return s.runs.openRuns(tx, { workspace: owner, person }, ids, within)
   })
-  return { ...s, owner, member, guest, run, openTo }
+  return { ...s, owner, member, guest, run, openTo, headers }
 }
 
 const GIVEN_SHUT = "given = array['shut']"
-const CASES: readonly { name: string; by: 'member' | 'owner'; more?: Start; set?: string; isOpen: boolean; isInside?: true }[] = [
+const CASES: readonly { name: string; by: 'member' | 'owner'; more?: Start; set?: string; isOpen: boolean; isInside?: true; needsFactory?: true }[] = [
   { name: 'their own run', by: 'member', isOpen: true },
   { name: 'their own run with an open source', by: 'member', more: { sources: ['open'] }, isOpen: true, isInside: true },
   { name: 'their own run with a source that closed', by: 'member', set: GIVEN_SHUT, isOpen: false },
@@ -40,9 +40,10 @@ const CASES: readonly { name: string; by: 'member' | 'owner'; more?: Start; set?
   { name: 'their own run for another page than the one made from it', by: 'member', more: { documentId: 'open' }, set: "given = array['open', 'shut'], sources = '[]'", isOpen: false },
   { name: 'their own turn of the Bot', by: 'member', set: `${GIVEN_SHUT}, mode = 'chat', web = false, turn = 'Hello', state = 'running'`, isOpen: true },
   { name: 'their own question to another chat', by: 'member', more: { sources: ['open'] }, set: "mode = 'chat', web = false, turn = 'Hello', ask = '{}'", isOpen: false },
-  { name: 'their own build', by: 'member', set: `${GIVEN_SHUT}, work = '{}'`, isOpen: true },
-  { name: 'their own Factory chat', by: 'member', set: `${GIVEN_SHUT}, factory = '{}'`, isOpen: true },
-  { name: 'their own build with an open source', by: 'member', more: { sources: ['open'] }, set: "work = '{}'", isOpen: true, isInside: true },
+  { name: 'their own build', by: 'member', needsFactory: true, set: `${GIVEN_SHUT}, work = '{}'`, isOpen: true },
+  { name: 'their own Factory chat with a closed source', by: 'member', needsFactory: true, set: `${GIVEN_SHUT}, factory = '{}'`, isOpen: false },
+  { name: 'their own Factory chat with an open source', by: 'member', needsFactory: true, more: { sources: ['open'] }, set: "factory = '{}'", isOpen: true, isInside: true },
+  { name: 'their own build with an open source', by: 'member', needsFactory: true, more: { sources: ['open'] }, set: "work = '{}'", isOpen: true, isInside: true },
   { name: 'a run of another with an open source', by: 'owner', more: { sources: ['open'] }, isOpen: true, isInside: true },
   { name: 'a run of another without a source', by: 'owner', isOpen: false },
   { name: 'a run of another with a closed source', by: 'owner', more: { sources: ['open'] }, set: GIVEN_SHUT, isOpen: false },
@@ -56,6 +57,11 @@ test('one look at many runs opens to a member exactly what a look at each one do
   const runs: { name: string; id: RunId; isOpen: boolean }[] = []
   for (const { name, by, more, set, isOpen } of CASES) runs.push({ name, id: await s.run(s[by], more, set), isOpen })
   const ids = runs.map(({ id }) => id)
+  const before = await s.openTo(s.member, ids)
+  assert.deepEqual(runs.filter(({ id }) => before.has(id)).map(({ name }) => name), CASES.filter(({ isOpen, needsFactory }) => isOpen && !needsFactory).map(({ name }) => name))
+  s.platform.config.factoryMembersFor = new Set([s.owner])
+  s.platform.config.invitesOpenFor = new Set([s.owner])
+  assert.equal((await s.request('PATCH', '/api/members/' + s.member, { headers: s.headers, body: { factory: true } })).status, 200)
   const open = await s.openTo(s.member, ids)
   assert.deepEqual(runs.filter(({ id }) => open.has(id)).map(({ name }) => name), runs.filter(({ isOpen }) => isOpen).map(({ name }) => name))
   for (const { name, id, isOpen } of runs) assert.equal((await s.openTo(s.member, [id])).size, isOpen ? 1 : 0, name)

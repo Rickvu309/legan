@@ -1552,7 +1552,8 @@ export type Store = {
   fromChat: FromChat & { mayRead: MayRead }
   startGivesLess: StartGivesLess
   closedFor: ClosedFor
-  openRuns(tx: Tx, reader: Reader, runIds: readonly RunId[], within?: OpenSources): Promise<ReadonlySet<string>>
+  openRuns(tx: Tx, reader: Reader, ids: readonly RunId[]): Promise<ReadonlySet<string>>
+  openForConnection(tx: Tx, reader: Reader, runIds: readonly RunId[], within?: OpenSources): Promise<ReadonlySet<string>>
   openChats: OpenChats
   closedFactoryChats(tx: Tx, reader: Reader, sessions: readonly string[] | null): Promise<ReadonlySet<string>>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
@@ -2938,10 +2939,11 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       const key = factoryPlaceKey(row)
       if (!factoryAccess.has(key)) factoryAccess.set(key, await factoryRunOpen(tx, reader, row))
     }
-    const isBehindShut = hasUpTo(rows, turn => !sourcesOpen(turn) || ((!!turn.work || !!turn.factory) && factoryAccess.get(factoryPlaceKey(turn)) === false))
+    const closed = (turn: Given) => !sourcesOpen(turn) || ((!!turn.work || !!turn.factory) && factoryAccess.get(factoryPlaceKey(turn)) === false)
     const behind = new Map(followed?.map(row => [row.id, row.behind]))
-    const refused = turnsBefore(rows).reaching(row => !sourcesOpen(row) || isBehindShut(row.id), row => behind.get(row.id) ?? [])
-    const allowed = new Map<string, Given>(rows.flatMap(row => (ids.has(row.id) && !row.without.includes(row.id) && !refused.has(row.id) ? [[row.id, row] as const] : [])))
+    const refused = followed ? turnsBefore(rows).reaching(closed, row => behind.get(row.id) ?? []) : null
+    const isBehindShut = refused ? (id: string) => refused.has(id) : hasUpTo(rows, closed)
+    const allowed = new Map<string, Given>(rows.flatMap(row => (ids.has(row.id) && !row.without.includes(row.id) && !isBehindShut(row.id) ? [[row.id, row] as const] : [])))
     return { allowed, open }
   }
 
@@ -2953,7 +2955,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const open = new Set<string>()
     for (const row of rows) {
       if (!isOwnKind(row) || (row.factory && !allowed.has(row.id))) continue
-      if (await factoryRunOpen(tx, reader, row) && !await sourceClosed(tx, row)) open.add(row.id)
+      if (!row.work || allowed.has(row.id) || await factoryRunOpen(tx, reader, row)) open.add(row.id)
     }
     const ofDocument = Map.groupBy(rows.filter(row => !isOwnKind(row) && row.document_id), row => row.document_id)
     for (const [document, waiting] of ofDocument) {
@@ -2993,7 +2995,13 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
 
   const accessFor: Store['accessFor'] = (reader, runId, issueOnly, tx) => tx ? accessIn(tx, reader, runId, issueOnly) : db.tx(now => accessIn(now, reader, runId, issueOnly))
 
-  const openRuns: Store['openRuns'] = async (tx, reader, asked, within) => {
+  const openRuns: Store['openRuns'] = async (tx, reader, ids) => {
+    if (!(await accounts.isShared(tx, reader.workspace))) return new Set(ids)
+    const member = await accounts.membershipIn(tx, reader)
+    return !member || member.role === 'Guest' ? new Set() : new Set((await readableRuns(tx, reader, new Set(ids))).allowed.keys())
+  }
+
+  const openForConnection: Store['openForConnection'] = async (tx, reader, asked, within) => {
     const { rows: asks } = await tx.query<{ id: RunId }>('select id from runs_runs where account_id = $1 and id = any($2) and ask is not null', [reader.workspace, asked])
     const runIds = asked.filter(id => !asks.some(ask => ask.id === id))
     const isAlone = !(await accounts.isShared(tx, reader.workspace))
@@ -6548,6 +6556,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     cleanSessions,
     noticeSources,
     openRuns,
+    openForConnection,
     sawChats,
     givenTo,
     newestOn: (accountId, issueId, person) => newestOn(db, accountId, issueId, person),

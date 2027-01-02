@@ -922,7 +922,7 @@ export const runs: Module<RunsHandle> = {
       issueOf: store.issueOf,
       closedRuns: store.closedRuns,
       outsideFiles: store.outsideFiles,
-      openRuns: store.openRuns,
+      openRuns: store.openForConnection,
       holdRunning: store.holdRunning,
       events: (accountId, runId, after = 0, wait) => store.eventPage(accountId, runId, after, wait),
       buildStarters: store.buildStarters,
