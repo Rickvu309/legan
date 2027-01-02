@@ -1,3 +1,4 @@
+import { workspaceSwitch } from '../../../platform/testing/index.ts'
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import type { Reader } from '../../workspace/index.ts'
@@ -350,4 +351,18 @@ test('one call reads and writes in one transaction', async t => {
   const { use } = await connect(owner, { level: 'act' })
   assert.deepEqual(await secondOf(() => use('save_issue', { title: 'Plan', assignee: 'me', labels: ['email'], project: 'launch' })), [])
   assert.equal(readsOf(await use('read', { ids: ['OPS-2'] }))[0]?.['title'], 'Plan')
+})
+
+test('activity links lead to available pages', async t => {
+  const { owner, connect, c } = await studio(t)
+  c.platform.config.office = workspaceSwitch('off', new Set())
+  const connection = await connect(owner)
+  const session = await c.visit(owner, 'GET', '/auth/session')
+  assert.equal(session.body.officeClosed, true)
+  const answer = await connection.use('save_issue', { request_id: 'item', title: 'Schedule' })
+  if (answer.isError) return
+  const history = await c.page(owner, 'GET', '/connections/' + connection.id + '/actions')
+  assert.equal(history.status, 200)
+  assert.ok(history.body[0])
+  assert.equal(history.body[0].link?.path, undefined)
 })
