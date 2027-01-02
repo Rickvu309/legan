@@ -95,6 +95,7 @@ export const NoProjects: Story = {
     const side = within(canvas.getByRole('complementary', { name: 'Factory' }))
     await expect(side.getByText('Tran Advisory')).toBeVisible()
     await expect(side.queryByRole('link')).toBeNull()
+    await expect(new Set(side.getAllByRole('listitem').map(place => place.querySelector('.ico')!.getBoundingClientRect().width)).size).toBe(1)
     await expect(side.queryByRole('searchbox')).toBeNull()
     await expect(canvas.getByRole('button', { name: /^Account:/ })).toBeVisible()
   },

@@ -4,4 +4,4 @@
 .fac-later > p { margin: var(--space-3) 0 var(--space-1); padding-inline: var(--space-2); font: var(--type-caption); color: var(--caption); }
 .fac-later > ul { margin: 0; padding: 0; list-style: none; }
 .fac-later li { display: flex; align-items: center; gap: var(--space-1-5); height: var(--control-md); margin-bottom: var(--nav-gap, 1px); padding-inline: var(--space-2); font-size: var(--text-sm); color: var(--muted); }
-.fac-later .ico { flex: none; width: var(--nav-icon, 14px); height: var(--nav-icon, auto); }
+.fac-later .ico { flex: none; width: var(--nav-icon, 14px) !important; height: var(--nav-icon, auto); }
