@@ -1,18 +1,19 @@
-import { recordScope, requireFactory } from './access.ts'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
-import { HttpError, parseId, takesUpTo, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
-import type { Block, Criterion, DataOf, KnownCases, OrderSource, RunState, SpecPin, SpecRevisionContent, WorkAttempt, WorkDelivery, WorkLine, WorkOrder, WorkOrderStage, WorkPins, WorkReview } from '../../../../shared/index.ts'
-import type { Reader, WorkspaceHandle } from '../workspace/index.ts'
-import { body, criteria, labels, links, longText, oneRecord, place, priority, recordId, requestId, title } from './content.ts'
+import { HttpError, takesUpTo, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
+import type { AgentStep, Block, Criterion, DataOf, KnownCases, OrderSource, SpecPin, SpecRevisionContent, WorkAttempt, WorkDelivery, WorkLine, WorkOrder, WorkOrderStage, WorkPins, WorkReview } from '../../../../shared/index.ts'
+import type { WorkspaceHandle } from '../workspace/index.ts'
+import { body, criteria, labels, links, longText, oneRecord, place, priority, recordId, requestId, title, versionInput } from './content.ts'
+import type { Actor } from './actor.ts'
+import { buildNow } from './attempts.ts'
 import { tellAttempt, tellLine } from './buildEnded.ts'
+import { stepOf } from './agentSteps.ts'
 import type { Factory, Lane, WithActions } from './context.ts'
 import { askForPairs, askToCompare, leavesFits, startsToWait } from './fits.ts'
 import { askToLook } from './line.ts'
 import { waitedFor } from './pulls.ts'
-import { isOnTheMove } from './moving.ts'
 import { revisionId, type Revisions } from './revisions.ts'
-import { stopDelivery, stopPresses } from './unwanted.ts'
+import { askToStop, stopLatest, stopUnwanted, UNWANTED_TOPIC, type UnwantedAsked } from './unwanted.ts'
 import { stageOf } from './stage.ts'
 import { idIn, notFound, type Draft, type FactoryStore } from './store.ts'
 
@@ -29,7 +30,7 @@ export type AttemptInputs = {
   requirements: SpecRevisionContent[]
 }
 
-export type OrderFact = { attempt: WorkAttempt } | { review: WorkReview } | { delivery: WorkDelivery }
+type OrderFact = { attempt: WorkAttempt; move?: Partial<WorkOrder> } | { review: WorkReview } | { delivery: WorkDelivery }
 
 export type Orders = {
   lock(tx: Tx, accountId: AccountId, id: string): Promise<WorkOrder>
@@ -162,6 +163,7 @@ function createFacts({ platform, records, store, look = askToLook }: Stores) {
       return order
     }
     if (order.line && 'line' in patch) await tellLine(platform, tx, accountId, order.id, order.line, (patch['line'] ?? null) as WorkLine | null, change.latestAttempt ?? null, change.lineEnded)
+    if (change.canceledAt) await askToStop(platform, tx, accountId, order.id)
     if ('stage' in patch || 'blockedBy' in patch) await look(platform, tx, accountId)
     if (attempt && startsToWait(order.stage, stage, own)) await askForPairs(platform, tx, accountId, attempt)
     return (await store.patch(tx, accountId, 'workOrders', order.id, { ...patch, updatedAt: platform.clock.now().toISOString() }, written ? [{ collection: 'workAttempts', id: written.id, data: written }] : [])).data as WorkOrder
@@ -208,7 +210,7 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Pic
 
     async record(tx, accountId, fact) {
       if ('attempt' in fact) {
-        const { attempt } = fact
+        const { attempt, move } = fact
         const order = await lock(tx, accountId, attempt.order)
         const before = await read(tx, accountId, 'workAttempts', attempt.id)
         const next = before ? { ...attempt, ...inputsOf(before), review: before.review ?? attempt.review } : attempt
@@ -226,7 +228,7 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Pic
             if (last) return settle(tx, accountId, order, { acceptedAttempt: last.attempt, latestDelivery: last.id }, next)
           }
         }
-        return settle(tx, accountId, order, attempt.n > order.attempts ? { attempts: attempt.n, latestAttempt: attempt.id, acceptedAttempt: null, ...(order.lineEnded && { lineEnded: null }) } : {}, isDeepStrictEqual(before, stored(next)) ? null : next)
+        return settle(tx, accountId, order, { ...(attempt.n > order.attempts && { attempts: attempt.n, latestAttempt: attempt.id, acceptedAttempt: null, ...(order.lineEnded && { lineEnded: null }) }), ...move }, isDeepStrictEqual(before, stored(next)) ? null : next)
       }
       if ('review' in fact) {
         const { review } = fact
@@ -236,6 +238,7 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Pic
         if (await read(tx, accountId, 'workReviews', review.id)) return order
         await save(tx, accountId, 'workReviews', review.id, review)
         await save(tx, accountId, 'workAttempts', review.attempt, { ...attempt, review: review.id })
+        await askToStop(platform, tx, accountId, order.id)
         return settle(tx, accountId, order, { acceptedAttempt: review.decision === 'accepted' ? review.attempt : null })
       }
       const { delivery } = fact
@@ -299,11 +302,9 @@ export const workOrderInput = z.object({
   ...place,
 })
 
-const LIVE: ReadonlySet<RunState> = new Set(['queued', 'running', 'waiting_input'])
-
-export const moveInput = z.object({ requestId })
-export const linksInput = z.object({ requestId, parent: recordId.nullable().optional(), blockedBy: links.optional() })
-export const pinsInput = z.object({ requestId, blueprint: recordId.optional(), revision: z.number().int().min(1), criteria: criteria.optional() })
+export const moveInput = z.object({ requestId, version: versionInput.optional() })
+export const linksInput = z.object({ requestId, version: versionInput.optional(), parent: recordId.nullable().optional(), blockedBy: links.optional() })
+export const pinsInput = z.object({ requestId, version: versionInput.optional(), blueprint: recordId.optional(), revision: z.number().int().min(1), criteria: criteria.optional() })
 
 const approvedPins = ({ id, data: { key, approved } }: Draft<'blueprints'>, at: string): WorkPins => {
   if (!approved) throw new HttpError(422, 'blueprint_not_approved', `Approve ${key} before you make a work order from it.`)
@@ -324,13 +325,13 @@ async function requireFinding({ store }: Pick<Factory, 'store'>, tx: Tx, account
 
 type NewWorkOrder = Omit<z.infer<typeof workOrderInput>, 'requestId' | 'issueRun'> & { githubIssue?: NonNullable<WorkOrder['githubIssue']>; tests?: KnownCases | undefined }
 
-export async function createWorkOrderIn(factory: Pick<Factory, 'store' | 'platform'>, tx: Tx, accountId: AccountId, { tests, blueprint, body: text, outOfScope, criteria: listed, repository: chosen, target, ...planning }: NewWorkOrder): Promise<WorkOrder> {
+export async function createWorkOrderIn(factory: Pick<Factory, 'store' | 'platform'>, tx: Tx, accountId: AccountId, { tests, blueprint, body: text, outOfScope, criteria: listed, repository: chosen, target, ...planning }: NewWorkOrder, made: { createdBy?: AgentStep } = {}): Promise<WorkOrder> {
   await requireLinked(factory, tx, accountId, planning.project, [...(planning.parent ? [planning.parent] : []), ...(planning.blockedBy ?? [])])
   if (planning.from) await requireFinding(factory, tx, accountId, planning.from)
   const pins = blueprint ? await pinsOf(factory, tx, accountId, planning.project, blueprint) : null
   await waitedFor(tx, accountId, factory.platform.clock.now(), planning.blockedBy ?? [])
   const { data } = await factory.store.create(tx, accountId, 'workOrder', {
-    ...planning, body: text ?? [], outOfScope: outOfScope ?? '', criteria: listed ?? [], ready: false,
+    ...planning, ...made, body: text ?? [], outOfScope: outOfScope ?? '', criteria: listed ?? [], ready: false,
     repository: chosen ?? null, target: target ?? null, pins, stage: 'draft', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null, ...(tests && { tests }),
   })
   return data as WorkOrder
@@ -369,7 +370,7 @@ export async function linkOrder(factory: Factory, tx: Tx, accountId: AccountId, 
   return settle(tx, accountId, order, { ...(parent !== undefined && { parent }), ...(blockedBy && { blockedBy: [...new Set(blockedBy)] }) })
 }
 
-type PinsMove = Omit<z.infer<typeof pinsInput>, 'requestId'>
+type PinsMove = Omit<z.infer<typeof pinsInput>, 'requestId' | 'version'>
 
 export async function pinOrder(factory: Factory, tx: Tx, accountId: AccountId, id: string, { blueprint, revision, criteria: listed }: PinsMove): Promise<WorkOrder> {
   const { lock, settle } = createFacts(factory)
@@ -388,44 +389,40 @@ export const orderMove = z.enum(['ready', 'draft', 'cancel', 'reopen'])
 
 export type OrderMove = z.infer<typeof orderMove>
 
-const MOVED: Record<OrderMove, (order: WorkOrder, now: () => string) => Partial<WorkOrder>> = {
-  ready(order) {
+const MOVED: Record<OrderMove, (order: WorkOrder, now: () => string, by?: AgentStep) => Partial<WorkOrder>> = {
+  ready(order, now, by) {
     if (order.canceledAt) allow(order, { canceled })
     readyOf(order)
-    return { ready: true }
+    return order.ready ? {} : { ready: true, readyBy: by && { ...by, at: now() } }
   },
   draft(order) {
     if (order.canceledAt) allow(order, { canceled })
     if (order.attempts) throw new HttpError(409, 'work_order_started', `${order.key} was already built once, so it can’t go back to draft.`)
-    return { ready: false }
+    return { ready: false, readyBy: undefined }
   },
-  cancel(order, now) {
+  cancel(order, now, by) {
     if (order.canceledAt) return {}
     allow(order, CANCEL)
-    return { canceledAt: now() }
+    return { canceledAt: now(), canceledBy: by }
   },
-  reopen: () => ({ canceledAt: null }),
+  reopen: () => ({ canceledAt: null, canceledBy: undefined }),
 }
 
-export async function moveOrder(factory: Factory, tx: Tx, accountId: AccountId, id: string, move: OrderMove): Promise<WorkOrder> {
+export async function moveOrder(factory: Factory, tx: Tx, actor: Actor, id: string, move: OrderMove): Promise<WorkOrder> {
   const { lock, settle } = createFacts(factory)
-  const order = await lock(tx, accountId, id)
-  return settle(tx, accountId, order, MOVED[move](order, () => factory.platform.clock.now().toISOString()))
+  const order = await lock(tx, actor.workspace, id)
+  const change = MOVED[move](order, () => factory.platform.clock.now().toISOString(), stepOf(factory.records, actor))
+  const stopped = move === 'cancel' ? await stopLatest(factory, tx, actor.workspace, order) : null
+  const build = stopped && await buildNow(factory, tx, actor.workspace, id, stopped.n)
+  const moved = build ? await factory.orders.record(tx, actor.workspace, { attempt: build.attempt, move: change }) : await settle(tx, actor.workspace, order, change)
+  if (stopped && order.latestAttempt) await factory.store.tell(tx, actor.workspace, 'workAttempts', [order.latestAttempt])
+  return moved
 }
 
-export async function stopWork(factory: Factory, reader: Reader, order: WorkOrder): Promise<void> {
-  const { store, records } = factory
-  const { read } = createFacts(factory)
-  const accountId = reader.workspace
-  const still = (tx: Tx) => requireFactory(records, tx, reader, [order.project])
-  const attempt = await store.forAction(reader, recordScope('workOrders', order.id), tx => read(tx, accountId, 'workAttempts', order.latestAttempt))
-  const run = attempt && (LIVE.has(attempt.state) || isOnTheMove(attempt)) ? parseId('run', attempt.run) : null
-  if (run) await factory.runs.stop(accountId, run, { still })
-  await stopDelivery(factory, accountId, order.id, still)
-  await stopPresses(factory, accountId, order.id, still)
-}
+export function createWorkOrders(factory: WithActions): Lane {
+  const { requireReader, platform, actions: { plan } } = factory
+  platform.outbox.on<UnwantedAsked>(UNWANTED_TOPIC, ({ payload }) => stopUnwanted(factory, payload.accountId, payload.workOrder))
 
-export function createWorkOrders({ requireReader, actions: { plan } }: WithActions): Lane {
   return {
     routes(app) {
       app.post('/factory/work-orders', oneRecord, async c => c.json({ workOrder: await plan.createWorkOrder(await requireReader(c), await c.req.json()) }))

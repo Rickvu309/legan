@@ -9,7 +9,7 @@ import {
   SplitButton, LeganLogo, ModelLogo, PropertyList, PropertySection, PropertyRow, RelationChip, ProgressRing, ActivityTimeline, ActivityItem, Composer,
   Popover, usePopover, Tooltip, Callout, useCut, breakable, confirmDialog, isViaTouch,
 } from '../../design-system/index.ts'
-import { branchName } from './creation.ts'
+import { branchName, subIssueDefaults } from './creation.ts'
 import { useMissingDocument } from './linkWords.ts'
 import { copyOf, isOutside, isSaidByOther } from './lifecycle.ts'
 import { useStore, getState, patch, insert, update, uid } from '../../lib/store.ts'
@@ -44,7 +44,7 @@ import { IssueWeb } from './IssueWeb.tsx'
 import { showsActivity } from './feed.ts'
 import { commentPrompt, threadSessions, type Thread } from './threadSessions.ts'
 import { commentPath, commentSeeker } from './commentPlace.ts'
-import { dueFields, stamp, personName, usePersonName, setStatus, nextIssueId, isSubscribed, logActivity, useDraft } from './lib.ts'
+import { dueFields, stamp, personName, usePersonName, setStatus, nextIssueId, isSubscribed, logActivity, saveDescription, saveTitle, useDraft } from './lib.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 import { useWaiting, waitingText } from '../../lib/waiting/waiting.ts'
 import { followed, may } from '../../lib/rights/rights.ts'
@@ -268,7 +268,7 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
       </>} />
   )
 
-  const addSub = () => { setSubOpen(true); actions.newIssue?.({ parent: id, team: issue.team, project: issue.project }) }
+  const addSub = () => { setSubOpen(true); actions.newIssue?.(subIssueDefaults(issue)) }
 
   const dupIssue = () => {
     const nid = nextIssueId(issue.team)
@@ -397,7 +397,7 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
               const t = titleCanceled.current ? '' : title.trim()
               titleCanceled.current = false
               if (!t) setTitle(issue.title)
-              else if (t !== issue.title && !titleProblem) patch('issues', id, { title: t })
+              else saveTitle(issue, t)
             }} /></Field>
           <IssueSource issue={issue} />
           <IssueWeb issue={issue} project={project?.name ?? null} />
@@ -432,7 +432,7 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
           ) : <>
           <Textarea bare autoSize className="iss-desc type-reading" rows={1} value={desc} aria-label="Description" placeholder="Add description…"
             onChange={e => setDesc(e.target.value)}
-            onBlur={() => { if (desc !== (issue.description || '')) patch('issues', id, { description: desc.trim() }) }} />
+            onBlur={() => saveDescription(issue, desc)} />
 
           {(links.length > 0 || descUploads.files.length > 0) && (
             <div className="iss-links">
@@ -847,7 +847,7 @@ const Event = memo(function Event({ a }: { a: FeedItem; day: string }) {
   return (
     <ActivityItem actor={gmail || sent || delivery ? undefined : a.who as string | undefined} actorName={a.agent ? a.agent.name : gmail ? 'Gmail' : sent ? sent.sender : delivery ? undefined : nameOf(a.who)}
       icon={a.agent ? AGENT_ICON : gmail ? 'isGoogleG' : sent ? sent.icon : delivery || (status ? <StatusIcon status={status} size={14} /> : undefined)} time={time(feedTime(a))}
-      action={<>{a.agent && `for ${nameOf(a.who)} `}{breakable(a.text)}{a.link && !hiddenPath(a.link.to) && <a className="ev-link" href={hrefTo(a.link.to)}>{a.link.label}</a>}
+      action={<>{a.agent && a.who !== 'legan' && `for ${nameOf(a.who)} `}{breakable(a.text)}{a.link && !hiddenPath(a.link.to) && <a className="ev-link" href={hrefTo(a.link.to)}>{a.link.label}</a>}
         {!!a.attach?.length && <span className="ev-files">{a.attach.map(f => <FileChip key={fileKey(f)} f={f} />)}</span>}</>} />
   )
 })

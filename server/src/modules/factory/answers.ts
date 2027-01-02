@@ -17,13 +17,13 @@ export function allAnswers(sent: readonly WorkAnswer[], before: readonly WorkAns
 export function answersToPass(answers: readonly WorkAnswer[]): WorkAnswer[] {
   const passed: WorkAnswer[] = []
   let left = MOST_CHARS
-  for (const { attempt, question, answer, withNextBuild } of answers.toReversed()) {
+  for (const { attempt, question, answer, withNextBuild, agent } of answers.toReversed()) {
     const said = cut(answer.replace(REPLIED_TO, '').trim(), ANSWER_CHARS)
     if (!said) continue
     const asked = cut(question.trim(), QUESTION_CHARS)
     left -= asked.length + said.length
     if (left < 0) break
-    passed.unshift({ attempt, question: asked, answer: said, ...(withNextBuild && { withNextBuild }) })
+    passed.unshift({ attempt, question: asked, answer: said, ...(withNextBuild && { withNextBuild }), ...(agent && { agent }) })
   }
   return passed
 }

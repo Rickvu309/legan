@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { DecideAsk, DecideResult, FactorySuggestion } from '../../../../../shared/index.ts'
+import type { DecideAsk, DecideResult, FactoryKind, FactorySuggestion } from '../../../../../shared/index.ts'
 import { Button, Icon, IconButton, openDialog, toast } from '../../../design-system/index.ts'
 import { newRequestId } from '../../../lib/remote/index.ts'
 import { otherAddress } from '../../../lib/places/places.ts'
@@ -13,7 +13,7 @@ import { decide, undo } from './decide.ts'
 import { NewRecordDialog } from './NewRecordDialog.tsx'
 import { ICON } from './recordIcon.ts'
 import { openChanges } from './rows.ts'
-import { COLLECTION, openCount } from './useSuggestions.ts'
+import { COLLECTION, openCount, useNewSuggestions } from './useSuggestions.ts'
 import './suggest.css'
 
 type Decision = 'accept' | 'reject'
@@ -81,6 +81,19 @@ function useDecide() {
 
 export function SuggestionBox({ session }: { session: string }) {
   const all = useStore(s => s.factorySuggestions) ?? NONE
+  const items = useMemo(() => all.filter(item => item.session === session && item.state === 'open').toSorted((a, b) => a.at.localeCompare(b.at)), [all, session])
+  return <Suggested items={items} where="in this chat" />
+}
+
+export function FromAgents({ project, kind }: { project: string; kind: FactoryKind }) {
+  const fresh = useNewSuggestions(project, kind)
+  const items = useMemo(() => fresh.filter(item => item.from && !item.session), [fresh])
+  const [name, ...others] = new Set(items.map(item => item.from?.agent.name))
+  const by = name && !others.length ? `from ${name}` : 'from agents'
+  return <Suggested items={items} where={by} by={by} isMixed={others.length > 0} />
+}
+
+function Suggested({ items, where, by, isMixed = false }: { items: readonly FactorySuggestion[]; where: string; by?: string; isMixed?: boolean }) {
   const requirements = useStore(s => s.requirements)
   const blueprints = useStore(s => s.blueprints)
   const workOrders = useStore(s => s.workOrders)
@@ -88,7 +101,7 @@ export function SuggestionBox({ session }: { session: string }) {
   const { busy, note, press } = useDecide()
   const rows = useMemo(() => {
     const records = { requirements, blueprints, workOrders, testCases: undefined }
-    return all.filter(item => item.session === session && item.state === 'open').toSorted((a, b) => a.at.localeCompare(b.at)).map((suggestion): RowData => {
+    return items.map((suggestion): RowData => {
       const record = suggestion.of ? records[COLLECTION[suggestion.kind]]?.find(one => one.id === suggestion.of) : null
       const text = record && { title: record.title, body: record.body ?? [], criteria: 'criteria' in record ? record.criteria ?? [] : [] }
       return {
@@ -97,7 +110,7 @@ export function SuggestionBox({ session }: { session: string }) {
         stale: text ? openChanges(text, [suggestion]).filter(item => item.fit === 'stale').length : outdated(suggestion.record?.checks ?? [], id => requirements?.find(one => one.id === id)) ? 1 : 0,
       }
     })
-  }, [all, session, requirements, blueprints, workOrders])
+  }, [items, requirements, blueprints, workOrders])
   const list = useRef<HTMLUListElement>(null)
   const decided = useRef<number | null>(null)
   useEffect(() => {
@@ -112,18 +125,18 @@ export function SuggestionBox({ session }: { session: string }) {
   if (!rows.length) return note && <p className="fac-sug-note" role="status">{note}</p>
   const away = awayFrom(rows[0]!.suggestion)
   const every = (decision: Decision) => press(decision, rows.map(row => askOf(decision, row.suggestion)))
-  const scope = `all ${counted(total, 'suggestion', 'suggestions')} in this chat`
+  const scope = `all ${counted(total, 'suggestion', 'suggestions')} ${where}`
   return (
-    <section className="fac-sug" aria-label="Suggestions in this chat">
+    <section className="fac-sug" aria-label={`Suggestions ${where}`}>
       <header className="fac-sug-head">
         <Button kind="ghost" size="sm" className="fac-sug-fold" aria-expanded={!folded} onClick={() => setFolded(now => !now)}>
-          <Icon name="chevronDown" size={12} />{counted(total, 'suggestion', 'suggestions')}
+          <Icon name="chevronDown" size={12} /><span className="fac-sug-total">{[counted(total, 'suggestion', 'suggestions'), by].filter(Boolean).join(' ')}</span>
         </Button>
         {away && <Button size="sm" to={away}>Open in the Factory</Button>}
         {!away && <Button kind="ghost" size="sm" disabled={busy} aria-label={`Reject ${scope}`} onClick={() => void every('reject')}>Reject all</Button>}
         {!away && rows.some(fits) && <Button size="sm" disabled={busy} aria-label={`Accept ${scope}`} onClick={() => void every('accept')}>Accept all</Button>}
       </header>
-      {!folded && <ul ref={list} className="fac-sug-rows">{rows.map((row, i) => <Row key={row.suggestion.id} row={row} busy={busy} press={(decision, items) => { decided.current = i; return press(decision, items) }} />)}</ul>}
+      {!folded && <ul ref={list} className="fac-sug-rows">{rows.map((row, i) => <Row key={row.suggestion.id} row={row} author={isMixed ? row.suggestion.from?.agent.name : undefined} busy={busy} press={(decision, items) => { decided.current = i; return press(decision, items) }} />)}</ul>}
       {note && <p className="fac-sug-note" role="status">{note}</p>}
     </section>
   )
@@ -134,11 +147,11 @@ function awayFrom({ kind, project }: FactorySuggestion): string | null {
   return otherAddress(list) ? list : null
 }
 
-function Row({ row, busy, press }: { row: RowData; busy: boolean; press: (decision: Decision, items: DecideAsk[]) => Promise<void> }) {
+function Row({ row, author, busy, press }: { row: RowData; author: string | undefined; busy: boolean; press: (decision: Decision, items: DecideAsk[]) => Promise<void> }) {
   const { suggestion, title, key, count, stale } = row
   const { kind } = suggestion
   const choose = (decision: Decision) => void press(decision, [askOf(decision, suggestion)])
-  const what = key ? `${counted(count, 'change', 'changes')} to ${title}` : `new ${KINDS[kind].name.toLowerCase()} ${title}`
+  const what = `${key ? `${counted(count, 'change', 'changes')} to` : `new ${KINDS[kind].name.toLowerCase()}`} ${title}${author ? ` from ${author}` : ''}`
   const away = awayFrom(suggestion)
   const to = key ? recordPath(kind, key) : away
   const open = () => to ? navigate(to) : openDialog(close => <NewRecordDialog suggestion={suggestion} close={close} decide={decision => { close(); choose(decision) }} />)
@@ -147,6 +160,7 @@ function Row({ row, busy, press }: { row: RowData; busy: boolean; press: (decisi
       <Button kind="ghost" className="fac-sug-open" onClick={open} title={title}>
         <Icon name={ICON[kind]} size={14} />
         <span className="fac-sug-title">{title}</span>
+        {author && <span className="fac-sug-by"><span className="sr-only">from </span>{author}</span>}
         <span className="fac-sug-count">{stale === count ? <>Outdated{!key && <span className="sr-only"> {KINDS[kind].name.toLowerCase()}</span>}</> : !key ? <>New<span className="sr-only"> {KINDS[kind].name.toLowerCase()}</span></> : stale ? `${stale} of ${count} outdated` : <>{count}<span className="sr-only"> {plural.select(count) === 'one' ? 'change' : 'changes'}</span></>}</span>
       </Button>
       {!away && <span className="fac-sug-acts">

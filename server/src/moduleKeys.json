@@ -180,8 +180,8 @@
   "machines/own-sources.ts": {
     "`machines:source:${row.id}:${randomUUID()}`": []
   },
-  "mcp/tools/undo.ts": {
-    "`${key}:${batch.length}`": []
+  "mcp/call.ts": {
+    "`mcp:${grant.id}:${request_id}`": []
   },
   "runs/hubMove.ts": {
     "`runs:hub-move:${to}:${settings.rev}`": []

@@ -5,11 +5,12 @@ import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines, mayUseComputer } from '../machines/index.ts'
 import { runs } from '../runs/index.ts'
-import { workspace } from '../workspace/index.ts'
+import { workspace, type Policy } from '../workspace/index.ts'
 import { createActions, type FactoryHandle } from './actions/index.ts'
 import type { Actor } from './actor.ts'
 import { createAgentLane } from './agent.ts'
 import { createAgentTests } from './agentTests.ts'
+import { authorshipOf } from './agentSteps.ts'
 import { attemptFields, createAttemptReader, createAttempts, createStarts } from './attempts.ts'
 import { createBlueprints } from './blueprints.ts'
 import type { Factory, Lane } from './context.ts'
@@ -43,6 +44,8 @@ const FROZEN = ['id', 'key', 'project', 'createdAt'] as const
 const FACTS = ['factoryRevisions', 'workReviews', 'specProposals', 'guidanceNotes', 'workDeliveries', 'factorySuggestions'] as const
 const KEYED = ['testCases', 'feedback', 'feedbackThemes'] as const
 
+const MARKS: NonNullable<Policy['marks']> = { outside: ({ outside }) => outside === true }
+
 export const factory: Module<FactoryHandle> = {
   name: 'factory',
   migrations: new URL('./migrations/', import.meta.url),
@@ -53,8 +56,8 @@ export const factory: Module<FactoryHandle> = {
     const signedIn = use(identity)
     const store = createStore(platform, records, signedIn.opensOwn)
     const revisions = createRevisions(platform, store)
-    records.policy('requirements', { owner: 'factory', reads: 'place', serverCreated: true, openWhile: factoryOn, written: savedVersions({ platform, revisions }, 'requirement'), serverOwnedFields: [...FROZEN, 'revision', 'revisionMark'] })
-    records.policy('blueprints', { owner: 'factory', reads: 'place', serverCreated: true, openWhile: factoryOn, written: savedVersions({ platform, revisions }, 'blueprint'), serverOwnedFields: [...FROZEN, 'revision', 'revisionMark', 'approved', 'read'] })
+    records.policy('requirements', { owner: 'factory', reads: 'place', serverCreated: true, openWhile: factoryOn, written: savedVersions({ platform, revisions }, 'requirement'), derived: authorshipOf, marks: MARKS, words: ({ title, body, criteria }) => ({ title, body, criteria }), serverOwnedFields: [...FROZEN, 'agentWords', 'revision', 'revisionMark', 'createdBy', 'textBy'] })
+    records.policy('blueprints', { owner: 'factory', reads: 'place', serverCreated: true, openWhile: factoryOn, written: savedVersions({ platform, revisions }, 'blueprint'), derived: authorshipOf, marks: MARKS, words: ({ title, body }) => ({ title, body }), serverOwnedFields: [...FROZEN, 'agentWords', 'revision', 'revisionMark', 'approved', 'read', 'createdBy', 'textBy'] })
     async function removeOrderWork(tx: Tx, accountId: AccountId, ids: readonly string[], removed: 'project' | 'order' = 'order') {
       if (!ids.length) return
       await work.removeOrderWork(tx, accountId, ids, removed)
@@ -72,7 +75,9 @@ export const factory: Module<FactoryHandle> = {
       removed: removeOrderWork,
       history: data => data['githubIssue'] ? { ...data, githubIssue: issueLink(data['githubIssue']) } : data,
       derived: data => ({ ...stageOfText(data), ...lineOfText(data) }),
-      serverOwnedFields: [...FROZEN, 'ready', 'canceledAt', 'pins', 'stage', 'attempts', 'latestAttempt', 'acceptedAttempt', 'latestDelivery', 'parent', 'blockedBy', 'from', 'githubIssue', 'tests', 'line', 'lineEnded', 'fits', 'continuesResolution'],
+      marks: MARKS,
+      words: ({ title, body, outOfScope, criteria }) => ({ title, body, outOfScope, criteria }),
+      serverOwnedFields: [...FROZEN, 'agentWords', 'createdBy', 'ready', 'readyBy', 'canceledAt', 'canceledBy', 'pins', 'stage', 'attempts', 'latestAttempt', 'acceptedAttempt', 'latestDelivery', 'parent', 'blockedBy', 'from', 'githubIssue', 'tests', 'line', 'lineEnded', 'fits', 'continuesResolution'],
     })
     for (const collection of KEYED) records.policy(collection, { owner: 'factory', reads: 'place', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN] })
     records.policy('factoryPhases', { owner: 'factory', reads: 'place', openWhile: factoryOn })
