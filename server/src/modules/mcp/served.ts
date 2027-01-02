@@ -55,8 +55,8 @@ export function createServed({ db }: Pick<Platform, 'db'>, grants: Pick<GrantsHa
 
     async sweep() {
       await db.query(`delete from mcp_served where served_at <= clock_timestamp() - ${KEPT}`)
-      const { rows } = await db.query<{ grant_id: Grant['id'] }>('select distinct grant_id from mcp_served')
-      for (const { grant_id: connection } of rows) {
+      const { rows } = await db.query<{ grant_id: Grant['id']; account_id: Grant['workspace'] }>('select distinct grant_id, account_id from mcp_served')
+      for (const { grant_id: connection, account_id: workspace } of rows) if (grants.isOpenIn(workspace)) {
         await db.tx(async tx => {
           if (!(await grants.look(tx, connection))) await tx.query('delete from mcp_served where grant_id = $1', [connection])
         })

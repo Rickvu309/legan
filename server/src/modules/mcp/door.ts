@@ -110,7 +110,7 @@ export const door: Lane = (app, { platform, grants, calls }) => {
       place.ended()
     })
     const cut = Promise.withResolvers<Sent>()
-    const end = () => cut.resolve(refusal(late.signal.aborted ? longest.late : ended.aborted ? 'This connection has ended.' : RESTARTING))
+    const end = () => cut.resolve(refusal(late.signal.aborted ? longest.late : ended.aborted && grants.isOpenIn(grant.workspace) ? 'This connection has ended.' : RESTARTING))
     cuts.addEventListener('abort', end, { once: true })
     if (cuts.aborted) end()
     try {

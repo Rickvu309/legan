@@ -220,8 +220,10 @@ export const issueTargets = ({ platform: { db, clock }, records, machines, runs 
         const { sessionId, issueId, agent, model } = run
         const state = runs.shownState(run)
         const closed = did === 'start' && await runs.search.onlyNamed(tx, scope.grant.workspace) ? ONLY_THE_PERSON : null
-        const waits = state === 'waiting_input' ? 'Waiting for an answer' : state === 'queued' ? run.queuedReason ?? 'Waiting for a computer' : null
-        const said = did !== 'stop' ? null : state === 'stopping' ? 'It is asked to stop and ends in a moment.' : isNew ? null : state === 'waiting_input' ? 'It waits for an answer and does nothing meanwhile.' : `It had already ended: ${state}.`
+        const turns = state === 'waiting_input' ? (await records.get(scope.grant.workspace, 'agentSessions', sessionId, { tx }))?.data?.runs : null
+        const isAnswered = !!turns && turns.at(-1)?.id !== id
+        const waits = isAnswered ? null : state === 'waiting_input' ? 'Waiting for an answer' : state === 'queued' ? run.queuedReason ?? 'Waiting for a computer' : null
+        const said = did !== 'stop' ? null : state === 'stopping' ? 'It is asked to stop and ends in a moment.' : isNew ? null : isAnswered ? 'It was answered already, and the thread goes on in a newer run.' : state === 'waiting_input' ? 'It waits for an answer and does nothing meanwhile.' : `It had already ended: ${state}.`
         return {
           text: [lineOf(lead, { id }, state, { own: `thread ${sessionId}` }, issueId ? { own: `issue ${issueId}` } : null, { own: [agent, model].filter(Boolean).join(' ') }), waits && factLine('waits', { own: waits }), said, closed, did === 'stop' ? null : `To follow it, wait for ${id}.`].filter(Boolean).join('\n'),
           data: { kind: 'run', id, status: shownFact(state), thread: sessionId, issue: issueId, agent, model, ...(waits && { waits }), changed: isNew, next: [id] },

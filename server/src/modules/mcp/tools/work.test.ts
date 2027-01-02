@@ -504,3 +504,16 @@ for (const source of ['carry', 'quote'] as const) test(`a new chat that takes an
   assert.deepEqual([mode, web], ['outside', false])
   assert.deepEqual((await s.runOf(run.id)).writtenBy, { by: 'connection', agent: { id, name: 'Stand-in' } })
 })
+
+test('a stop of a question that another connection answered says that the work goes on', async t => {
+  const s = await studio(t)
+  const desk = await s.computer()
+  const [one, other] = [await s.connect(s.owner), await s.connect(s.owner)]
+  await one.use('start_work', { ids: ['open'] })
+  const { id } = await s.asks(desk)
+  const next = factOf(await one.use('answer_question', { id, text: 'One' }))
+  const stop = await other.use('stop_work', { id })
+  assert.match(stop.content[0].text, /^Nothing was stopped[^]*It was answered already/)
+  assert.doesNotMatch(stop.content[0].text, /waits/)
+  assert.equal((await only(desk)).id, next['id'])
+})
