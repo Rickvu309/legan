@@ -17,7 +17,7 @@ export type Built = {
   records: WorkspaceHandle
   platform: TestPlatform
   blueprint: Blueprint
-  desk: { machineId: MachineId; claim(running?: string[], runner?: Data): Promise<RunSpec[]>; report(run: RunSpec, events: unknown[]): Promise<number> }
+  desk: { machineId: MachineId; asks(run: RunSpec, text: string): Promise<void>; claim(running?: string[], runner?: Data): Promise<RunSpec[]>; report(run: RunSpec, events: unknown[]): Promise<number> }
   pick: SourcePick
   id: string
   add(blockedBy?: string[]): Promise<string>

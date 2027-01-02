@@ -48,7 +48,7 @@ test('an answer to a build goes on with the build, is shown to its agent and to 
   factOf(await use('press', { id: order }))
   const first = await claimed()
   assert.match((await use('stop_work', { id: first.id })).content[0].text, /^This run is a build of a work order, so it can’t be stopped here\./)
-  assert.equal(await s.desk.report(first, [{ seq: 1, type: 'question', text: 'Which time zone?' }]), 200)
+  await s.desk.asks(first, 'Which time zone?')
   assert.equal((await attemptOf(1)).state, 'waiting_input')
   assert.deepEqual(await far.use('answer_question', { id: first.id, text: 'Hanoi' }), refusal(MISSING))
 

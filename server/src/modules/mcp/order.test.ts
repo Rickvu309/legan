@@ -180,7 +180,7 @@ test('answers by order and attempt keep wait on the attempt and the next run', a
   factOf(await s.start([order]))
   for (const id of [order, attempt]) {
     const run = await s.claimed()
-    assert.equal(await s.desk.report(run, [{ seq: 1, type: 'question', text: 'Which time zone?' }]), 200)
+    await s.desk.asks(run, 'Which time zone?')
     const before = factOf(await s.use('wait', { id: attempt }))
     assert.equal(before['status'], 'waiting_input')
     const next = factOf(await s.use('answer_question', { kind, id, text: 'Hanoi' }))
@@ -377,7 +377,7 @@ test('each work order write holds the connection and locks the Factory before en
   for (const [name, args] of workCalls(id)) {
     if (name === 'answer_question') {
       const run = await s.claimed()
-      assert.equal(await s.desk.report(run, [{ seq: 1, type: 'question', text: 'Which time zone?' }]), 200)
+      await s.desk.asks(run, 'Which time zone?')
     }
     steps.clear()
     factOf(await s.use(name, args))
