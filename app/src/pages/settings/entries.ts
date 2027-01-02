@@ -19,6 +19,7 @@ export const SETTINGS_GROUPS: readonly NavGroup[] = [
     { id: 'account', label: 'Profile', icon: 'sAccount', to: '/settings/account' },
     { id: 'notifications', label: 'Notifications', icon: 'sNotif', to: '/settings/notifications' },
     { id: 'appearance', label: 'Appearance', icon: 'sAppearance', to: '/settings/appearance' },
+    { id: 'connected-agents', label: 'Connected agents', icon: 'sAgents', to: '/settings/connected-agents' },
   ] },
   { group: 'Workspace', items: [
     { id: 'general', label: 'Workspace', icon: 'sGeneral', to: '/settings/workspace' },

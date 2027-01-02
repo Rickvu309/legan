@@ -1454,7 +1454,7 @@ const AUTHORIZE = '/oauth/authorize'
 const ASKED = `${AUTHORIZE}?ask=${'Ab0_-'.padEnd(43, 'x')}`
 const LONG_QUERY = '?client_id=a%20b&redirect_uri=https%3A%2F%2Fagent.example%2Fback%3Fx%3D1%26y%3D2&scope=read+act&state=' + 'a%2Fb+c%27%22~%E2%9C%93-'.repeat(200)
 
-test('the page that connects an agent answers at legan.app in every state and for anyone, may not be framed, kept, listed or named to another site, and asks the server nothing', async () => {
+test('the page that connects an agent answers at legan.app in every state and for anyone, may not be framed, kept, listed or named to another site, and is served without asking the server', async () => {
   for (const state of STATES) for (const cookie of [undefined, 'dead', 'site-token']) for (const query of ['', LONG_QUERY]) for (const method of ['GET', 'HEAD']) {
     const res = await ask(SITE + AUTHORIZE + query, { cookie, method, env: settings(state) })
     assert.deepEqual([res.status, res.headers.get('location'), kindOf(await res.text())], [200, null, 'consent'], `${state}, ${cookie}, ${method}`)

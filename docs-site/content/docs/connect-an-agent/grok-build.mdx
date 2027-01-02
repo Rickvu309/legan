@@ -1,0 +1,39 @@
+---
+title: Connect Grok Build
+description: Let Grok Build ask Legan about work from your terminal.
+icon: agent
+waits: connections
+---
+
+Start on the computer where you use Grok Build.
+
+## Set it up
+
+<Steps>
+<Step title="Add Legan">
+
+Run this in a terminal.
+
+```bash
+grok mcp add --transport http legan https://mcp.legan.app/mcp
+```
+
+</Step>
+<Step title="Sign in">
+Start `grok`. If your browser doesn't open, enter `/mcps`, select **legan** and press <Kbd>i</Kbd> to sign in.
+</Step>
+<Step title="Choose what to share">
+In your browser, [give access in Legan](/connect-an-agent#give-access). Then return to Grok Build and ask “Which Legan projects can you see?”
+</Step>
+</Steps>
+
+## If it doesn't connect
+
+In `/mcps`, press <Kbd>r</Kbd> to refresh the list. Check the address for **legan** and press <Kbd>i</Kbd> again.
+
+## See also
+
+<Cards>
+<Card title="Levels and limits" href="/connect-an-agent/levels-and-limits" icon="agent">Choose what the agent may do.</Card>
+<Card title="Connected agents" href="/connect-an-agent#change-or-end-access" icon="link">Check actions or disconnect.</Card>
+</Cards>

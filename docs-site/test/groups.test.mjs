@@ -11,6 +11,8 @@ const [APP, FACTORY, ROUTER, BOT] = ['task', 'factory', 'router', 'bot'].map(key
 
 const under = (base, names) => names.map(name => `${base}/${name}`)
 
+const connections = ['/connect-an-agent', ...under('/connect-an-agent', ['claude-code', 'codex', 'grok-build', 'cursor', 'chatgpt', 'claude-ai', 'levels-and-limits'])]
+
 const PAGES = {
   docs: [
     ['Start', ['/', '/get-started/quickstart', ...under('/how-it-works', ['what-legan-is', 'how-the-products-fit', 'how-it-fits-together', 'stages'])]],
@@ -18,6 +20,7 @@ const PAGES = {
     [FACTORY, ['/software-factory', ...under('/software-factory', ['quickstart', 'find-your-way', 'write-a-requirement', 'write-a-blueprint', 'work-with-the-agent', 'make-a-work-order', 'get-a-computer-ready', 'build-a-work-order', 'review-and-accept', 'deliver-a-pull-request', 'test-the-work', 'collect-feedback', 'what-a-build-can-do', 'when-a-build-fails'])]],
     [ROUTER, ['/get-started/connect-your-computer', ...under('/your-computer', ['install', 'rented-machine', 'claude-code-and-codex', 'grok-build', 'hub', 'what-runs-where']), '/software-factory/use-an-account-on-another-computer', '/your-computer/troubleshooting']],
     [BOT, under('/channels', [...(OPEN.conversation ? ['your-conversation'] : []), 'email', 'telegram'])],
+    ...(OPEN.connections ? [['Connect an agent', connections]] : []),
     ['Admin and access', under('/admin', ['workspace', 'people', 'importing'])],
     ['Resources', under('/resources', ['new-address', 'changelog', 'keyboard-shortcuts', 'support'])],
   ],
@@ -36,7 +39,7 @@ const PAGES = {
   ],
 }
 
-const ADDED = ['/product/sub-agents', '/software-factory/quickstart', '/how-it-works/how-the-products-fit', '/how-it-works/stages', '/your-computer/hub', '/your-computer/rented-machine', '/your-computer/grok-build', '/channels/your-conversation']
+const ADDED = [...connections, '/product/sub-agents', '/software-factory/quickstart', '/how-it-works/how-the-products-fit', '/how-it-works/stages', '/your-computer/hub', '/your-computer/rented-machine', '/your-computer/grok-build', '/channels/your-conversation']
 const published = Object.values(PAGES).flat().flatMap(([, urls]) => urls).filter(url => !ADDED.includes(url))
 
 const groupsOf = (nodes, title = null) => {

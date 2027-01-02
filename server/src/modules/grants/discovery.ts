@@ -1,7 +1,5 @@
 import type { Lane } from './parts.ts'
-import type { Level } from './store.ts'
-
-const LEVELS = ['read', 'suggest', 'act', 'full'] as const satisfies readonly Level[]
+import { LEVELS } from './store.ts'
 
 export const discovery: Lane = (app, { platform, address }) => {
   if (!address) return

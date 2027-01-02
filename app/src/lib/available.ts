@@ -64,7 +64,7 @@ export const hiddenPath = (path: string): boolean => (Object.entries(NO_SERVER) 
 
 const ACCOUNT_PAGES = [
   '/members', '/person', '/invitation', '/invitations', '/teams',
-  '/settings/preferences', '/settings/account', '/settings/notifications', '/settings/appearance',
+  '/settings/preferences', '/settings/account', '/settings/notifications', '/settings/appearance', '/settings/connected-agents',
   '/settings/workspace', '/settings/teams', '/settings/import', '/settings/security', '/settings/audit', '/settings/billing',
   '/settings/factory', '/settings/documents', '/settings/agents',
 ] as const

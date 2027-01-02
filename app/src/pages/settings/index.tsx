@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import type { ComponentProps } from 'react'
 import './icons.ts'
 import './settings.css'
@@ -19,6 +19,8 @@ import { Labels, openLabel } from './labels.tsx'
 import { Templates, EditTemplate } from './templates.tsx'
 import { Connections, Gmail } from './connections.tsx'
 import { Agents, AgentSetup } from './agents.tsx'
+import { askAddress, learnAddress, useAgentAddress, useListed } from './agentConnections.ts'
+import { ConnectedAgents } from './connectedAgents.tsx'
 import { ComputerRows, ComputerSettings, ComputerState, ModelsAndPermissions } from './computers.tsx'
 import { SharedComputers } from './sharedList.tsx'
 import { MySources } from './mySources.tsx'
@@ -58,6 +60,8 @@ const trackApp = () => {
 trackApp()
 onRoute(trackApp)
 const back = () => backTo(getState(), lastApp, cameFromFactory(document.referrer))
+
+const CONNECTED = 'connected-agents'
 
 function activeNav(path: string): string {
   const [, area, section, id] = path.split('/')
@@ -133,9 +137,11 @@ function SettingsSidebar() {
   const [q, setQ] = useState('')
   const nav = useRef<HTMLElement>(null)
   const help = usePopover<HTMLButtonElement>()
-  const cur = activeNav(useRoute().path)
+  const { path } = useRoute()
+  const cur = activeNav(path)
+  const connects = useListed(path, cur === CONNECTED)
   const t = q.trim().toLowerCase()
-  const groups = filterGroups(shownGroups(SETTINGS_GROUPS, { workspace, officeClosed }), t, builds)
+  const groups = filterGroups(shownGroups(SETTINGS_GROUPS, { workspace, officeClosed }).map(g => connects ? g : { ...g, items: g.items.filter(i => i.id !== CONNECTED) }), t, builds)
   useLayoutEffect(() => {
     const list = nav.current, item = list?.querySelector<HTMLElement>('[aria-current=page]')
     if (!item || !list) return
@@ -159,16 +165,28 @@ function SettingsSidebar() {
 
 actions.sidebars['settings'] = SettingsSidebar
 
-function Body({ section, id, query }: { section: string | undefined; id: string | undefined; query: Record<string, string> }) {
+const closed = () => learnAddress(null)
+
+function ConnectedPage({ panel }: { panel: RefObject<HTMLDivElement | null> }) {
+  const address = useAgentAddress()
+  if (!address) return <div aria-busy="true" />
+  if (address !== 'failed') return <ConnectedAgents address={address} panel={panel} onClosed={closed} />
+  return <EmptyState title="Couldn’t load this page" text="Check your connection, then try again." action={<Button onClick={askAddress}>Try again</Button>} />
+}
+
+function Body({ section, id, query, panel }: { panel: RefObject<HTMLDivElement | null>; section: string | undefined; id: string | undefined; query: Record<string, string> }) {
   const imports = useStore(s => mayOpen('import', s))
   const connects = useStore(s => mayOpen('connections', s))
   const factory = useStore(s => mayOpen('factory', s))
-  switch (section === 'import' && !imports ? 'none' : section) {
+  const agents = useAgentAddress()
+  const isClosed = (section === 'import' && !imports) || (section === CONNECTED && agents === null)
+  switch (isClosed ? 'none' : section) {
     case undefined: return <Overview />
     case 'preferences': return <Preferences />
     case 'appearance': return <Appearance />
     case 'notifications': return <Notifications />
     case 'account': return <Account />
+    case CONNECTED: return <ConnectedPage panel={panel} />
     case 'workspace': return <Workspace openDelete={id === 'delete'} />
     case 'teams': return id && <TeamSettings id={id} />
     case 'labels': return <Labels />
@@ -200,7 +218,7 @@ function Settings({ params, query, path }: RouteProps) {
   useHotkey('escape', () => navigate(up!), { enabled: !!up })
   const { PageBoundary } = actions
   const at = path + '?' + new URLSearchParams(query).toString()
-  const body = <Body key={at} section={section} id={id} query={query} />
+  const body = <Body key={at} section={section} id={id} query={query} panel={panel} />
   return (
     <Frame className="s-app" sidebar={<SettingsSidebar />}>
       <Panel className="s-main" bodyClassName="s-panel" bodyRef={panel}

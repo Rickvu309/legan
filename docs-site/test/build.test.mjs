@@ -12,6 +12,7 @@ import { readContent } from '../src/tree/tree.mjs'
 const dist = join(import.meta.dirname, '../dist')
 const savedDist = join(import.meta.dirname, '../.dist-build-test-saved')
 const waiting = readContent(join(import.meta.dirname, '../content')).filter(({ frontmatter }) => frontmatter?.waits)
+const addressOf = path => path.replace(/^docs\//, '').replace(/(\/index)?\.mdx$/, '')
 let reusedProductionDist = false
 
 after(() => {
@@ -91,7 +92,7 @@ test('the build renders every page as a full document', async () => {
 test('an opened page is in the sidebar, the search, the sitemap and the Markdown forms', () => {
   assert.ok(waiting.length > 0)
   for (const { path, frontmatter } of waiting) {
-    const address = path.replace(/^docs\//, '').replace(/\.mdx$/, '')
+    const address = addressOf(path)
     const files = filesNaming(frontmatter.title)
     for (const name of ['index.html', 'llms.txt', 'llms-full.txt', `${address}.md`, `${address}/index.html`]) assert.ok(files.includes(name), `${name} does not name ${frontmatter.title}`)
     assert.ok(files.some(name => name.startsWith('pagefind/fragment/')), `search does not find ${frontmatter.title}`)
@@ -142,7 +143,7 @@ test('a production build has no kitchen sink and nothing that waits', async () =
   assert.ok(!existsSync(join(dist, 'shots/kit--sample-window-light.webp')))
   assert.equal(existsSync(join(dist, 'shots/pages-subagents--at-work-still-light.webp')), OPEN.subagents)
   for (const { path, frontmatter } of waiting.filter(({ frontmatter }) => !OPEN[frontmatter.waits])) {
-    assert.deepEqual(filesNaming(path.split('/').at(-1).replace(/\.mdx$/, '')), [])
+    assert.deepEqual(filesNaming(addressOf(path)), [])
     assert.deepEqual(filesNaming(frontmatter.title), [])
   }
 })

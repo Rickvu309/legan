@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import { testSignIn } from './modules/identity/index.ts'
 import type { RunSpec } from './modules/machines/index.ts'
@@ -12,7 +13,7 @@ const OTHER = { document: 'Plain page', chat: 'Plain talk', issue: 'Plain issue'
 const WORDS = Object.values(MARKED)
 
 const two = await twoAccounts()
-const { app, platform, fresh, first, second, send } = two
+const { app, direct, platform, fresh, first, second, send } = two
 platform.config.invitesOpenFor = 'all'
 
 const paragraph = (text: string) => [{ id: 'b1', type: 'p', text }]
@@ -51,6 +52,20 @@ async function sample(who: Person, words: typeof MARKED) {
   await ok('POST', '/sync/mutations', { mutations: [{ mutationId: at('change'), collection: 'issues', id: at('issue'), op: 'put', data: { title: words.issue, description: words.issue, project: at('portal'), status: 'todo', team: null, priority: 'none', assignee: null, creator: null, labels: [] } }] })
   await put('documents', at('plan'), { title: words.document, body: paragraph(words.document) })
   ids['file'] = (await ok<{ id: string }>('POST', '/files', notes(words.file), { 'idempotency-key': at('upload') })).id
+  const registered = await direct.request('/oauth/register', { method: 'POST', body: JSON.stringify({ client_name: 'Agent', redirect_uris: ['https://agent.example.com/cb'] }) })
+  const { client_id } = (await registered.json()) as { client_id: string }
+  const verifier = 'v'.repeat(43)
+  const query = new URLSearchParams({ response_type: 'code', client_id, redirect_uri: 'https://agent.example.com/cb', code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256' })
+  const opened = async () => {
+    const { ask } = await ok<{ ask: string }>('POST', '/grants/ask', { query: `${query}` })
+    await ok('POST', '/grants/open', { ask })
+    return ask
+  }
+  const { to } = await ok<{ to: string }>('POST', '/grants/answer', { ask: await opened(), choice: { workspace: who.accountId, level: 'act', projects: [at('portal')], repositories: [] } })
+  const token = await direct.request('/oauth/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: `${new URLSearchParams({ grant_type: 'authorization_code', client_id, code: new URL(to).searchParams.get('code') ?? '', code_verifier: verifier })}` })
+  assert.equal(token.status, 200)
+  ids['connection'] = (await ok<{ connections: { id: string }[] }>('GET', '/grants/connections')).connections[0]?.id ?? ''
+  ids['ask'] = await opened()
   const rev = (await all('documents')).find(({ id }) => id === at('plan'))?.rev
   await ok('POST', `/documents/${at('plan')}/save`, { requestId: fresh(), baseRev: rev, title: words.document, body: paragraph(`${words.document}, second text`), newVersion: true })
 
@@ -130,6 +145,15 @@ const WAYS = [
   way('DELETE /api/members/invitations/:id', at => ({ path: `/members/invitations/${at('invitation')}` })),
   way('PATCH /api/members/:person', at => ({ path: `/members/${at('person')}`, body: { role: 'Admin' } })),
   way('DELETE /api/members/:person', at => ({ path: `/members/${at('person')}` })),
+  way('POST /api/grants/open', at => ({ path: '/grants/open', body: { ask: at('ask') } })),
+  way('POST /api/grants/answer', at => ({ path: '/grants/answer', body: { ask: at('ask'), choice: null } })),
+  way('POST /api/grants/answer', at => ({ path: '/grants/answer', body: { ask: at('ask'), choice: { workspace: at('person'), level: 'read', projects: [at('portal')], repositories: [] } } })),
+  way('GET /api/grants', () => ({ path: '/grants' })),
+  way('GET /api/grants/connections/:id/actions', at => ({ path: `/grants/connections/${at('connection')}/actions` })),
+  way('POST /api/grants/connections/:id/undo', at => ({ path: `/grants/connections/${at('connection')}/undo`, body: { target: 'one' } })),
+  way('GET /api/grants/connections', () => ({ path: '/grants/connections' })),
+  way('PATCH /api/grants/connections/:id', at => ({ path: `/grants/connections/${at('connection')}`, body: { level: 'read', projects: 'all', repositories: 'all', seen: 'any' } })),
+  way('DELETE /api/grants/connections/:id', at => ({ path: `/grants/connections/${at('connection')}` })),
   way('GET /api/needs', () => ({ path: '/needs' })),
   way('POST /api/needs/page-error', () => ({ path: '/needs/page-error', body: { page: 'home', whole: false, kind: 'other', build: null, file: null, line: null, column: null } })),
   way('GET /api/sync/snapshot', () => ({ path: '/sync/snapshot' })),

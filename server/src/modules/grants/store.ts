@@ -3,9 +3,11 @@ import { HttpError, newId, type AccountId, type Id, type Platform, type Tx } fro
 import type { IdentityHandle } from '../identity/index.ts'
 import { accessHolds, codeTurn, GRACE_MS, refreshTurn } from './turns.ts'
 
-export type Level = 'read' | 'suggest' | 'act' | 'full'
+export const LEVELS = ['read', 'suggest', 'act', 'full'] as const
+export type Level = (typeof LEVELS)[number]
 
 export type Grant = {
+  factory?: true
   id: Id<'grant'>
   workspace: AccountId
   person: AccountId
@@ -62,10 +64,12 @@ export const grantOf = (row: GrantRow): Grant => ({
   repositories: row.repositories ?? 'all',
 })
 
-export async function lockGrant(tx: Tx, id: string): Promise<GrantRow | null> {
-  const { rows } = await tx.query<GrantRow>(`select ${GRANT} from grants_grants g where g.id = $1 for no key update`, [id])
+export async function readGrant(tx: Tx, id: string, lock: '' | 'for no key update' = ''): Promise<GrantRow | null> {
+  const { rows } = await tx.query<GrantRow>(`select ${GRANT} from grants_grants g where g.id = $1 ${lock}`, [id])
   return rows[0] ?? null
 }
+
+export const lockGrant = (tx: Tx, id: string): Promise<GrantRow | null> => readGrant(tx, id, 'for no key update')
 
 export async function endGrant(tx: Tx, id: string, now: Date): Promise<void> {
   await tx.query('update grants_grants set ended_at = $2 where id = $1 and ended_at is null', [id, now])
@@ -85,7 +89,7 @@ async function issue(tx: Tx, grant: GrantRow, generation: number, now: Date): Pr
 export type Store = {
   ask(asked: Asked, challenge: string): Promise<string>
   openAsk(id: string, reader: Reader): Promise<(Asked & { answered: boolean }) | null>
-  answerAsk(id: string, reader: Reader, choice: Choice | null): Promise<{ redirectUri: string; state: string | null; code: string | null } | 'answered' | null>
+  answerAsk(id: string, reader: Reader, choice: Choice | null): Promise<{ redirectUri: string; state: string | null; code: string | null } | 'answered' | 'not_member' | null>
   exchange(given: { code: string; verifier: string; clientId: string; redirectUri: string | undefined }, resource: string): Promise<Issued | null>
   refresh(given: { token: string; clientId: string }, resource: string): Promise<Issued | null>
   byAccess(token: string, resource: string): Promise<Grant | null>
@@ -93,7 +97,7 @@ export type Store = {
   sweep(): Promise<void>
 }
 
-export function createStore({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 'log'>, identity: Pick<IdentityHandle, 'workspaceToStore'>): Store {
+export function createStore({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 'log'>, identity: Pick<IdentityHandle, 'workspaceToStore' | 'isReaderIn'>): Store {
   return {
     async ask({ clientId, agent, redirectUri, resource, level, state }, challenge) {
       if (!CHALLENGE.test(challenge)) throw new HttpError(400, 'invalid_request', 'The code challenge must be 43 letters, digits, - or _.')
@@ -109,7 +113,7 @@ export function createStore({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
     async openAsk(id, { workspace, person }) {
       const { rows: [row] } = await db.query<AskRow>(
         `update grants_asks set account_id = $2, person_id = $3
-         where ask_hash = $1 and expires_at > $4 and (person_id is null or (account_id = $2 and person_id = $3))
+         where ask_hash = $1 and expires_at > $4 and (person_id is null or person_id = $3)
          returning client_id, agent, redirect_uri, resource, level, state, answered_at`,
         [sha256(id), workspace, person, clock.now()],
       )
@@ -120,16 +124,19 @@ export function createStore({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
       return db.tx(async tx => {
         const { rows: [ask] } = await tx.query<AskRow>(
           `select client_id, agent, redirect_uri, resource, challenge, state, expires_at, answered_at from grants_asks
-           where ask_hash = $1 and account_id = $2 and person_id = $3 for update`,
-          [sha256(id), workspace, person],
+           where ask_hash = $1 and person_id = $2 for update`,
+          [sha256(id), person],
         )
         const now = clock.now()
         if (!ask || ask.expires_at <= now) return null
         if (ask.answered_at) return 'answered'
+        if (choice) {
+          for (const account of new Set([workspace, person])) if ((await identity.workspaceToStore(tx, account)) === 'erased') return null
+          if (!(await identity.isReaderIn(tx, { workspace, person }, { held: true }))) return 'not_member'
+        }
         await tx.query('update grants_asks set answered_at = $2 where ask_hash = $1', [sha256(id), now])
         const back = { redirectUri: ask.redirect_uri, state: ask.state }
         if (!choice) return { ...back, code: null }
-        for (const account of new Set([workspace, person])) if ((await identity.workspaceToStore(tx, account)) === 'erased') return null
         const [grant, code] = [newId('grant', now.getTime()), newSecret()]
         await tx.query(
           `insert into grants_grants (id, account_id, person_id, client_id, agent, resource, level, projects, repositories, created_at)

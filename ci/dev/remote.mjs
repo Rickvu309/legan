@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { setTimeout as pause } from 'node:timers/promises'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -185,11 +186,36 @@ export function elapsed(run, record = {}) {
 export const duration = seconds => seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m${String(seconds % 60).padStart(2, '0')}s`
 
 const stateFile = root => join(root, '.legan', 'remote', 'runs.json')
-const readRecords = root => existsSync(stateFile(root)) ? JSON.parse(readFileSync(stateFile(root), 'utf8')) : []
-function saveRecord(root, record) {
-  const records = readRecords(root).filter(r => r.id !== record.id)
+function readRecords(root) {
+  const path = stateFile(root)
+  if (!existsSync(path)) return []
+  const text = readFileSync(path, 'utf8')
+  const end = text.indexOf('\n]\n')
+  return JSON.parse(end < 0 ? text : text.slice(0, end + 2))
+}
+
+async function saveRecord(root, record) {
   mkdirSync(join(root, '.legan', 'remote'), { recursive: true })
-  writeFileSync(stateFile(root), `${JSON.stringify([...records, record].slice(-50), null, 2)}\n`)
+  const path = stateFile(root)
+  const lock = path + '.lock'
+  for (let tries = 0; ; tries++) {
+    try {
+      mkdirSync(lock)
+      break
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error
+      if (tries >= 100) throw new Stop(1, `Run ${record.id} is on GitHub but its history is locked. Check for a stopped writer at ${lock}. Read the run with remote --status --run ${record.id}.`)
+      await pause(25)
+    }
+  }
+  try {
+    const records = readRecords(root).filter(r => r.id !== record.id)
+    const next = join(lock, 'next')
+    writeFileSync(next, `${JSON.stringify([...records, record].slice(-50), null, 2)}\n`)
+    renameSync(next, path)
+  } finally {
+    rmSync(lock, { recursive: true, force: true })
+  }
 }
 
 function commitOf({ git }, includeDirty) {
@@ -381,7 +407,7 @@ async function follow(t, io, values, record) {
       result.report = files.report
       const dropped = await dropping
       result.refNote = dropped?.note ?? null
-      saveRecord(t.root, { ...record, dropped: record.dropped || Boolean(dropped?.done), conclusion: run.conclusion, seconds })
+      await saveRecord(t.root, { ...record, dropped: record.dropped || Boolean(dropped?.done), conclusion: run.conclusion, seconds })
     }
     return result
   }
@@ -429,7 +455,7 @@ export async function runRemote(target, values, io) {
   const { id } = found
   const url = found.url ?? (await readRun(t, id)).html_url
   const record = { id, url, task: target.task, label, sha, ref, branch, request, started, ...(copies > 1 ? { copies } : {}) }
-  saveRecord(t.root, record)
+  await saveRecord(t.root, record)
   if (values['no-wait']) return { ...record, status: 'queued', code: 0, started: true }
   if (!values.json) io.out(`run     ${url}`)
   return { ...await follow(t, io, { ...values, wait: true }, record), root: t.root }

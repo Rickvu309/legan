@@ -2,7 +2,7 @@
 
 Parts of other projects that are copied into this repository. Each keeps its own licence, printed here in full.
 
-Packages that a lock file installs are not copied here. The app's build prints the licence of each package that reaches a browser in `/assets/app/licences.txt`, which Settings links. The packages that draw PDFs on the server are named at the end of this file.
+Packages that a lock file installs are not copied here. The app's build prints the licence of each package that reaches a browser in `/assets/app/licences.txt`, which Settings links. The packages that draw PDFs on the server, and those that speak the Model Context Protocol, are named at the end of this file.
 
 To add a part, write a `##` heading with the project's name, then its address, the commit, Legan's file paths, the copyright line and the full licence text.
 
@@ -688,3 +688,16 @@ If the Work includes a "NOTICE" text file as part of its distribution, then any 
 
 END OF TERMS AND CONDITIONS
 ```
+
+## Model Context Protocol server and the packages it brings
+
+The lock file `server/bun.lock` installs these. They speak the protocol with outside agents on the server, unchanged.
+
+**Apache License 2.0**, printed above for `brotli`, and for the parts whose authors have not agreed to the change of licence the **MIT License**, printed above for `pdfkit`:
+
+- `@modelcontextprotocol/server` 2.4.0: Copyright (c) 2024-2025 Model Context Protocol a Series of LF Projects, LLC.
+- `@modelcontextprotocol/core` 2.4.0: Copyright (c) 2024-2025 Model Context Protocol a Series of LF Projects, LLC.
+
+**MIT License**, printed above for `pdfkit`:
+
+- `zod` 4.6.7: Copyright (c) 2025 Colin McDonnell
