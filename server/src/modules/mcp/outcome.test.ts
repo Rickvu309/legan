@@ -5,7 +5,7 @@ import type { FactKind, Outcome } from './types.ts'
 
 const record = { kind: 'issue', id: 'LEG-1', before: 1, after: 2 }
 const facts: Record<string, FactKind> = { state: ['open', 'done'], of: 'id', count: 'number', isNew: 'boolean' }
-const TITLES = ['発売準備の計画をまとめる', 'The launch of the new site']
+const TITLES = ['Lập kế hoạch phát hành', 'The launch of the new site']
 
 test('an outcome with known kinds, ids, revisions and declared facts is kept as it is', () => {
   const outcome: Outcome = { records: [record, { kind: 'work_order', id: `wor_${'A'.repeat(124)}`, before: null, after: null }], facts: { state: 'open', of: 'r:1.a-b_c', count: 2.5, isNew: false } }
@@ -14,7 +14,7 @@ test('an outcome with known kinds, ids, revisions and declared facts is kept as 
 })
 
 test('every id that a record of a workspace may have is kept', () => {
-  for (const id of ['Đà Nẵng', '発売', 'a b', 'LEG-1', `x${'😀'.repeat(127)}`]) assert.deepEqual(checked({ records: [{ ...record, kind: 'project', id }], facts: { of: id } }, facts).records[0]?.id, id)
+  for (const id of ['Đà Nẵng', 'Phát hành', 'a b', 'LEG-1', `x${'😀'.repeat(127)}`]) assert.deepEqual(checked({ records: [{ ...record, kind: 'project', id }], facts: { of: id } }, facts).records[0]?.id, id)
 })
 
 test('a title is refused as a kind, a revision, a declared fact that is no id and a name of anything, and the fault does not repeat it', () => {

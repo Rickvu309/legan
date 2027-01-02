@@ -39,7 +39,7 @@ test('the accepted commit goes to its own branch and one pull request opens agai
 })
 
 test('any name a branch or a remote may have on GitHub works when a change is delivered or its conflict is resolved', only, async t => {
-  for (const [base, mode, remote = 'origin'] of [['release#2', 'shared'], ['日本語', 'shared', 'up\u2028stream'], ['v1+fix', 'resolve'], ['a'.repeat(201), 'resolve', '上流'], ['日本語', 'personal', 'team/a+#']]) {
+  for (const [base, mode, remote = 'origin'] of [['release#2', 'shared'], ['sửa-lỗi', 'shared', 'up\u2028stream'], ['v1+fix', 'resolve'], ['a'.repeat(201), 'resolve', 'nguồn'], ['sửa-lỗi', 'personal', 'team/a+#']]) {
     const hub = fakeGitHub(t)
     hub.git('push', '-q', 'origin', `${hub.base}:refs/heads/${base}`)
     hub.set(() => ({ base }))

@@ -34,7 +34,7 @@ async function wasSent(tx: Tx, connection: string, { what, record, version }: Ab
   return false
 }
 
-export function createServed({ db }: Pick<Platform, 'db'>, grants: Pick<GrantsHandle, 'look'>): Served {
+export function createServed({ db }: Pick<Platform, 'db'>, grants: Pick<GrantsHandle, 'isOpenIn' | 'look'>): Served {
   return {
     note: ({ workspace, person, agent }, shown) => db.tx(async tx => {
       if (!(await grants.look(tx, agent.id))) return

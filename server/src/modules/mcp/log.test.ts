@@ -488,7 +488,7 @@ test('a call that loses its hold between two parts says only that the call is ru
 
 test('a project with any id that a workspace allows is changed, and its row names it', async t => {
   const s = await setup(t)
-  for (const [n, id] of ['Đà Nẵng', '発売 1', 'x'.repeat(128)].entries()) {
+  for (const [n, id] of ['Đà Nẵng', 'Phát hành 1', 'x'.repeat(128)].entries()) {
     await s.put(s.owner, 'projects', id, { name: 'Old', team: null, members: [] })
     const answer = await s.ask(s.first, 'project', { id }, `r-${n}`)
     assert.deepEqual([answer.isError, answer.content[0].text, idIn((await s.rows())[n])], [undefined, id, id])
@@ -570,7 +570,7 @@ test('a repeat that takes a call over is renewed as its own try, with ten minute
 for (const tool of ['silent', 'returns', 'forgets', 'titled', 'named', 'early', 'unmarked', 'doubled'] as const) {
   test(`a write (${tool}) whose outcome is missing, given twice or holds a text saves nothing, and can be sent again`, async t => {
     const s = await setup(t)
-    for (const on of [s.first, s.second]) assert.ok(isFault(await s.ask(on, tool, { title: '発売準備の計画' })))
+    for (const on of [s.first, s.second]) assert.ok(isFault(await s.ask(on, tool, { title: 'Kế hoạch phát hành' })))
     assert.deepEqual([await s.made('issue'), await s.made('requirement')], [0, 0])
     const [row, ...others] = await s.rows()
     assert.deepEqual([others.length, row?.['outcome'], row?.['held_until']], [0, null, null])
