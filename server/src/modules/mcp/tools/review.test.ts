@@ -372,7 +372,7 @@ test('repeated pages of a large patch during workspace snapshots',{timeout:90000
    assert.ok(length>5000)
    samples.push([ms,length,...mem()])
  }
- await new Promise(done=>setTimeout(done,6000))
+ await new Promise(done=>setTimeout(done,30000))
  t.diagnostic('Measured: '+JSON.stringify({before,samples,after:mem()}))
 })
 const mem=()=>[process.memoryUsage().heapUsed,process.memoryUsage().rss].map(x=>Math.round(x/1048576))

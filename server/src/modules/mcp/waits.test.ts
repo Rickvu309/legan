@@ -259,7 +259,7 @@ test('workspace reads alongside signed in requests and held waits',{timeout:1200
  await Promise.all(pending)
  await listeners(d,0)
  const end=mem()
- await new Promise(done=>setTimeout(done,6000))
+ await new Promise(done=>setTimeout(done,30000))
  const after=mem()
  t.diagnostic('Measured: '+JSON.stringify({total,before,held,during,end,after,idle,busy:times.toSorted((a,b)=>a-b),again:await pages()}))
 })
