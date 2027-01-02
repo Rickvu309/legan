@@ -5,12 +5,16 @@ import { parseArgs } from 'node:util'
 import { MODEL } from './agents.mjs'
 import { Revoked, Unreachable, createApi } from './api.mjs'
 import { usage } from './command.mjs'
-import { grokProxyProblem } from './grok-account.mjs'
 import { hidesAddress } from './repos.mjs'
-import { PROGRAMS, PROTOCOLS, checkedSource, loopback, managedFor, secretsOf, speaks } from './source.mjs'
+import { PROGRAMS, PROTOCOLS, checkedSource, managedFor, secretsOf, speaks } from './source.mjs'
+
+const CHOICES = ['claude', 'codex']
+const PROGRAM_CHOICE = CHOICES.join(' or ')
+const NOT_OFFERED = `Legan can’t use that program with an AI address. Choose ${PROGRAM_CHOICE}. Nothing was saved.`
+const MOST = 20
 
 const USAGE = `Usage:
-  legan source add [--name <name>] [--address <url>] [--model <model>] [--agent claude|codex|grok]
+  legan source add [--name <name>] [--address <url>] [--model <model>] [--agent ${CHOICES.join('|')}]
                                     asks for the rest, and for the key
   legan source list
   legan source remove <name>
@@ -94,21 +98,21 @@ async function add(home, values, { print, terminal, now, managed }) {
     const known = home.readSources()
     const id = idOf(name)
     const old = known[id]
+    if (!old && Object.keys(known).length >= MOST) {
+      print(usage(`This computer already has ${MOST} AI addresses. Remove one before adding another. To see their names, run:\n  legan source list`))
+      return 1
+    }
     const usual = old?.agent ?? 'claude'
-    const agent = (values.agent?.trim() ?? await ask(`Use it with claude, codex or grok (leave it empty for ${usual}): `)).toLowerCase() || usual
-    if (!Object.hasOwn(PROGRAMS, agent)) { print('Legan works with claude, codex or grok.'); return 1 }
+    const hint = CHOICES.includes(usual) ? ` (leave it empty for ${usual})` : ''
+    const agent = values.agent ?? ((await ask(`Use it with ${PROGRAM_CHOICE}${hint}: `)).toLowerCase() || usual)
+    if (!CHOICES.includes(agent)) { print(NOT_OFFERED); return 1 }
     home.writeSources({ ...known, [id]: { agent, protocol: PROTOCOLS[agent], name, address, key, model: model || null, rev: Math.max((old?.rev ?? 0) + 1, Math.floor(now() / 1000)) } })
     print(`${old ? 'Changed' : 'Added'} “${name}”. The key is kept in ${home.sources}, with access only for your account on this computer.`)
-    if (kindOf({ address, key }) === 'key') print('Work on it costs money per use, and Legan can’t show you how much. Legan uses it only when you choose it.')
+    if (kindOf({ address, key }) === 'key') print('Work on it can cost money for each use, and Legan can’t show you how much. Legan uses it only when you choose it.')
     if (kindOf({ address, key }) === 'key') print('Whoever runs that address can read what the work sends to it.')
     if (address.startsWith('http:') && kindOf({ address, key: null }) === 'key') print('The address starts with http, so the key and the work are not encrypted on their way unless your network does it.')
     if (agent === 'codex') print('Codex needs an address that speaks OpenAI’s Responses API. One that only speaks Chat Completions doesn’t work.')
     if (managed(agent)) print(`Company settings on this computer decide which AI ${PROGRAMS[agent]} uses, so Legan sends no work to it here.`)
-    if (agent === 'grok') {
-      print('Grok Build needs an address that speaks OpenAI’s Chat Completions API, written up to the part before /chat/completions.')
-      const proxied = grokProxyProblem(address, { here: loopback(new URL(address).hostname) })
-      if (proxied) print(proxied)
-    }
     return 0
   } catch (error) {
     print(error.message)
@@ -123,6 +127,10 @@ export async function sourceCommand(home, args, { print, terminal = askOn, now =
   if (values === null || (action === 'add' && name)) { print(KEY_OUTSIDE); print(usage(USAGE)); return 64 }
   if (process.platform === 'win32') { print('Legan uses an AI address with a key on Linux and macOS only.'); return 1 }
   if (action === 'add') {
+    if (values.agent !== undefined) {
+      values.agent = values.agent.trim().toLowerCase()
+      if (!CHOICES.includes(values.agent)) { print(NOT_OFFERED); return 1 }
+    }
     const reason = await keptOut(home, api)
     if (reason) { print(reason); return 1 }
     return add(home, values, { print, terminal, now, managed })

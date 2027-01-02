@@ -43,8 +43,42 @@ test('a source is added by its name, address, key and model, and the report has 
   assert.equal(statSync(join(home.sources, 'list.json')).mode & 0o777, 0o600)
   await say(['list'])
   assert.ok(lines.includes('My gateway  ai.example.net  big-model  Claude Code'))
-  assert.ok(lines.some(line => /costs money per use/.test(line)) && lines.some(line => /can read what the work sends/.test(line)))
+  assert.ok(lines.some(line => /can cost money for each use/.test(line)) && lines.some(line => /can read what the work sends/.test(line)))
   assert.ok(!lines.join('\n').includes(KEY))
+})
+
+test('the address command offers only the programs that take an address', UNIX, async t => {
+  const { say, lines, report } = setup(t)
+  assert.equal(await say([]), 64)
+  assert.match(lines.at(-1), /--agent claude\|codex/)
+  assert.doesNotMatch(lines.at(-1), /grok/i)
+  const prompts = []
+  const answers = ['Desk', ADDRESS, KEY, 'big', 'grok']
+  const terminal = () => ({ ask: async question => { prompts.push(question); return answers.shift() }, close() {} })
+  assert.equal(await say(['add', '--agent', 'grok'], [], { terminal }), 1)
+  assert.deepEqual(prompts, [])
+  assert.match(lines.at(-1), /Choose claude or codex/)
+  assert.equal(await say(['add'], [], { terminal }), 1)
+  assert.match(prompts.at(-1), /claude or codex/)
+  assert.match(lines.at(-1), /Choose claude or codex/)
+  assert.doesNotMatch([...lines, ...prompts].join(' '), /grok/i)
+  assert.deepEqual(report(), [])
+})
+
+test('at twenty addresses a person can change a key or remove one to make room', UNIX, async t => {
+  const { say, lines, home, report } = setup(t)
+  const add = (name, key = KEY) => say(['add'], [name, ADDRESS, key])
+  for (let n = 1; n <= 20; n++) assert.equal(await add(`Desk ${n}`), 0)
+  const before = home.readSources()
+  assert.equal(await add('Extra'), 1)
+  assert.match(lines.at(-1), /20 AI addresses.*Remove one/)
+  assert.deepEqual(home.readSources(), before)
+  assert.equal(await add('desk 1', `${KEY}-new`), 0)
+  assert.equal(Object.values(home.readSources())[0].key, `${KEY}-new`)
+  assert.equal(await say(['remove', 'Desk 2']), 0)
+  assert.equal(await add('Extra'), 0)
+  assert.equal(report().length, 20)
+  assert.equal(report().at(-1).name, 'Extra')
 })
 
 test('the same name keeps its id and gets a higher number, also after it was removed', UNIX, async t => {

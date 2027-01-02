@@ -475,14 +475,19 @@ test('nothing of Grok Build takes away the report of another agent', UNIX, async
   }
 })
 
-test('an address for Grok Build is saved with its agent and protocol, and one saved for another agent keeps its own', UNIX, async t => {
+test('an older Grok Build address keeps its protocol until the person chooses another program', UNIX, async t => {
   const g = place(t)
   const home = legan(join(g.dir, 'home'))
   home.writeConfig({ server: 'https://legan.test', machineId: 'mach_1', name: 'Desk', token: 'made-up-device-token' })
   const lines = []
   const add = answers => sourceCommand(home, ['add'], { print: line => lines.push(line), api: { me: async () => ({ sources: true }) }, managed: () => null, terminal: () => ({ ask: async () => answers.shift() ?? '', close() {} }) })
-  assert.equal(await add(['Mine', 'https://ai.example.net/v1', KEY, 'big', 'grok']), 0)
-  assert.ok(lines.some(line => /Chat Completions/.test(line)))
+  assert.equal(await add(['Mine', 'https://ai.example.net/v1', KEY, 'big', 'claude']), 0)
+  const [[first, entry]] = Object.entries(home.readSources())
+  const earlier = { [first]: { ...entry, agent: 'grok', protocol: 'openai-chat' } }
+  home.writeSources(earlier)
+  assert.equal(await add(['Mine', 'https://ai.example.net/v1', KEY, 'big']), 1)
+  assert.match(lines.at(-1), /Choose claude or codex/)
+  assert.deepEqual(home.readSources(), earlier)
   assert.ok(!lines.join('\n').includes(KEY))
   assert.equal(await add(['Other', 'https://ai.example.net/v1', KEY, 'big', 'codex']), 0)
   assert.deepEqual(Object.values(home.readSources()).map(({ agent, protocol }) => [agent, protocol]), [['grok', 'openai-chat'], ['codex', 'openai-responses']])
