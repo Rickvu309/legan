@@ -608,6 +608,24 @@ test('an open pull request reports its draft, merge, review and checks, and a fa
   assert.deepEqual(hub.read().calls.map(call => call.slice(0, 2)), [['api', 'graphql']])
 })
 
+test('a look counts the comments a person could hand on, by their times only', only, async t => {
+  const hub = fakeGitHub(t)
+  await send(hub)
+  const at = minute => `2027-01-05T10:0${minute}:00.000Z`
+  const review = (minute, state, body, login = 'ada') => ({ state, submittedAt: at(minute), body, author: { login } })
+  const thread = (isResolved, ...minutes) => ({ isResolved, comments: { nodes: minutes.map(minute => ({ createdAt: at(minute), body: 'outside words' })) } })
+  hub.set(() => ({ graphql: { 1: { data: { repository: { pullRequest: {
+    reviewThreads: { nodes: [thread(false, 1), thread(true, 2)] },
+    reviews: { nodes: [review(3, 'COMMENTED', 'Old note, decided again later'), review(4, 'APPROVED', ''), review(5, 'COMMENTED', '', 'bob'), review(6, 'COMMENTED', 'Please rename it', 'bob'), review(7, 'PENDING', 'not sent yet', 'eve')] },
+    comments: { nodes: [{ createdAt: at(8) }] },
+  } } } } } }))
+  const { pullRequest } = await send(hub, { pullRequest: 1 })
+  assert.deepEqual(pullRequest.comments, [at(8), at(6), at(1)])
+  assert.doesNotMatch(JSON.stringify(pullRequest), /outside words|rename/)
+  hub.set(() => ({ graphql: {} }))
+  assert.equal((await send(hub, { pullRequest: 1 })).pullRequest.comments, undefined)
+})
+
 test('a stop while an open pull request’s state is being read stops the delivery', only, async t => {
   const hub = fakeGitHub(t)
   assert.equal((await send(hub)).type, 'done')

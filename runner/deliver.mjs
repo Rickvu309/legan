@@ -18,10 +18,12 @@ const REPOSITORY = /^github\.com\/([a-z0-9][a-z0-9-]*\/[a-z0-9._-]+)$/i
 const COMMIT = /^[a-f0-9]{40}$/
 const SHARED_WORKFLOWS = 'This change edits the repository’s GitHub workflows. Deliver it from your own computer.'
 const FIELDS = 'number,url,title,state,headRefName,headRefOid,isCrossRepository,baseRefName,isDraft'
-const FACTS = 'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){nameWithOwner defaultBranchRef{name} pullRequest(number:$number){number url title state headRefName headRefOid isCrossRepository baseRefName isDraft mergeable reviewDecision statusCheckRollup{state contexts(first:100){checkRunCountsByState{state count}statusContextCountsByState{state count}nodes{__typename ... on CheckRun{name conclusion detailsUrl} ... on StatusContext{context state targetUrl}}}}}}}'
+const FACTS = 'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){nameWithOwner defaultBranchRef{name} pullRequest(number:$number){number url title state headRefName headRefOid isCrossRepository baseRefName isDraft mergeable reviewDecision reviewThreads(last:50){nodes{isResolved comments(last:20){nodes{createdAt}}}}reviews(last:30){nodes{state submittedAt body author{login}}}comments(last:50){nodes{createdAt}}statusCheckRollup{state contexts(first:100){checkRunCountsByState{state count}statusContextCountsByState{state count}nodes{__typename ... on CheckRun{name conclusion detailsUrl} ... on StatusContext{context state targetUrl}}}}}}}'
 const NAME_MAX = 200
 const URL_MAX = 500
 const MOST_FAILING = 10
+const MOST_COMMENTS = 100
+const DECIDES = new Set(['CHANGES_REQUESTED', 'APPROVED', 'DISMISSED'])
 const CHECK_FAILED = new Set(['FAILURE', 'TIMED_OUT', 'STARTUP_FAILURE', 'CANCELLED', 'ACTION_REQUIRED'])
 const CHECK_WAITING = new Set(['PENDING', 'QUEUED', 'IN_PROGRESS', 'WAITING', 'STALE'])
 const STATUS_FAILED = new Set(['FAILURE', 'ERROR'])
@@ -260,6 +262,27 @@ function parsedOf(body) {
 
 const repositoryIn = body => parsedOf(body)?.data?.repository
 
+const nodesOf = value => Array.isArray(value?.nodes) ? value.nodes.filter(Boolean) : []
+
+function standingWith(reviews) {
+  const decided = new Set()
+  return reviews.toSorted((a, b) => earlier(String(b.submittedAt), String(a.submittedAt))).filter(review => {
+    const author = String(review.author?.login ?? '')
+    if (decided.has(author)) return false
+    if (DECIDES.has(review.state)) decided.add(author)
+    return review.state !== 'PENDING' && !!String(review.body ?? '').trim()
+  })
+}
+
+function commentTimes(pull) {
+  const written = [
+    ...nodesOf(pull.reviewThreads).filter(thread => thread.isResolved === false).flatMap(thread => nodesOf(thread.comments).map(comment => comment.createdAt)),
+    ...standingWith(nodesOf(pull.reviews)).map(review => review.submittedAt),
+    ...nodesOf(pull.comments).map(comment => comment.createdAt),
+  ]
+  return written.map(value => new Date(String(value))).filter(at => !Number.isNaN(at.getTime())).map(at => at.toISOString()).toSorted((a, b) => earlier(b, a)).slice(0, MOST_COMMENTS)
+}
+
 function factsOf(body, secrets) {
   const parsed = parsedOf(body)
   const pull = parsed?.data?.repository?.pullRequest
@@ -277,6 +300,8 @@ function factsOf(body, secrets) {
   }
   const checks = checksOf(pull, errors, secrets)
   if (checks) extra.checks = checks
+  const comments = commentTimes(pull)
+  if (comments.length) extra.comments = comments
   return extra
 }
 

@@ -154,3 +154,10 @@ export const plainText = (markdown: string): string => markdown
 export const builtBy = (agent: AgentId): string => said(`Built by ${AGENTS[agent].label}`).replace('by another agent', 'by an agent')
 
 export const REMOVE_KEY = 'These changes contain what looks like a key. Remove it, and read it from the environment instead.'
+
+export function askedOnGithub(comments: number, checks: number): string {
+  const said = comments === 1 ? 'make the change the GitHub comment asks for' : comments ? `make the changes the ${comments} GitHub comments ask for` : ''
+  const failed = checks ? `fix the failed ${checks === 1 ? 'check' : 'checks'}` : ''
+  const both = [said, failed].filter(Boolean).join(' and ')
+  return both.charAt(0).toUpperCase() + both.slice(1)
+}

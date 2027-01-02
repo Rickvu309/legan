@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { nowMs, whenText } from '../kit/clock.ts'
 import { test } from 'node:test'
 import type { PullRequest } from '../../../../../shared/index.ts'
-import { issueTargetWarning, NOT_ADDED, ONLY_STARTER, branchPlace, buildsYourself, changesFirst, notAdded, reviewsFirst, failureWords, isLate, laterOf, openedOf, pullFacts, pullTrouble, refusedWords, type Place, unseenWords, waitingWords } from './words.ts'
+import { issueTargetWarning, NOT_ADDED, ONLY_STARTER, branchPlace, buildsYourself, changesFirst, notAdded, reviewsFirst, failureWords, isLate, laterOf, newComments, openedOf, pullFacts, pullNews, pullTrouble, refusedWords, type Place, unseenWords, waitingWords } from './words.ts'
 
 const place: Place = { computer: 'Studio Mac', os: 'macOS 15.2', repository: 'github.com/kestrel/client-portal' }
 
@@ -315,6 +315,16 @@ test('on accepted work the way through the review is named only to who can go it
   assert.deepEqual([may('accepted', { role: 'Guest' }), may('accepted', { computers: [] }), may('accepted', { open: false }), may('accepted', {}, 'open'), may('accepted', {}, undefined, true)], Array(5).fill(false))
   for (const stage of ['review', 'delivering', 'delivered', 'delivery_failed', 'closed', 'canceled']) assert.equal(may(stage), false, stage)
   for (const stage of ['accepted', 'delivery_failed'] as const) assert.notEqual(may(stage), buildsYourself({ stage }, null, reader), 'never both sentences')
+})
+
+test('comments are counted as new until they are read, beside the state of the checks', () => {
+  const open = { url: '', number: 1, title: '', branch: '', head: '', state: 'open' as const, seenAt: '' }
+  const comments = ['2027-01-05T10:02:00.000Z', '2027-01-05T10:01:00.000Z']
+  assert.deepEqual([newComments({}), newComments({ comments }), newComments({ comments, commentsRead: comments[1]! }), newComments({ comments, commentsRead: comments[0]! })], [0, 2, 1, 0])
+  const waiting = { state: 'waiting' as const, passed: 0, failed: 0, waiting: 1, failing: [] }
+  assert.deepEqual(pullNews({ ...open, draft: true, checks: waiting, comments }).map(one => one.text), ['Checks still running', '2 new comments'])
+  assert.deepEqual(pullFacts({ ...open, review: 'approved', comments: comments.slice(0, 1) }).map(one => one.text), ['Approved', '1 new comment'])
+  assert.deepEqual(pullNews({ ...open, state: 'merged', comments }), [])
 })
 
 test('conflicts alone do not suggest requesting changes, and failed checks or requested changes do', () => {

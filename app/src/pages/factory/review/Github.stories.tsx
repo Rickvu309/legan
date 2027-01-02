@@ -32,7 +32,7 @@ const full: PullFeedback = {
   checks: Array.from({ length: 10 }, (_, i) => ({ ...feedback.checks[0]!, name: `Invoices ${i + 1}`, log: 'Expected 0 reminders, received 1.\n'.repeat(50) })),
 }
 
-const story = (state: string) => page(reviewPath('WO-7', 1, 'changes'), {
+const story = (state: string, ask: 'changes' | 'github' = 'changes') => page(reviewPath('WO-7', 1, ask), {
   beforeEach: () => {
     const before = githubDemo.read
     githubDemo.read = state === 'refused' ? { problem: 'Sign in to GitHub on Studio Mac and try again.' } : state === 'reading' ? { waiting: 'Reading GitHub on Studio Mac…' } : { feedback: state === 'full' ? full : state === 'partial' ? { ...feedback, unread: ['checks'], more: { comments: 4 }, checks: [{ name: 'Build', why: 'expired' }] } : feedback }
@@ -48,7 +48,7 @@ const story = (state: string) => page(reviewPath('WO-7', 1, 'changes'), {
       workDeliveries: [{ id: 'd1', order: first.order, attempt: first.id, n: 1, run: 'delivery', state: 'delivered', repository: first.repository, branch, head, error: null, reason: null, startedAt: at('02:00'), endedAt: at('02:01'),
         pullRequest: { url, number: 7, title: first.title, branch, head: state === 'stale' ? 'b'.repeat(40) : head, state: 'open', seenAt: at('03:20') } }],
     }))
-    return reviewPath('WO-7', 1, 'changes')
+    return reviewPath('WO-7', 1, ask)
   },
 })
 
@@ -61,6 +61,18 @@ const read = async (canvasElement: HTMLElement) => {
 export const Unread: Story = {
   ...story('new'),
   play: async ({ canvasElement }) => { await expect(await button(canvasElement)).toBeVisible() },
+}
+
+export const FromTheWorkOrder: Story = {
+  ...story('new', 'github'),
+  name: 'One press on the work order reads GitHub and ticks everything',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await waitFor(() => expect(canvas.getByRole('checkbox', { name: 'Send @ada' })).toBeChecked())
+    for (const name of ['Send @review-bot', 'Send Invoices']) await expect(canvas.getByRole('checkbox', { name })).toBeChecked()
+    await waitFor(() => expect(canvas.getByRole('textbox', { name: 'What should change?' })).toHaveValue('Make the changes the 2 GitHub comments ask for and fix the failed check'))
+    await waitFor(() => expect(canvas.getByText(/3 chosen/)).toBeVisible())
+  },
 }
 
 export const Reading: Story = {

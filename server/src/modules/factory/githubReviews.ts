@@ -5,6 +5,7 @@ import type { FeedbackPick, FeedbackRead, PullFeedback, WorkAttempt, WorkSpec } 
 import type { Reader } from '../workspace/index.ts'
 import { requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
+import type { RunView } from '../runs/index.ts'
 import { githubWords } from './prompt.ts'
 import { idIn, notFound } from './store.ts'
 
@@ -47,7 +48,7 @@ export async function copies(tx: Tx, accountId: AccountId, reviews: string[]): P
 }
 
 export function createGithubReviews(factory: Factory): Lane {
-  const { records, store, machines, runs, requireReader } = factory
+  const { records, store, machines, runs, orders, requireReader, platform } = factory
   const current = async (tx: Tx, reader: Reader, id: string) => {
     const found = await records.get(reader.workspace, 'workAttempts', id, { tx })
     if (!found?.data || found.deleted) throw notFound()
@@ -59,7 +60,22 @@ export function createGithubReviews(factory: Factory): Lane {
     if (!pull || pull.state !== 'open' || pull.lost || order?.data.stage !== 'delivered' || !delivery || delivery.deleted || delivery.data?.attempt !== id) throw invalid()
     return { attempt, number: pull.number, key: order.data.key }
   }
+  const markRead = async (accountId: AccountId, run: RunView): Promise<void> => {
+    const { work } = run
+    if (work?.action !== 'feedback' || run.state !== 'done') return
+    await platform.db.tx(async tx => {
+      const order = await orders.lock(tx, accountId, work.order)
+      const found = order.latestDelivery ? await records.get(accountId, 'workDeliveries', order.latestDelivery, { tx }) : null
+      const asker = await runs.askedBy(tx, accountId, run.id)
+      if (!found?.data || found.deleted || found.data.pullRequest?.number !== work.pullRequest || !asker) return
+      const delivery = { ...found.data, id: found.id }
+      const pull = found.data.pullRequest
+      const read = (await runs.pullFeedback(tx, accountId, asker.person, run.id))?.comments.map(one => one.at).toSorted().at(-1)
+      if (read && !(pull.commentsRead && pull.commentsRead >= read)) await orders.record(tx, accountId, { delivery: { ...delivery, pullRequest: { ...pull, commentsRead: read } } })
+    })
+  }
   return {
+    changed: markRead,
     routes(app) {
       app.post('/factory/attempts/:id/github', async c => {
         const reader = await requireReader(c)

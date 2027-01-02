@@ -42,10 +42,11 @@ const withKnownFacts = (now: PullRequest, known: PullRequest | null): PullReques
   if (known?.unasked) now = { ...now, unasked: known.unasked }
   if (known?.unconfirmed) now = { ...now, unconfirmed: known.unconfirmed }
   if (known?.targetChanged) now = { ...now, targetChanged: true }
+  if (known?.commentsRead) now = { ...now, commentsRead: known.commentsRead }
   const base = now.pushed ? now : { ...now, ...(known?.pushed && { pushed: known.pushed }) }
-  if (!known || now.state !== 'open' || now.merge || now.review || now.checks || known.head !== now.head || known.target !== now.target) return base
-  const { draft, merge, review, checks } = known
-  return { ...base, ...(draft && { draft }), ...(merge && { merge }), ...(review && { review }), ...(checks && { checks }) }
+  if (!known || now.state !== 'open' || now.merge || now.review || now.checks || now.comments || known.head !== now.head || known.target !== now.target) return base
+  const { draft, merge, review, checks, comments } = known
+  return { ...base, ...(draft && { draft }), ...(merge && { merge }), ...(review && { review }), ...(checks && { checks }), ...(comments && { comments }) }
 }
 
 const mayHaveMoved = ({ stage }: Pick<WorkOrder, 'stage'>, delivery: WorkDelivery): boolean =>
@@ -286,7 +287,11 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
       const { computer } = await computerFor(tx, accountId, person, pull.machine, computers)
       if (!computer || !mayUseComputer(computer, person) || computer.status !== 'online' || computer.pausedAt) return answer
       if (!await workStillOpen(records, tx, accountId, await starterOf(tx, accountId, delivery), order.data.project, delivery.id)) return answer
-      const run = await check(tx, accountId, person, deliveryId, `timer:${deliveryId}:look:${now.getTime()}`)
+      const run = await check(tx, accountId, person, deliveryId, `timer:${deliveryId}:look:${now.getTime()}`).catch((error: unknown) => {
+        if (error instanceof HttpError && error.code === 'order_busy') return null
+        throw error
+      })
+      if (!run) return answer
       await plan(tx, accountId, now, pull, SOON_MS, { run: run.id, misses: pull.misses })
       return { ...answer, looking: true }
     },

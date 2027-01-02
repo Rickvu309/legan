@@ -213,9 +213,18 @@ export function pullFacts(pull: PullRequest): PullFact[] {
   if (pull.review === 'approved') facts.push({ text: 'Approved', look: 'good' })
   else if (pull.review === 'changes_requested') facts.push({ text: 'Changes requested', look: 'bad' })
   else if (pull.review === 'required') facts.push({ text: 'Review required' })
+  return [...facts, ...pullNews(pull)]
+}
+
+export function newComments({ comments, commentsRead }: Pick<PullRequest, 'comments' | 'commentsRead'>): number {
+  return comments?.filter(at => !commentsRead || at > commentsRead).length ?? 0
+}
+
+export function pullNews(pull: PullRequest): PullFact[] {
+  if (pull.state !== 'open') return []
+  const fresh = newComments(pull)
   const checks = checkFact(pull.checks)
-  if (checks) facts.push(checks)
-  return facts
+  return [...(checks ? [checks] : []), ...(fresh ? [{ text: `${fresh} new ${fresh === 1 ? 'comment' : 'comments'}` }] : [])]
 }
 
 function checkFact(checks: PullRequest['checks']): PullFact | null {

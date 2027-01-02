@@ -608,8 +608,8 @@ const failedChecks: PullRequest['checks'] = {
 }
 
 export const ChecksFailed: Story = {
-  ...at(delivered({ draft: true, review: 'changes_requested', checks: failedChecks })),
-  name: 'Checks failed, with changes requested',
+  ...at(delivered({ draft: true, review: 'changes_requested', checks: failedChecks, comments: [ago(2), ago(3)] })),
+  name: 'Checks failed, with changes requested and new comments',
   play: async ({ canvasElement }) => {
     const card = await section(canvasElement)
     await expect(within(card).getByText('2 of 14 checks failed')).toBeVisible()
@@ -620,11 +620,15 @@ export const ChecksFailed: Story = {
     await expect(within(card).getByText('2 of 14 checks failed').closest('.dlv-fact')).toHaveAttribute('data-tone', 'bad')
     await expect(within(card).getByText('Changes requested').closest('.dlv-fact')).toHaveAttribute('data-tone', 'bad')
     await expect(within(card).getByText('Draft').closest('.dlv-fact')).not.toHaveAttribute('data-tone')
+    await expect(within(card).getByText('2 new comments')).toBeVisible()
+    const beside = within(within(canvasElement).getByRole('link', { name: /2 new comments/ }))
+    await expect(beside.getByText('2 of 14 checks failed')).toBeVisible()
     const next = within(canvasElement).getByRole('region', { name: 'Next step' })
-    const ask = within(next).getByRole('link', { name: 'Request changes' })
+    const ask = within(next).getByRole('link', { name: 'Read GitHub comments' })
     const open = within(next).getByRole('link', { name: 'Open pull request' })
     await expect(ask.className).toMatch(/\bprimary\b/)
     await expect(open.className).not.toMatch(/\bprimary\b/)
+    await expect(within(next).queryByRole('link', { name: 'Request changes' })).toBeNull()
   },
 }
 

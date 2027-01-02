@@ -186,7 +186,8 @@ const pullRequest = z.object({
   unconfirmed: reviewerNames,
   targetChanged: z.literal(true).optional(),
   pushed: commit.optional(),
-}).transform(({ lost, draft, merge, review, checks, pushed, target, otherBranch, unasked, unconfirmed, targetChanged, ...rest }): PullRequest => ({ ...rest, ...(lost && { lost }), ...(draft && { draft }), ...(merge && { merge }), ...(review && { review }), ...(checks && { checks }), ...(pushed && { pushed }), ...(target && { target }), ...(otherBranch && { otherBranch }), ...(unasked?.length && { unasked }), ...(unconfirmed?.length && { unconfirmed }), ...(targetChanged && { targetChanged }) }))
+  comments: z.array(z.iso.datetime()).max(100).optional().catch(undefined),
+}).transform(({ lost, draft, merge, review, checks, pushed, target, otherBranch, unasked, unconfirmed, targetChanged, comments, ...rest }): PullRequest => ({ ...rest, ...(lost && { lost }), ...(draft && { draft }), ...(merge && { merge }), ...(review && { review }), ...(checks && { checks }), ...(pushed && { pushed }), ...(target && { target }), ...(otherBranch && { otherBranch }), ...(unasked?.length && { unasked }), ...(unconfirmed?.length && { unconfirmed }), ...(targetChanged && { targetChanged }), ...(comments?.length && { comments }) }))
 
 const MOST_FEEDBACK_COMMENTS = 40
 const MOST_FEEDBACK_CHECKS = 10

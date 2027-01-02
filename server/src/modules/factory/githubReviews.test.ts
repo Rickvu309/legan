@@ -28,6 +28,57 @@ async function opened() {
   return { ...t, start, read, review }
 }
 
+async function looked(t: Awaited<ReturnType<typeof opened>>, request: string, comments: string[]) {
+  assert.equal((await t.refresh((await t.delivery())!.id, request)).status, 200)
+  await t.desk.report(await t.claimed(), [{ seq: 1, type: 'done', text: '', pullRequest: pullRequest({ comments, seenAt: t.platform.clock.now().toISOString() }) }])
+  return (await t.delivery())!.pullRequest!
+}
+
+async function built(t: Awaited<ReturnType<typeof opened>>, request: string) {
+  assert.equal((await t.press(request)).status, 200)
+  const run = await t.claimed()
+  assert.equal(run.work?.action, 'build')
+  return run.work.title
+}
+
+test('comments stay new until they are read, and reading them is remembered by later looks', async () => {
+  const t = await opened()
+  const later = new Date(Date.parse(AT) + 60_000).toISOString()
+  assert.deepEqual([(await looked(t, 'one', [AT])).commentsRead, (await t.delivery())!.pullRequest!.comments], [undefined, [AT]])
+  await t.start('read')
+  await t.desk.report(await t.claimed(), [{ seq: 1, type: 'done', text: 'Read.', feedback: data }])
+  assert.equal((await t.delivery())!.pullRequest!.commentsRead, AT)
+  const after = await looked(t, 'two', [later, AT])
+  assert.deepEqual([after.comments, after.commentsRead], [[later, AT], AT])
+})
+
+test('a look while the update is being built answers without asking GitHub', async () => {
+  const t = await opened()
+  const { id } = (await t.delivery())!
+  await t.call(t.person, 'POST', `/factory/attempts/${t.attemptId}/review`, { requestId: 'ask', decision: 'changes_requested', after: 'review-1', changesShown: true, note: 'One more.' })
+  await built(t, 'next')
+  t.platform.clock.advance(60_000)
+  await t.desk.claim()
+  const answer = await t.call<{ looking: boolean }>(t.person, 'POST', `/factory/deliveries/${id}/look`, {})
+  assert.deepEqual([answer.status, answer.body.looking], [200, false])
+})
+
+test('the commit of an update says what was asked, or what was picked on GitHub', async () => {
+  for (const [note, ids, subject] of [
+    ['\n  Say sorry first, then the sum.\nAnd keep it short.', ['c0'], 'Say sorry first, then the sum.'],
+    ['', ['c0', 'k0', 'k1'], 'Answer 1 GitHub comment and fix 2 failed checks'],
+    ['', ['k0'], 'Fix 1 failed check'],
+    ['Thank @ada, fixes #12 [skip ci]', [], 'Thank @\u2060ada, fixes #\u206012 [\u2060skip ci]'],
+  ] as const) {
+    const t = await opened()
+    const { run } = (await t.start('read')).body
+    await t.desk.report(await t.claimed(), [{ seq: 1, type: 'done', text: 'Read.', feedback: data }])
+    const asked = await t.review(ids.length ? { run, ids } : undefined as never, note)
+    assert.equal(asked.status, 200, JSON.stringify(asked.body))
+    assert.equal(await built(t, 'next'), subject)
+  }
+})
+
 test('a person picks only stored GitHub items and a new read cannot replace them', async () => {
   const t = await opened()
   const started = await t.start('read')
