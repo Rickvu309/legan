@@ -10,11 +10,9 @@ const changing = new Set<string>()
 
 export const revisionOf = (person: Person) => remote()?.copy('people', person.id)?.rev
 
-export function roleNotice(person: Person) {
-  return <p className="member-role-notice">{person.role === 'Admin'
-    ? 'Changing to Member withdraws their invitations.'
-    : 'Admins can invite and remove people.'}</p>
-}
+export const roleNote = (person: Person): string => person.role === 'Admin' ? 'Changing to Member withdraws their invitations.' : 'Admins can invite and remove people.'
+
+export const roleNotice = (person: Person) => <p className="member-role-notice">{roleNote(person)}</p>
 
 export function roleItems(person: Person) {
   const revision = revisionOf(person)
@@ -96,7 +94,7 @@ export function memberItems(person: Person) {
 export const showsFactory = (state: ReturnType<typeof getState>) =>
   state.workspaceInvites !== undefined && state.workspaceFactoryMembers === true && (state.workspace.role === 'Owner' || state.workspace.role === 'Admin')
 
-export function FactoryCell({ person }: { person: Person }) {
+export function FactoryCell({ person, tabIndex, size = 'sm' }: { person: Person; tabIndex?: number; size?: 'sm' | 'lg' }) {
   const editable = useStore(s => memberAction(s.workspace.role, s.session.me, person.id) === 'manage')
   const [saving, setSaving] = useState<boolean | null>(null)
   const role = personRole(person, true)
@@ -121,7 +119,7 @@ export function FactoryCell({ person }: { person: Person }) {
     }
   }
   return <span className="mem-factory" aria-busy={saving !== null || undefined} onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
-    <Toggle size="sm" checked={on} disabled={!editable || saving !== null} label={`Factory for ${person.name}`} onChange={next => void change(next)} />
+    <Toggle size={size} checked={on} disabled={!editable || saving !== null} tabIndex={tabIndex} label={`Factory for ${person.name}`} onChange={next => void change(next)} />
     {saving !== null && <span className="mem-muted" role="status">Saving…</span>}
   </span>
 }

@@ -26,6 +26,7 @@ export interface ListToolsView {
 
 export interface ListToolsProps {
   noun: ListNoun
+  searchLabel?: string
   search: string
   onSearch: (text: string) => void
   filtersOn?: number
@@ -35,13 +36,13 @@ export interface ListToolsProps {
   end?: ReactNode
 }
 
-export function ListTools({ noun, search, onSearch, filtersOn = 0, panel, saved, view, end }: ListToolsProps) {
+export function ListTools({ noun, searchLabel, search, onSearch, filtersOn = 0, panel, saved, view, end }: ListToolsProps) {
   const bar = useRef<HTMLDivElement>(null)
   const field = useRef<HTMLInputElement>(null)
   const filter = usePopover<HTMLButtonElement>()
   const width = useBoxWidth(bar)
   const narrow = width != null && width < NARROW
-  const label = `Search ${noun.mass ?? noun.many}`
+  const label = searchLabel ?? `Search ${noun.mass ?? noun.many}`
   useHotkey('/', () => { field.current?.focus(); field.current?.select() }, { within: bar })
   useHotkey('f', filter.show, { enabled: !!panel, within: bar })
   return (

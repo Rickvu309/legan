@@ -1,15 +1,15 @@
 import type { CSSProperties } from 'react'
 import type { AgentSettings, FeatureSettings, ProjectStatus } from '../../../../shared/index.ts'
 import { useStore } from '../../lib/store.ts'
-import { available, factoryOn, mayShow } from '../../lib/available.ts'
+import { available, factoryOn, mayShow, officeOpen } from '../../lib/available.ts'
 import { besideOthers, may } from '../../lib/rights/rights.ts'
 import { hrefTo, navigate } from '../../lib/router.ts'
-import { Button, Icon, Select, Toggle, SettingsSection, SettingsCard, SettingsRow } from '../../design-system/index.ts'
+import { Button, Icon, Select, Toggle, SettingsSection, SettingsRow } from '../../design-system/index.ts'
 import { PROJECT_STATUS, ProjectStatusIcon } from '../workspace/common.tsx'
-import { Page, Val, setIn } from './kit.tsx'
+import { Card, Page, Val, setIn } from './kit.tsx'
 
 type FeatureId = keyof FeatureSettings
-type ToggleRow = { key: string; group?: 'agent'; local?: boolean; label: string; help?: string; helpBeside?: string; linkBeside?: { label: string; to: string }; type: 'toggle'; value: boolean; locked?: undefined }
+type ToggleRow = { key: string; group?: 'agent'; local?: boolean; label: string; help?: string; helpClosed?: string; helpBeside?: string; linkBeside?: { label: string; to: string }; type: 'toggle'; value: boolean; locked?: undefined }
 type SelectRow = { key: string; group?: 'agent'; local?: boolean; label: string; help?: string; type: 'select'; options: readonly string[]; value?: string; locked?: undefined }
 type InfoRow = { key?: undefined; local?: undefined; label: string; help?: string; type?: undefined; value?: string; locked?: boolean }
 type Row = ToggleRow | SelectRow | InfoRow
@@ -102,14 +102,14 @@ export const FEATURES: Record<FeatureId, Feature> = {
     open: { label: 'Open Factory', to: '/factory', shown: factoryOn },
     sections: [
       { rows: [
-        { key: 'enabled', label: 'Enable software factory', help: 'Turns Factory on for the workspace, with a Factory tab in every project. Building is by invitation for now.', helpBeside: 'Turns Factory on for the workspace. The Owner and Admins always have it. You choose which Members have it in Members.', linkBeside: { label: 'Open Members', to: '/members' }, type: 'toggle', value: factoryOn({ settings: {} }) },
+        { key: 'enabled', label: 'Enable software factory', help: 'Turns Factory on for the workspace, with a Factory tab in every project. Building is by invitation for now.', helpClosed: 'Turns Factory on for every project in the workspace.', helpBeside: 'Turns Factory on for the workspace. The Owner and Admins always have it. You choose which Members have it in Members.', linkBeside: { label: 'Open Members', to: '/members' }, type: 'toggle', value: factoryOn({ settings: {} }) },
       ] },
     ],
   },
 }
 
-function describe(row: Row, beside: boolean, choosesMembers: boolean) {
-  if (!beside || row.type !== 'toggle' || !row.helpBeside || (row.linkBeside && !choosesMembers)) return row.help
+function describe(row: Row, beside: boolean, choosesMembers: boolean, office: boolean) {
+  if (!beside || row.type !== 'toggle' || !row.helpBeside || (row.linkBeside && !choosesMembers)) return (!office && row.type === 'toggle' && row.helpClosed) || row.help
   return row.linkBeside ? <>{row.helpBeside} <a href={hrefTo(row.linkBeside.to)}>{row.linkBeside.label}</a></> : row.helpBeside
 }
 
@@ -118,7 +118,8 @@ export function FeaturePage({ id }: { id: FeatureId }) {
   const saved = useStore(s => s.settings.features?.[id])
   const settings = useStore(s => s.settings)
   const isBeside = useStore(besideOthers)
-  const opens = useStore(s => !!f.open && mayShow(s, f.open.to))
+  const office = useStore(officeOpen)
+  const opens = useStore(s => office && !!f.open && mayShow(s, f.open.to))
   const choosesMembers = useStore(s => s.workspaceFactoryMembers === true)
   const canEdit = useStore(s => may('workspace', 'change', s))
   const savedValues: Record<string, unknown> | undefined = saved
@@ -134,9 +135,9 @@ export function FeaturePage({ id }: { id: FeatureId }) {
     <Page title={f.title} sub={f.sub} actions={f.open && opens && (f.open.shown?.({ settings }) ?? true) && <Button onClick={() => navigate(f.open!.to)}>{f.open.label}</Button>}>
       {f.sections.map((sec, i) => sec.statuses ? <ProjectStatuses key={i} title={sec.title} /> : (
         <SettingsSection key={i} title={sec.title}>
-          <SettingsCard>
-            {sec.rows.filter(r => !r.local || available('localSettings')).map(r => <SettingsRow key={r.label} label={r.label} description={describe(r, isBeside, choosesMembers)} locked={r.locked} control={r.locked ? undefined : control(r)} />)}
-          </SettingsCard>
+          <Card>
+            {sec.rows.filter(r => !r.local || available('localSettings')).map(r => <SettingsRow key={r.label} label={r.label} description={describe(r, isBeside, choosesMembers, office)} locked={r.locked} control={r.locked ? undefined : control(r)} />)}
+          </Card>
         </SettingsSection>
       ))}
     </Page>
@@ -159,9 +160,9 @@ function ProjectStatuses({ title }: { title: string | undefined }) {
   const count = (id: string) => projects.filter(p => p.status === id).length
   return (
     <SettingsSection title={title}>
-      <SettingsCard className="s-statuses">
+      <Card className="s-statuses">
         {STATUSES.map(st => <StatusRow key={st.id} st={st} n={count(st.id)} />)}
-      </SettingsCard>
+      </Card>
     </SettingsSection>
   )
 }

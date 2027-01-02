@@ -1,6 +1,5 @@
 import type { ComponentProps, ReactNode } from 'react'
-import { FilterPanel, ListTools, type ListNoun } from '../../../design-system/index.ts'
-import { Filtered } from '../kit/Filtered.tsx'
+import { Filtered, FilterPanel, ListTools, type ListNoun } from '../../../design-system/index.ts'
 import type { ViewControl } from './view.ts'
 
 type PanelProps = ComponentProps<typeof FilterPanel>

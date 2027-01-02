@@ -5,7 +5,7 @@ import { searchHits } from './search.ts'
 const PAGES = { account: 'Profile', connections: 'Integrations', general: 'Workspace', notifications: 'Notifications', preferences: 'Preferences', import: 'Import', router: 'Router' }
 const found = (query: string, has: boolean, builds = has) =>
   Object.entries(PAGES).flatMap(([id, label]) => {
-    const hits = searchHits({ id, label }, text => text.toLowerCase().includes(query), builds, () => has)
+    const hits = searchHits({ id, label }, text => text.toLowerCase().includes(query), builds, { has: () => has })
     return hits ? [[label, ...hits]] : []
   })
 
@@ -41,4 +41,15 @@ test('Profile is found by what a person types to have their data deleted or sent
 test('rows about building software are found only where software is built', () => {
   assert.deepEqual(found('repositories', false, false), [])
   assert.deepEqual(found('repositories', false, true), [['Router', 'Repositories']])
+})
+
+test('while Office is closed a search finds no choice that only counts in Office, and finds what moved', () => {
+  const closed = (id: string, label: string, query: string) => searchHits({ id, label }, text => text.toLowerCase().includes(query), true, { officeClosed: true, has: () => true })
+  assert.equal(closed('preferences', 'Preferences', 'default home view')?.length ?? 0, 0)
+  assert.equal(closed('appearance', 'Appearance', 'app sidebar'), null)
+  assert.equal(closed('general', 'General', 'fiscal'), null)
+  assert.equal(closed('notifications', 'Notifications', 'digest'), null)
+  assert.deepEqual(closed('account', 'Profile', 'licenses'), ['Open-source licenses'])
+  assert.deepEqual(closed('general', 'General', 'address'), ['Address'])
+  assert.deepEqual(closed('preferences', 'Preferences', 'language'), ['Language'])
 })

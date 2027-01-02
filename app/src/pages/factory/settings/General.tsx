@@ -76,7 +76,7 @@ function Detail({ project, field, label, value, placeholder, problemOf, onSave }
     }
   }
   return (
-    <SettingsRow className="fac-set-detail" htmlFor={id} label={label}>
+    <SettingsRow field htmlFor={id} label={label}>
       <Field {...(problem && { error: problem })}><Input id={id} value={text} placeholder={placeholder} autoComplete="off" onChange={event => type(event.target.value)} onBlur={commit} onKeyDown={onKey} /></Field>
     </SettingsRow>
   )

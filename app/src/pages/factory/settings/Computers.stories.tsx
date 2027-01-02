@@ -42,6 +42,15 @@ export const ListDark: Story = { ...page(LIST, { setup: fleet() }), globals: { t
 
 export const One: Story = { ...page(`${LIST}/mach_studio`, { setup: fleet() }) }
 
+export const OneWithOfficeClosed: Story = {
+  ...page(`${LIST}/mach_studio`, { setup: () => { fleet()(); update({ officeClosed: true }) } }),
+  name: 'One computer keeps its way back while Office is closed',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await waitFor(() => within(canvasElement.querySelector<HTMLElement>('.s-page')!).getByRole('link', { name: 'Computers' })))
+    await waitFor(() => expect(getRoute().path).toBe(LIST))
+  },
+}
+
 export const WithGrokBuild: Story = {
   ...page(`${LIST}/mach_box`, { setup: fleet([box({ agents: [...studio().agents, { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }], repos: [repo(PORTAL)] })], [account('mach_box'), account('mach_box', { id: 'acc-grok', agent: 'grok', method: 'grok.com', plan: null, label: 'grok.com account' })]) }),
   name: 'A computer with Grok Build says that it doesn’t work in the Factory yet, and which agents do',

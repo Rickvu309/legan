@@ -10,12 +10,13 @@ import { savedBy, whenSaved } from '../../lib/saved/saved.ts'
 import { useMe, firstName, downloadCsv } from './common.tsx'
 import { availableTeam, teamRights, teamVisibility as visibility } from '../../lib/teamState.ts'
 import { stamped, whenSort, whenText } from '../../lib/when.ts'
-import { available, mayShow } from '../../lib/available.ts'
+import { available, mayShow, officeOpen } from '../../lib/available.ts'
 import { teamId } from './ids.ts'
 import { actions } from '../../shell/actions.ts'
 import { teamPath } from './teamPath.ts'
 import { joinTeam, startTeam } from './teamChanges.ts'
 import { teamKey } from './teamKey.ts'
+import { TeamList } from './TeamList.tsx'
 import { changeVisibility, staysOpen } from './teamVisibility.ts'
 
 type TeamColumn = ComponentProps<typeof DataTable<Team>>['columns'][number]
@@ -50,6 +51,8 @@ export function setMembership(team: Team, me: Pick<Person, 'id'>, join: boolean)
   if (!join && !availableTeam({ ...team, joined: false }) && getRoute().path.startsWith('/team/') && getRoute().path.split('/')[2] === team.id) navigate('/teams')
   if (!besideOthers()) say()
 }
+
+const joinOrLeave = (team: Team, join: boolean) => setMembership(team, { id: getState().session.me }, join)
 
 function MembershipPill({ team, me }: { team: Team; me: Pick<Person, 'id'> }) {
   const p = usePopover<HTMLButtonElement>()
@@ -99,6 +102,10 @@ function teamMenu(team: Team, me: string, role: Parameters<typeof teamRights>[2]
 }
 
 export function Teams() {
+  return useStore(officeOpen) ? <OfficeTeams /> : <TeamList menuOf={teamMenu} onJoin={joinOrLeave} onNew={openNewTeam} />
+}
+
+function OfficeTeams() {
   const teams = useStore(s => s.teams)
   const issues = useStore(s => s.issues)
   const role = useStore(s => s.workspace.role)
