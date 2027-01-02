@@ -180,6 +180,18 @@ test('a second attempt updates the same pull request and the push is a fast-forw
   assert.equal(hub.read().created.length, 1)
 })
 
+test('after a rename on GitHub, a follow-up still updates its pull request', only, async t => {
+  const hub = fakeGitHub(t)
+  const first = await send(hub)
+  hub.rename('Acme/renamed')
+  const branch = 'legan/wo-1-attempt-3'
+  const head = keep(hub, fileCommit(hub, { 'agent.txt': 'new\n' }, 'Second', [hub.base]), branch)
+  const event = await send(hub, { attempt: 3, branch, head, onto: { number: 1, head: first.pullRequest.head } })
+  assert.equal(event.type, 'done', event.error)
+  assert.equal(event.pullRequest.url, 'https://github.com/acme/app/pull/1')
+  assert.equal(hub.remote(`refs/heads/${hub.branch}`), event.pullRequest.pushed)
+})
+
 test('a follow-up names the commit it pushed while GitHub still lists the one before', only, async t => {
   const hub = fakeGitHub(t)
   const first = await send(hub)

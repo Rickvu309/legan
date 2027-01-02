@@ -174,15 +174,20 @@ export async function gitHubSignIn({ commands, signal, log, timeoutMs = SIGN_IN_
   return state && { host: 'github.com', state }
 }
 
-function pullRequestOf(raw, name) {
+export const renamedTo = (name, seen) => {
+  const now = REPOSITORY.exec(`github.com/${seen}`)?.[1]
+  return now && now.toLowerCase() !== name.toLowerCase() ? now : name
+}
+
+function pullRequestOf(raw, name, now) {
   const number = Number(raw?.number)
   const state = String(raw?.state).toLowerCase()
   const url = String(raw?.url)
-  const named = url.toLowerCase() === `https://github.com/${name}/pull/${number}`.toLowerCase()
+  const named = url.toLowerCase() === `https://github.com/${now}/pull/${number}`.toLowerCase()
   if (!Number.isSafeInteger(number) || number < 1 || !named || !['open', 'merged', 'closed'].includes(state) || !COMMIT.test(raw.headRefOid)) {
     throw new Failed('pull_request_refused', `GitHub's answer about the pull request on ${name} wasn't one Legan could read. Try again.`)
   }
-  return { ...(raw.baseRefName && { target: raw.baseRefName }), ...(raw.isDraft && { draft: true }), url, number, title: String(raw.title), branch: String(raw.headRefName), head: raw.headRefOid, state, seenAt: new Date().toISOString() }
+  return { ...(raw.baseRefName && { target: raw.baseRefName }), ...(raw.isDraft && { draft: true }), url: now === name ? url : `https://github.com/${name}/pull/${number}`, number, title: String(raw.title), branch: String(raw.headRefName), head: raw.headRefOid, state, seenAt: new Date().toISOString() }
 }
 
 const erred = (errors, field) => Array.isArray(errors) && errors.some(error => Array.isArray(error?.path) && error.path.includes(field))
@@ -274,6 +279,8 @@ function factsOf(body, secrets) {
 function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
   const remote = repo?.remote ?? 'origin'
   let base = null
+  let now = name
+  const at = () => `github.com/${now}`
 
   async function runGit(args, { input, person } = {}) {
     const result = await start('git', commands, args, { cwd: repo.path, input, signal, timeoutMs, log, secrets, base, person })
@@ -314,7 +321,9 @@ function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
       const named = [await runGit(['config', '--get-all', `remote.${remote}.url`]), await runGit(['config', '--get-all', `remote.${remote}.pushurl`])]
       const urls = named.flatMap(({ stdout }) => stdout.split('\n').filter(Boolean))
       if (!urls.length) throw new Failed('repo_missing', `The folder for ${name} on this computer has no git remote named ${remote}.`)
-      if (urls.some(url => repositoryKey(url) !== `github.com/${name}`.toLowerCase())) throw new Failed('repo_missing', `The folder for ${name} on this computer now points at another repository, so nothing was pushed. Point ${remote} back at ${name}, then try again.`)
+      const elsewhere = () => urls.some(url => ![`github.com/${name}`, at()].some(one => repositoryKey(url) === one.toLowerCase()))
+      if (elsewhere()) await this.defaultBranch()
+      if (elsewhere()) throw new Failed('repo_missing', `The folder for ${name} on this computer now points at another repository, so nothing was pushed. Point ${remote} back at ${name}, then try again.`)
     },
     async checkCommit(head) {
       const built = await builtHere(repo.path, head, { signal })
@@ -338,7 +347,7 @@ function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
     },
     async defaultBranch() {
       const seen = await askGh(['repo', 'view', `github.com/${name}`, '--json', 'nameWithOwner,defaultBranchRef'])
-      if (String(seen.nameWithOwner).toLowerCase() !== name.toLowerCase()) throw new Failed('repo_missing', `${name} is now ${seen.nameWithOwner} on GitHub. Update the git remote on this computer, then add the repository again.`)
+      now = renamedTo(name, seen.nameWithOwner)
       if (!seen.defaultBranchRef?.name) throw new Failed('pull_request_refused', `${name} has no branch on GitHub yet, so there is nothing to open a pull request against.`)
       base = seen.defaultBranchRef.name
       return base
@@ -360,7 +369,7 @@ function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
     },
     async checkReviewers(pull, reviewers) {
       try {
-        const { reviewRequests, reviews } = await askGh(['pr', 'view', String(pull.number), '-R', `github.com/${name}`, '--json', 'reviewRequests,reviews'])
+        const { reviewRequests, reviews } = await askGh(['pr', 'view', String(pull.number), '-R', at(), '--json', 'reviewRequests,reviews'])
         const known = new Set([...reviewRequests.map(request => request.login), ...reviews.map(review => review.author?.login)].filter(Boolean).map(login => login.toLowerCase()))
         const unasked = reviewers.filter(login => !known.has(login.toLowerCase()))
         return unasked.length ? { ...pull, unasked } : pull
@@ -373,7 +382,7 @@ function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
       const unasked = []
       for (const login of reviewers) {
         try {
-          await runGh(['api', `repos/${name}/pulls/${pull.number}/requested_reviewers`, '--hostname', 'github.com', '-X', 'POST', '-f', `reviewers[]=${login}`])
+          await runGh(['api', `repos/${now}/pulls/${pull.number}/requested_reviewers`, '--hostname', 'github.com', '-X', 'POST', '-f', `reviewers[]=${login}`])
         } catch (error) {
           if (error instanceof Stopped) throw error
           unasked.push(login)
@@ -382,11 +391,16 @@ function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
       return unasked.length ? { ...pull, unasked } : pull
     },
     async pullRequests(branch) {
-      const list = await askGh(['pr', 'list', '-R', `github.com/${name}`, '--head', branch, '--state', 'all', '--json', FIELDS])
-      return list.filter(pr => pr.headRefName === branch && !pr.isCrossRepository).map(pr => pullRequestOf(pr, name))
+      const list = await askGh(['pr', 'list', '-R', at(), '--head', branch, '--state', 'all', '--json', FIELDS])
+      return list.filter(pr => pr.headRefName === branch && !pr.isCrossRepository).map(pr => pullRequestOf(pr, name, now))
     },
-    viewPull: number => askGh(['pr', 'view', String(number), '-R', `github.com/${name}`, '--json', FIELDS]),
-    pullRequest: async number => pullRequestOf(await askGh(['pr', 'view', String(number), '-R', `github.com/${name}`, '--json', FIELDS]), name),
+    slug: () => now,
+    viewPull: number => askGh(['pr', 'view', String(number), '-R', at(), '--json', FIELDS]),
+    async pullRequest(number) {
+      const raw = await this.viewPull(number)
+      if (String(raw?.url).toLowerCase() !== `https://${at()}/pull/${number}`.toLowerCase()) await this.defaultBranch()
+      return pullRequestOf(raw, name, now)
+    },
     async contains(pullRequest, head) {
       const fetched = await fetchPull(pullRequest)
       if (fetched.code !== 0) throw gitFailure(fetched, 'to read the pull request')
@@ -447,7 +461,7 @@ function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
       const refusal = result.stdout.split('\n').slice(0, -1).find(l => l.includes('[remote rejected]'))?.split('\t').at(-1) ?? ''
       throw gitFailure({ ...result, stderr: `${refusal}\n${result.stderr}` }, 'the push')
     },
-    open: ({ branch, base: onto, title, body, options }) => runGh(['pr', 'create', '-R', `github.com/${name}`, '--head', branch, '--base', onto, `--title=${title}`, '--body-file', '-', ...(options?.draft ? ['--draft'] : [])], { input: body, failing: 'GitHub refused the pull request.' + (options?.draft ? ' Check whether this repository supports drafts.' : '') }),
+    open: ({ branch, base: onto, title, body, options }) => runGh(['pr', 'create', '-R', at(), '--head', branch, '--base', onto, `--title=${title}`, '--body-file', '-', ...(options?.draft ? ['--draft'] : [])], { input: body, failing: 'GitHub refused the pull request.' + (options?.draft ? ' Check whether this repository supports drafts.' : '') }),
   }
 }
 
@@ -501,7 +515,7 @@ async function deliverWork(work, { repo, commands, signal, onStep, checkAccess, 
       if (pullRequest.target !== base) pullRequest.otherBranch = true
     }
     if (pullRequest.state !== 'open') return pullRequest
-    const [owner, repoName] = name.split('/')
+    const [owner, repoName] = github.slug().split('/')
     const read = async () => {
       const result = await askingGh(commands, ['api', 'graphql', '--hostname', 'github.com', '-f', `query=${FACTS}`, '-f', `owner=${owner}`, '-f', `name=${repoName}`, '-F', `number=${pullRequest.number}`], { signal, timeoutMs, log, secrets })
       return factsOf(result.stdout, secrets)
@@ -544,7 +558,7 @@ async function deliverWork(work, { repo, commands, signal, onStep, checkAccess, 
     onStep('Reading the pull request')
     const raw = await github.viewPull(number)
     checkFollow(work.onto, raw, base)
-    const pull = pullRequestOf(raw, name)
+    const pull = pullRequestOf(raw, name, github.slug())
     if (!isBuildBranch(pull.branch) || pull.branch === base) throw new Failed('push_refused', pull.branch === base ? `${pull.branch} is the default branch of ${name}. Legan never pushes to it.` : `Pull request #${number} is on ${pull.branch}, which is not a Legan branch, so nothing was pushed.`)
     const live = await github.tipOf(number)
     const ours = await github.treeOf(work.head)
