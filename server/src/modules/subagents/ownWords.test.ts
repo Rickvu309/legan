@@ -49,6 +49,17 @@ const CASES: readonly Case[] = [
   ...LINE_ENDS.map((end): Case => ({ name: `in a quote after ${JSON.stringify(end)}`, own: false, begin: s => s.begin('ses-main0000', `> **Mail**\n> hello${end}${end === '\n' || end === '\r\n' ? '> ' : ''}${ASK}\n\nWhat is this?`) })),
 ]
 
+test('work that a connected agent started gets no tools for the chats of the person, also when it is tried again', async () => {
+  const s = await desk()
+  await s.change('settings', 'computer', 'put', { agent: 'claude', models: {}, subagents: { on: true } })
+  for (const id of ['PLAN-1', 'PLAN-2']) await s.change('issues', id, 'put', { title: 'Plan the move' })
+  const byPerson = await s.begin('ses-own00000', '', { issueId: 'PLAN-1' })
+  assert.ok(byPerson.tools?.allow.includes('mcp__legan__read_chat'))
+  const byAgent = await s.begin('ses-agent000', '', { issueId: 'PLAN-2', writtenBy: { by: 'connection', agent: { id: 'grant-1', name: 'Helper' } } })
+  assert.equal(byAgent.tools, undefined)
+  assert.equal((await again(s, byAgent)).tools, undefined)
+})
+
 for (const { name, own, begin } of CASES) test(`a name ${name} ${own ? 'counts' : 'does not count'}, for a chat and for the AI of a sub-agent`, async () => {
   const s = await desk()
   await s.change('settings', 'computer', 'put', { agent: 'claude', models: {}, otherChats: 'named', subagents: { on: true, agent: 'claude' } })

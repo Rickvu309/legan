@@ -23,6 +23,7 @@ export type Past = {
   prompt: string
   other_prompt: string | null
   message: string
+  written_by?: { by: string } | null
   question: string | null
   machine_id: string | null
   ended_at: Date | null
@@ -98,11 +99,11 @@ function fitAnswer(first: Past, talk: Parameters<typeof answeredPrompt>[1], acce
   }
 }
 
-export function resumeFrom(runs: readonly Past[], answer: string, { computer, now, without, carriesPull }: { computer: string; now: Date; without: string | null; carriesPull: boolean }, accepted?: Resumed): Resume {
+export function resumeFrom(runs: readonly Past[], answer: string, { connected, computer, now, without, carriesPull }: { connected?: boolean; computer: string; now: Date; without: string | null; carriesPull: boolean }, accepted?: Resumed): Resume {
   const [original] = runs
   const asked = runs.findLast(run => run.state === 'waiting_input')
   if (!original || !asked) throw new Error('This build asked nothing.')
-  const talk = runs.flatMap((run, i) => (run.state === 'waiting_input' ? [{ question: run.question ?? '', answer: run === asked ? answer : runs[i + 1]?.message ?? '' }] : []))
+  const talk = runs.flatMap((run, i) => (run.state === 'waiting_input' ? [{ connected: run === asked ? !!connected : runs[i + 1]?.written_by?.by === 'connection', question: run.question ?? '', answer: run === asked ? answer : runs[i + 1]?.message ?? '' }] : []))
   const { first, githubKept } = fitAnswer(original, talk, accepted)
   const keptCount = githubKept === undefined ? {} : { githubKept }
   const start = buildIn(first.work)

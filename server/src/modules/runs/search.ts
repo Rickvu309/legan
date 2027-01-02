@@ -309,7 +309,7 @@ export function createSearch({ db, log, clock }: Pick<Platform, 'db' | 'log' | '
 
   return {
     openFor(listed) {
-      accounts = listed
+      accounts = accounts === 'all' || listed === 'all' ? 'all' : new Set([...accounts, ...listed])
     },
     async put(tx, { id, account_id: workspace, session_id: session }) {
       if (isOpen(workspace)) await write(tx, workspace, session, [id])
