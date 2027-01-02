@@ -71,7 +71,7 @@ export function BuildRows({ project, builds, Row }: Props) {
         const hasStarted = line === 'waits' && row && !row.order.line && stageIs(row.stage, 'beingBuilt')
         const attempt = id || hasStarted ? attempts?.find(one => one.id === (id ?? row?.order.latestAttempt)) : undefined
         if (!row || (id && !attempt)) return null
-        return attempt ? <AttemptRow key={order} attempt={attempt} stops={stops} row={row} Row={Row} /> : <LineRow key={order} line={line} press={press} leftBy={leftBy} row={row} Row={Row} />
+        return attempt ? <AttemptRow key={order} attempt={attempt} stops={stops} row={row} Row={Row} /> : <LineRow key={order} line={line} leftBy={leftBy} row={row} Row={Row} />
       })}
     </>
   )
