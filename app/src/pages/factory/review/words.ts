@@ -1,4 +1,4 @@
-import type { AgentId, CheckStatus, Criterion, CriterionVerdict, ReviewGap, TouchedFile, WithoutChange, WorkCheck } from '../../../../../shared/index.ts'
+import type { AgentId, AgentSignature, CheckStatus, Criterion, CriterionVerdict, ReviewGap, TouchedFile, WithoutChange, WorkCheck } from '../../../../../shared/index.ts'
 import { AGENTS, said } from '../../../lib/agent/computer.ts'
 import { visibleText } from './changes/parse.ts'
 import type { Verdict } from './draft.ts'
@@ -23,6 +23,8 @@ export const VERDICTS: { id: Verdict; label: string; icon: string }[] = [
 export const plural = (n: number, one: string, many: string): string => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
 
 const MARKED = { unmet: 'not met', unclear: 'unclear' }
+
+export const askedWords = (attempt: number, agent?: AgentSignature): string => `${agent ? `${agent.name} asked for you` : 'You asked'} after attempt ${attempt}`
 
 export function sentBack(judged: readonly CriterionVerdict[]): string | null {
   const open = judged.filter(({ verdict }) => verdict !== 'met')

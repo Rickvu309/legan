@@ -5,6 +5,8 @@ import { newId, type Tx } from '../../platform/index.ts'
 import { factory } from '../factory/index.ts'
 import { builtFrom } from '../factory/testing/builtFrom.ts'
 import { evidence } from './testing/factoryDesk.ts'
+import { documents } from '../documents/index.ts'
+import { files } from '../files/index.ts'
 import { grants } from '../grants/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines } from '../machines/index.ts'
@@ -12,9 +14,12 @@ import { runs } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { refusal } from './answers.ts'
 import { actingFor } from './building.ts'
+import { factoryKinds } from './kinds/factory.ts'
 import { MISSING } from './scope.ts'
+import { createServed } from './served.ts'
 import { bench } from './testing/bench.ts'
-import { factOf } from './testing/office.ts'
+import { factOf, readsOf } from './testing/office.ts'
+import { findTools } from './tools/find.ts'
 import { waitTools } from './tools/wait.ts'
 import { workTools } from './tools/work.ts'
 import { issueTargets } from './work/issue.ts'
@@ -50,15 +55,17 @@ async function shop(t: TestContext) {
         return builds.leaveLine(...args)
       } } } })
       const targets = [...issueTargets(parts), ...orders]
-      return [...workTools({ ...parts, targets }), ...orders.flatMap(order => order.tools), ...waitTools({ ...parts, kinds: [{ kind: 'waiting', app: 'office', find: async () => async () => [] }] })]
+      const kinds = factoryKinds({ ...parts, documents: use(documents), files: use(files), served: createServed(now, parts.grants) } as Parameters<typeof factoryKinds>[0])
+      return [...findTools({ platform: now, kinds }), ...workTools({ ...parts, targets }), ...orders.flatMap(order => order.tools), ...waitTools({ ...parts, kinds: [{ kind: 'waiting', app: 'office', find: async () => async () => [] }] })]
     },
   })
   const owner = { workspace: workspaceId, person: workspaceId }
   const connection = await b.connect(owner, { level: 'act', projects: ['portal'] })
   const { use } = connection
+  const seen = async (id: string) => [factOf(await use('wait', { id })), readsOf(await use('read', { ids: [id] }))[0] ?? {}]
   const start = (ids: string[], more: object = {}) => use('start_work', { kind, ids, ...more })
   const page = (id: string) => s.post<{ error: { code: string; message: string } }>(`/factory/work-orders/${id}/attempts`, { pick: { agent: 'claude', machine: s.desk.machineId, model: 'haiku' } })
-  return { ...s, timers, b, between, owner, connection, use, start, page, now: platform }
+  return { ...s, timers, b, between, owner, connection, use, seen, start, page, now: platform }
 }
 
 test('a single order starts with the chosen target once, even after a retry, and can stop by order', async t => {
@@ -208,7 +215,11 @@ test('checks repeat online or install again and run all, and an offline build ex
     const check = await s.claimed()
     assert.ok(check.work?.action === 'checks')
     assert.deepEqual([check.work.install, check.work.shown?.install], [!!install, install ?? null])
+    for (const told of await s.seen(id)) assert.equal(told['checks_again'], 'running')
     await s.desk.report(check, [{ seq: 1, type: 'failed', error: 'Check failed' }])
+    await s.now.outbox.drain()
+    for (const told of await s.seen(id)) assert.equal(told['checks_again'], 'failed')
+    assert.match((await s.use('read', { ids: [id] })).content[0].text, /Checks again error[^]*Check failed/)
   }
 })
 
@@ -224,11 +235,15 @@ for (const pageFirst of [false, true]) test(`a hold can be released once, with t
   await s.desk.report(run, [{ seq: 1, type: 'failed', error: 'Limit reached.', reason: 'plan_limit', limit: { window: 'five_hour' } }])
   const hold = (await s.attemptOf(next))?.hold
   assert.ok(hold)
+  const held = async () => (await s.seen(`${next}:1`)).map(told => told['hold'])
+  const said = 'The account’s limit was reached. Use go_on to start anyway.'
+  assert.deepEqual(await held(), [said, said])
   const resume = () => s.use('go_on', { id: `${next}:1`, request_id: 'resume' })
   if (!pageFirst) {
     const answer = await resume()
     factOf(answer)
     assert.equal((await s.attemptOf(next))?.hold, undefined)
+    assert.deepEqual(await held(), [undefined, undefined])
     assert.deepEqual(await resume(), answer)
     return
   }

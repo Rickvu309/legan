@@ -40,7 +40,7 @@ export const unapprovedWords = (key: string): string => `${key} is not approved 
 export const editedWords = (key: string, revision: number, edited: string | null): string =>
   `${edited ?? 'A requirement'} was edited after revision ${revision} of ${key} was approved, so the text you see is not the approved one and no work order can be cut from it. ${key} has to be approved again first.`
 
-export async function approvalIn({ store, revisions }: Pick<Factory, 'store' | 'revisions'>, tx: Tx, accountId: AccountId, id: string, blueprint: Draft<'blueprints'>['data']): Promise<{ revision: number; edited: { id: string; key: string | null } | null } | null> {
+export async function approvalIn({ store, revisions }: Pick<Factory, 'store' | 'revisions'>, tx: Tx, accountId: AccountId, id: string, blueprint: Draft<'blueprints'>['data']): Promise<{ revision: number; edited: { id: string; key: string | null; isHere: boolean } | null } | null> {
   const { approved, key, project } = blueprint
   if (!approved) return null
   const read: (Draft<'requirements'> | null)[] = []
@@ -49,7 +49,7 @@ export async function approvalIn({ store, revisions }: Pick<Factory, 'store' | '
   const requirements = new Map(pinned.map(one => [one.id, markOf(one.data)] as const))
   const { textChanged, moved } = blueprintApproval(id, blueprint, { requirements, revisions: await revisions.marks(tx, accountId, project) })
   const requirement = pinned.find(one => one.id === moved[0])
-  return { revision: approved.revision, edited: textChanged ? { id, key } : moved[0] === undefined ? null : { id: moved[0], key: requirement?.data.key ?? null } }
+  return { revision: approved.revision, edited: textChanged ? { id, key, isHere: true } : moved[0] === undefined ? null : { id: moved[0], key: requirement?.data.key ?? null, isHere: requirement?.data.project === project } }
 }
 
 export async function refuseEditedFor(tx: Tx, still: AgentActor['still'], { id, key }: { id: string; key: string }, { revision, edited }: NonNullable<Awaited<ReturnType<typeof approvalIn>>>): Promise<void> {

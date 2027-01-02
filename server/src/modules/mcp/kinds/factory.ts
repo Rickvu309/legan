@@ -6,7 +6,7 @@ import type { Named, Scope } from '../scope.ts'
 import type { Shown, Span } from '../served.ts'
 import type { Actor, Found, Kinds, Parts, RecordKind } from '../types.ts'
 import { leftOut, NO_CASES } from './cases.ts'
-import { fenced, lineOf, type Fact } from './facts.ts'
+import { fenced, holdFact, lineOf, rerunFacts, type Fact } from './facts.ts'
 import { createNames, type Names } from './names.ts'
 import { linkPart, pieceOf, textIn, type Part, type Piece, type Whole } from './pieces.ts'
 
@@ -170,11 +170,11 @@ export const factoryKinds: Kinds = ({ platform: { db }, records, files, document
       return {
         title: attempt.title, status: attempt.state, rev, project: attempt.project, outside: !own.has(attempt.title), left: hasSteps ? HELD_ATTEMPT : null,
         facts: {
-          agent: { own: attempt.target.agent }, ...(attempt.target.model && { model: attempt.target.model }), ...datesOf(attempt), ...(attempt.reason && { reason: attempt.reason }),
+          agent: { own: attempt.target.agent }, ...(attempt.target.model && { model: attempt.target.model }), ...datesOf(attempt), ...(attempt.reason && { reason: attempt.reason }), ...holdFact(attempt), ...rerunFacts(attempt),
           ...(evidence && { repository: evidence.repository, branch: evidence.branch, base: evidence.base, commit: evidence.head, checked_again: evidence.again?.at ?? null }), test_cases: { own: NO_CASES },
         },
         parts: [
-          ...(hasSteps ? [] : [...said('question', question), ...said('summary', attempt.summary), ...said('error', attempt.error)]),
+          ...(hasSteps ? [] : [...said('question', question), ...said('summary', attempt.summary), ...said('error', attempt.error), ...(attempt.press?.state === 'failed' ? said('checks_again_error', attempt.press.error) : [])]),
           ...checks.map(({ name, status, exitCode, reason }, n) => ({ key: `check ${n + 1}`, line: lineOf(`Check ${n + 1}`, { own: status.replaceAll('_', ' ') }, exitCode === null ? null : { own: `exit code ${exitCode}` }), text: [name, reason].filter(Boolean).join('\n'), outside: true, data: { part: 'check', n: n + 1, status, exitCode } })),
           ...gaps.filter(({ gap }) => !hasSteps || gap.kind !== 'criterion').map(({ gap, words }, n) => ({ key: `gap ${n + 1}`, line: `Not proved ${n + 1}`, text: words, outside: true, data: { part: 'not_proved', kind: gap.kind } })),
           ...(hasSteps ? [] : criteriaParts(attempt.criteria, text => !own.has(text), verdicts, isJudgedByAgent)),

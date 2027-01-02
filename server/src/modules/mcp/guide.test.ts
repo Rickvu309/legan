@@ -37,7 +37,7 @@ test('every tool that changes something can be undone or has a name of its own i
   const tools = result?.['tools'] as { name: string; annotations: { readOnlyHint: boolean } }[]
   const unnamed = finalOf('no_such_tool')?.label
   const labels = tools.flatMap(({ name, annotations }) => annotations.readOnlyHint ? [] : finalOf(name)?.label ?? [])
-  assert.ok(labels.includes('Delivered a pull request'))
+  assert.ok(labels.includes('Asked for a pull request'))
   assert.ok(!labels.includes(unnamed!))
   assert.equal(new Set(labels).size, labels.length)
 })

@@ -6,7 +6,7 @@ import type { RunMove, WaitingItem } from '../../../../../shared/index.ts'
 import { parseId, ToolRefused, type Tx } from '../../../platform/index.ts'
 import type { Answer } from '../answers.ts'
 import { NAMES, PLACES } from '../kinds/factory.ts'
-import { factLine, lineOf, OUTSIDE, shownFact, type Fact } from '../kinds/facts.ts'
+import { factLine, holdFact, lineOf, OUTSIDE, rerunFacts, shownFact, type Fact } from '../kinds/facts.ts'
 import { ONLY_NAMED } from '../kinds/runs.ts'
 import { MISSING, type Scope } from '../scope.ts'
 import type { Call, Find, ReadTool, RecordKind, ToolParts } from '../types.ts'
@@ -144,7 +144,7 @@ function looksWith({ platform: { db }, records, runs, factory: { read: reads } }
       const run = state === 'queued' ? await runs.buildOf(tx, actor.workspace, { order: attempt.order, attempt: attempt.n }) : null
       return {
         kind: 'attempt', id, after: id === asked ? undefined : asked, status: state, rev, next: [id],
-        facts: { waits: waitsOf({ queuedReason: null, ...run, state }, scope), move: moveOf(attempt, 'build') },
+        facts: { waits: waitsOf({ queuedReason: null, ...run, state }, scope), ...holdFact(attempt), move: moveOf(attempt, 'build'), ...rerunFacts(attempt) },
       }
     },
 

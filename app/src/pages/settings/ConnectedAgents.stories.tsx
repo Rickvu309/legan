@@ -436,6 +436,16 @@ export const AgentsActions = shown('Actions after disconnect', history, async ({
   await expect(c.getByText('Created a document')).toBeVisible()
   await expect(c.getByRole('button', { name: /^Undo Changed an issue.*Check the launch date/ })).toBeVisible()
 })
+export const AgentsActionsOfficeClosed: Story = {
+  ...page('/settings/connected-agents', { now: atClock(STORY_NOW), beforeEach: calling(history), setup: () => update({ officeClosed: true }) }),
+  name: 'Actions while Office is closed',
+  play: async ({ canvasElement }) => {
+    const c = await opened(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: /^Actions by Claude Code/ }))
+    await expect(await c.findByText('Check the launch date')).toBeVisible()
+    await expect(c.queryByRole('link', { name: 'Check the launch date' })).toBeNull()
+  },
+}
 export const AgentsActionsPhone = phone('pages-connected-agents--agents-actions', 'Actions, phone', 'Check the launch date')
 const undone = fn<Calls['undo']>().mockResolvedValue({ message: 'Undone.' })
 export const AgentsUndo = shown('Undo after disconnect', { ...history, undo: undone }, async ({ canvasElement }) => {

@@ -22,6 +22,7 @@ type Story = StoryObj<typeof meta>
 
 const LONG_AGENT = 'Assistant for the whole finance department of Northwind Industries and its partners'
 const claude = (by: string): AgentStep => ({ by, agent: { id: 'grant-1', name: 'Claude Code' } })
+const agentOf = (by: string) => ({ agent: claude(by).agent })
 const long = (by: string): AgentStep => ({ by, agent: { id: 'grant-2', name: LONG_AGENT } })
 const at = (day: number, time = '03:00') => `2027-01-${day}T${time}:00.000Z`
 const nameHere = (id: string) => getState().people.find(p => p.id === id)!.name
@@ -399,5 +400,64 @@ export const SmallRows: Story = {
       await seesRows(doc, rows())
       if (id === 'decided-rows') await markIsBeside(doc)
     }
+  },
+}
+
+export const AskedByAgent: Story = {
+  ...page('/work-order/WO-7/review', { beforeEach: online, setup: () => showReview({
+    attempts: [attempt(1, { review: 'rvw-1' }), attempt(2, { review: null })],
+    reviews: [review(1, 'changes_requested', claude('hp'))],
+    order: { stage: 'review' },
+  }) }),
+  name: 'A review says which agent asked for changes before',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(within(canvasElement).getByText('Claude Code asked for you after attempt 1')).toBeVisible())
+    await expect(within(canvasElement).queryByText(/You asked/)).toBeNull()
+    update(s => ({ workReviews: s.workReviews!.map(one => ({ ...one, agent: undefined })) }))
+    await waitFor(() => expect(within(canvasElement).getByText('You asked after attempt 1')).toBeVisible())
+  },
+}
+
+export const GivenByAgent: Story = {
+  ...page('/work-order/WO-7', { beforeEach: online, setup: () => showReview({
+    attempts: [attempt(1, { review: 'rvw-1' }), attempt(2, { review: null, feedback: [{ attempt: 1, note: 'Send one reminder.', unmet: [], ...agentOf('hp') }] })],
+    reviews: [review(1, 'changes_requested', claude('hp'))],
+    order: { stage: 'review' },
+  }) }),
+  name: 'An attempt says which agent asked for its changes',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(within(canvasElement).getByText('Claude Code asked for you after attempt 1')).toBeVisible())
+  },
+}
+
+export const CanceledByAgent: Story = {
+  ...page('/work-order/WO-1', { setup: () => {
+    startOver()
+    addOrder('canceled', { canceledBy: claude('hp') })
+  } }),
+  name: 'A canceled work order names the agent that canceled it',
+  play: async ({ canvasElement }) => {
+    const next = within(await within(canvasElement).findByRole('region', { name: 'Next step' }))
+    await waitFor(() => expect(next.getByText(/canceled this work order/)).toHaveTextContent(`Claude Code for ${nameHere('hp')} canceled this work order.`))
+    update(s => ({ workOrders: s.workOrders!.map(one => ({ ...one, canceledBy: undefined })) }))
+    await waitFor(() => expect(next.getByText('You canceled this work order.')).toBeVisible())
+  },
+}
+
+function OldVersions() {
+  useState(() => {
+    setSteps()
+    savedSpecs.set(blueprintHere().id, [savedBy(2, { reason: 'suggestion', by: 'legan', acceptedBy: 'hp' }), savedBy(1, { reason: 'suggestion', by: 'legan' })])
+  })
+  return <main><History record={blueprintHere()} events={NONE} /></main>
+}
+
+export const OldSuggestions: Story = {
+  render: () => <OldVersions />,
+  beforeEach: cleared,
+  name: 'A suggestion saved before Legan kept who accepted it names nobody',
+  play: async ({ canvasElement }) => {
+    const rows = await within(canvasElement).findAllByRole('button', { name: /Legan’s suggestion/ })
+    await expect(rows.map(row => /Accepted by (.+?)(?:$| ·|,)/.test(row.textContent))).toEqual([true, false])
   },
 }

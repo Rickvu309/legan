@@ -8,6 +8,7 @@ import { LeaveLine } from '../press/LeaveButton.tsx'
 import { openPress } from '../press/PressDialog.tsx'
 import { sentence } from '../press/words.ts'
 import type { Edits } from '../kit/useEdits.ts'
+import { StepName } from '../kit/Step.tsx'
 import { missingOf, missingParts } from './missing.ts'
 import { buildAnyway } from './OrderBlocked.tsx'
 import { OrderMissing } from './OrderMissing.tsx'
@@ -42,8 +43,10 @@ export function useNextStep(saved: WorkOrder, edits: Edits<'workOrders'>, attemp
   return { step: hasLeft ? { primary: next?.primary, note: <><p>{row.why}</p>{next?.note}</> } : next, buildAgain: build?.buildAgain }
 }
 
+const CanceledBy = ({ step }: { step: WorkOrder['canceledBy'] }) => <>{step ? <StepName step={step} /> : 'You'} canceled this work order.</>
+
 function ownStep(order: WorkOrder, { busy, change }: ReturnType<typeof useOrderAction>, edit: Edits<'workOrders'>['edit']): Step | null {
-  if (order.stage === 'canceled') return { primary: <Button loading={busy} onClick={() => void change('reopen')}>Reopen</Button>, note: 'You canceled this work order.' }
+  if (order.stage === 'canceled') return { primary: <Button loading={busy} onClick={() => void change('reopen')}>Reopen</Button>, note: <CanceledBy step={order.canceledBy} /> }
   if (order.stage !== 'draft') return null
   const missing = missingParts(order)
   return {

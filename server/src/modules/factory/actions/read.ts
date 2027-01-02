@@ -162,13 +162,16 @@ export function createReadActions(factory: Factory): ReadActions {
     const isKeyed = kind !== 'review' && kind !== 'delivery'
     const rows = names.length ? await rowsOf(tx, accountId, kind, ['key'], isKeyed ? undefined : names) : []
     const ids = new Set(rows.map(({ id }) => id))
-    const keys = new Map(isKeyed ? rows.map(({ id, data }) => [data['key'], id] as const) : [])
+    const keys = new Map(isKeyed ? rows.toReversed().map(({ id, data }) => [data['key'], id] as const) : [])
     return names.map(name => (ids.has(name) ? name : keys.get(name.trim().toUpperCase()) ?? null))
   }
 
   const isOpen = async (tx: Tx, caller: Reader, kind: Exclude<Kind, 'attempt'>, id: string): Promise<boolean> => {
     try {
-      await store.requireOpen(tx, caller, recordScope(COLLECTIONS[kind], id))
+      const isPart = kind === 'review' || kind === 'delivery'
+      const order = isPart && textOf((await rowsOf(tx, caller.workspace, kind, ['order'], [id]))[0]?.data['order'])
+      if (isPart && !order) return false
+      await store.requireOpen(tx, caller, order ? recordScope(COLLECTIONS.work_order, order) : recordScope(COLLECTIONS[kind], id))
       return true
     } catch (error) {
       if (error instanceof HttpError && error.status === 404) return false

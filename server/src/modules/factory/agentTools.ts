@@ -189,7 +189,7 @@ const TOOLS: { [N in ToolName]: (args: Args<N>, desk: ToolDesk) => Promise<strin
         if (from?.kind !== 'blueprint') throw new ToolRefused(`${input.blueprint} is not a blueprint in this project.`)
         const approval = await desk.approval(tx, from)
         if (!approval) throw new ToolRefused(unapprovedWords(input.blueprint))
-        if (approval.edited) throw new ToolRefused(editedWords(input.blueprint, approval.revision, approval.edited.key))
+        if (approval.edited) throw new ToolRefused(editedWords(input.blueprint, approval.revision, approval.edited.isHere ? approval.edited.key : null))
         blueprint = { id: from.id, revision: approval.revision }
       }
       const checked: { requirement: OpenRecord; check: CaseCheck }[] = []

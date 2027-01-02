@@ -567,6 +567,18 @@ export const LeftLineRoadmap: Story = {
   },
 }
 
+export const FailedRoadmap: Story = {
+  ...page(LIST, { setup: () => {
+    fill([['failed']], { show: 'roadmap' })()
+    update(s => ({ workAttempts: s.workAttempts!.map(one => ({ ...one, reason: 'factory_access_lost' })) }))
+  } }),
+  name: 'On the roadmap a build that failed is not called not started or in line',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.wob-blocked-by')).toBeVisible())
+    await expect(canvasElement.querySelector('.wob-blocked-by')).toHaveTextContent(/^(?!Not started|In line)\S/)
+  },
+}
+
 export const LeftLineDeliver: Story = {
   ...page('/work-order/WO-1', { setup: fill([['delivery_failed', NO_LINE]]) }),
   name: 'A work order that left the line and could not be delivered offers Deliver again, with the reason',

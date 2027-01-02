@@ -6,6 +6,7 @@ import { inThisOrder, untilWaiting } from '../../platform/testing/index.ts'
 import { membersFor } from '../identity/testing/members.ts'
 import type { RunSpec } from '../machines/index.ts'
 import type { Builder } from './actor.ts'
+import { feedbackFor } from './feedback.ts'
 import type { FactoryHandle } from './index.ts'
 import { markOf } from './revisions.ts'
 import { afterTheCommit } from './testing/afterTheCommit.ts'
@@ -48,6 +49,8 @@ test('an agent asks for changes, accepts and delivers by calls from code, and ea
   const s = await reviewing(t, { decision: 'changes_requested' })
   const asked = await s.change(s.agent, 'review-1')
   assert.deepEqual([asked.decision, asked.by, asked.agent, asked.n], ['changes_requested', s.home, stepBy(s.home).agent, 2])
+  const { asked: told } = await s.platform.db.tx(tx => feedbackFor(s.records, tx, s.home, asked.order))
+  assert.deepEqual(told.map(({ agent }) => agent), [undefined, stepBy(s.home).agent])
   const accepted = await s.accept(s.agent, asked.id)
   assert.deepEqual(await s.saved('workReviews', accepted.id), { ...accepted })
   assert.deepEqual([accepted.decision, accepted.by, accepted.agent], ['accepted', s.home, stepBy(s.home).agent])

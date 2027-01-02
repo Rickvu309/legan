@@ -320,7 +320,7 @@ export type PullRequest = {
 
 export type WorkAnswer = { attempt: number; question: string; answer: string; withNextBuild?: true; agent?: AgentSignature }
 
-export type WorkFeedback = { attempt: number; note: string; unmet: string[] }
+export type WorkFeedback = { attempt: number; note: string; unmet: string[]; agent?: AgentSignature }
 
 export type WorkCode = { attempt: number; commit: string; branch: string; machine?: string; computer: string; other?: true; unfinished?: true; prompt?: string }
 

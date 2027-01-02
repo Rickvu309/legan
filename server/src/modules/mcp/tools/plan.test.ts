@@ -153,10 +153,19 @@ test('a blueprint that was edited after its approval gives no work order, in the
   assert.deepEqual([moved['change'], (await d.orderOf(order.id)).data.pins?.blueprint.revision], ['changed', 2])
 })
 
+test('a key that two records have names the same one as on the page', async t => {
+  const d = await desk(t)
+  const { order } = await d.plan('launch')
+  await d.save('put', 'workOrders', 'wor_second', { ...(await d.orderOf(order.id)).data, title: 'The other' })
+  const first = (await d.records.list(d.place, 'workOrders')).find(({ data }) => data?.key === order.key)?.id
+  assert.equal(factOf(await d.near.use('wait', { id: order.key }))['id'], first)
+})
+
 test('steps of a test case are refused in every text field of every kind, new or changed, and no refusal tells the step or the case', async t => {
   const d = await desk(t)
   const { requirement, blueprint, order } = await d.plan('launch')
   await d.testCase()
+  await d.save('put', 'blueprints', 'bpr_half', { project: 'launch', key: 'BP-9', title: 'Half saved', approved: { at: '2027-01-10T08:00:00.000Z' } })
   const { use } = d.near
   const before = await d.everything()
   const fields: Record<string, Data> = {

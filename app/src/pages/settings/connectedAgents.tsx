@@ -2,7 +2,9 @@ import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 
 import { flushSync } from 'react-dom'
 import { AgentChoices } from '../../lib/agentChoices/AgentChoices.tsx'
 import { LEVELS, placeName, problemWith, unlessHeld } from '../../lib/agentChoices/agentChoice.ts'
+import { mayShow, officeOpen } from '../../lib/available.ts'
 import { hrefTo } from '../../lib/router.ts'
+import { useStore } from '../../lib/store.ts'
 import { useTime } from '../../lib/presentation.ts'
 import { recentText, whenText } from '../../lib/when.ts'
 import { Button, Callout, Dialog, EmptyState, openDialog, SettingsCard, SettingsRow, SettingsSection, Spinner, Stack, Text, toast } from '../../design-system/index.ts'
@@ -61,6 +63,7 @@ function ChangeDialog({ connection, known, close, onSave }: ChangeProps) {
 }
 
 function Actions({ connection }: { connection: Connection }) {
+  const officeClosed = useStore(s => !officeOpen(s))
   const time = useTime()
   const { id } = connection
   const [rows, setRows] = useState<Awaited<ReturnType<typeof agentCalls.actions>> | null>()
@@ -91,7 +94,7 @@ function Actions({ connection }: { connection: Connection }) {
     <SettingsRow label="Recent actions" description="The last 100 actions appear here. You can undo changes for 24 hours. Later edits stay." />
     {rows.map(({ id: target, at, label, link, note, canUndo }, index) => (
       <SettingsRow key={target} label={label} description={<>
-        {link && <a href={hrefTo(link.path)}><bdi className="agent-name">{link.title}</bdi></a>}{' '}
+        {link && (mayShow({ officeClosed }, link.path) ? <a href={hrefTo(link.path)}><bdi className="agent-name">{link.title}</bdi></a> : <bdi className="agent-name">{link.title}</bdi>)}{' '}
         <span>{time(whenText(at))}</span>{' '}{note}
       </>} control={canUndo && <Button aria-label={`Undo ${label}. ${link?.title ?? ''} ${time(whenText(at))}. Action ${index + 1}`} disabled={busy} onClick={() => void undo(target)}>Undo</Button>} />
     ))}

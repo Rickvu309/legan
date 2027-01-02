@@ -40,7 +40,7 @@ const onPage = 'Make a new change on the page instead.'
 const finals: ReadonlyMap<string, { label: string; next: string }> = new Map([
   ['approve_blueprint', { label: 'Approved a blueprint', next: 'Revise the blueprint and ask for approval again.' }],
   ['review_work', { label: 'Reviewed a build', next: 'Ask for a new review.' }],
-  ['deliver_work', { label: 'Delivered a pull request', next: 'Close the pull request on its page.' }],
+  ['deliver_work', { label: 'Asked for a pull request', next: 'Close the pull request on its page.' }],
   ['start_work', { label: 'Started work', next: 'Stop the work if it is still going.' }],
   ['run_checks', { label: 'Ran internet checks', next: 'Look at the results on the attempt’s page.' }],
   ['go_on', { label: 'Released a hold', next: 'Stop the builds that started if you don’t want them.' }],
