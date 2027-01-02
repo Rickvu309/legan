@@ -78,7 +78,7 @@ export async function migrate(db: Db, sources: readonly MigrationSource[], { end
   for (let tried = 1; ; tried++) {
     try {
       const result = await apply()
-      for (const [key,start] of times) process.stdout.write(["rolling-ms",key,performance.now()-start].join(" ")+"\n")
+      for (const [key,start] of times) process.stdout.write(["measured rolling-ms",key,performance.now()-start].join(" ")+"\n")
       return result
     } catch (error) {
       if (!isLocked(error) || tried === TRIES || leftMs() <= pauseMs * tried) throw error
