@@ -370,6 +370,19 @@ export const Running: Story = {
 }
 export const RunningOnAPhone: Story = phone('running')
 
+export const RunningChecksAgain: Story = {
+  ...scene({ stage: 'running', attempts: [attempt(1, 'running', { target: THERE, startedAt: at(2, 10) })], steps: { 'run-1': { said: 'The reminder job and its table are in place.', steps: ['Saving the changes', 'Running npm run build', 'Running npm test', 'Running the checks again, in order'], run: { claimedAt: new Date(nowMs() - 373_000).toISOString() } } } }),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await userEvent.click(await one.findByRole('button', { name: 'Took 3 steps' }))
+    await waitFor(() => expect(one.getByText('Running npm test')).toBeVisible())
+    await expect(one.getByText('Running npm run build')).toBeVisible()
+    const line = one.getByText('Running the checks again, in order')
+    await expect(line).toBeVisible()
+    line.scrollIntoView({ block: 'center' })
+  },
+}
+
 export const GettingTheCode: Story = {
   ...scene({ stage: 'running', attempts: [first(), second('running', { target: THERE, builtOn: { attempt: 1, how: 'commit', computer: 'Workstation', coming: true } })], reviews: [review(1, 'changes_requested')], steps: { 'run-2': { steps: ['Getting the code of attempt 1'], detail: '9.0 MB so far' } } }),
   play: async ({ canvasElement }) => {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
+import { checkSlots } from '../work.mjs'
 import { FIX, SLOW_BUILD, UNIX, builder } from './builder.mjs'
 import { commit, run } from './git-fixture.mjs'
 
@@ -101,7 +102,7 @@ test('a check that failed for want of the internet says how to allow it, and not
   const b = await builder(t, { checks: [lookup, 'exit 1'], sandbox: { problem: async () => null, contained } })
   b.home.writeRepos(b.home.readRepos().map(repo => ({ ...repo, checks: [...repo.checks, { name: 'online', command: 'true', online: true }] })))
   const { evidence } = await b.last(b.order(FIX))
-  assert.deepEqual(seen.map(([, online]) => online), [false, false, false, false], 'the two that failed run once more on the code from before')
+  assert.deepEqual(seen.map(([, online]) => online), Array(checkSlots() > 1 ? 6 : 4).fill(false), 'the two that failed run once more in order and once more on the code from before')
   assert.equal(evidence.checks[0].reason, `This check needs the internet, and checks run without it. To allow it, run on that computer: ~/.legan/bin/legan repo add ${b.key} --online-check '${lookup}' --check "exit 1" --online-check "true"`)
   assert.equal(evidence.checks[1].reason, undefined)
   assert.equal(evidence.checks[2].waits, true)

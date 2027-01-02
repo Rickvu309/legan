@@ -11,7 +11,7 @@ import { repo } from '../repos.mjs'
 import { NotArranged, codexFix, contained, linuxFix, switchedOff, told } from '../sandbox.mjs'
 import { legan } from '../home.mjs'
 import { claimFolder } from '../place.mjs'
-import { build, forgetOld, parseChanges } from '../work.mjs'
+import { build, checkSlots, forgetOld, parseChanges } from '../work.mjs'
 import { TOKENS, FIX, SLOW_BUILD, UNIX, builder as anyBuilder, editOnly, plainly } from './builder.mjs'
 import { commit, put, repository, run } from './git-fixture.mjs'
 import { alive, WIDE, eventually, hasPid, keeperMisses, linkedHome, pidIn, setup, types, withEnv } from './harness.mjs'
@@ -59,7 +59,7 @@ test('a build starts from the remote, commits on its own branch, and returns the
   assert.deepEqual(evidence.checks.map(check => check.reason), ['The agent changed src/sum.js, which this check runs.', undefined])
   assert.deepEqual(done.files, [])
   const labels = b.backend.events(task.id).filter(e => e.type === 'step').map(e => e.label)
-  assert.deepEqual(labels, [`Getting ${b.key} ready`, 'Saving the changes', 'Running grep "a + b" src/sum.js', 'Running echo gone wrong; exit 3', 'Running grep "a + b" src/sum.js on the code from before', 'Running echo gone wrong; exit 3 on the code from before', 'Comparing with the default branch'])
+  assert.deepEqual(labels, [`Getting ${b.key} ready`, 'Saving the changes', 'Running grep "a + b" src/sum.js', 'Running echo gone wrong; exit 3', ...(checkSlots() > 1 ? ['Running the checks again, in order', 'Running echo gone wrong; exit 3'] : []), 'Running grep "a + b" src/sum.js on the code from before', 'Running echo gone wrong; exit 3 on the code from before', 'Comparing with the default branch'])
   assert.ok(!types(b.backend.events(task.id)).includes('textDelta'))
 })
 
@@ -350,7 +350,7 @@ test('work ends without a command that can not be ended, and the log says how ma
 test('checks that lose their sandbox halfway are not run, and the ones that passed keep their result', UNIX, async t => {
   let problem = null
   const sandbox = { problem: async () => problem, contained: (command, place) => command === 'second' ? (problem = 'It is gone.', plainly.contained('echo "bwrap: No permissions to create a new namespace" >&2; exit 1', place)) : plainly.contained(command, place) }
-  const b = await builder(t, { checks: ['true', 'second', 'echo third'], sandbox })
+  const b = await builder(t, { checks: ['true', 'second', 'sleep 1; echo third'], sandbox })
   const { evidence } = await b.last(b.order(FIX))
   assert.deepEqual(evidence.checks.map(({ status, exitCode }) => [status, exitCode]), [['passed', 0], ['not_run', null], ['not_run', null]])
   for (const check of evidence.checks.slice(1)) assert.match(check.reason, /safety sandbox stopped working on this computer while the checks ran\. It is gone\./)
@@ -387,7 +387,7 @@ const PREPARES = command => command.startsWith('git read-tree')
 const nth = (at, is) => { let seen = 0; return command => is(command) && ++seen === at }
 
 test('a check whose code can’t be put back safely is not run and says why, and the checks around it keep their results', UNIX, async t => {
-  const b = await builder(t, { checks: ['true', 'echo second', 'echo third'], sandbox: refusing(nth(2, PREPARES)) })
+  const b = await builder(t, { checks: ['true', 'test "$(basename "$PWD")" = code && echo second', 'echo third'], sandbox: refusing(nth(2, PREPARES)) })
   const done = await b.last(b.order(FIX))
   assert.equal(done.type, 'done', done.error)
   assert.deepEqual(done.evidence.checks.map(({ status, reason }) => [status, reason]), [['passed', undefined], ['not_run', WHY], ['passed', undefined]])
@@ -423,7 +423,7 @@ test('a build with Codex says why its commands can’t start when a folder is th
 })
 
 test('no check runs beside something that could not be ended, and each one says why', UNIX, async t => {
-  const b = await builder(t, { checks: ['echo one > ../ran-one', 'echo two > ../ran-two'] })
+  const b = await builder(t, { checks: ['echo one > ../ran-one', 'sleep 1; echo two', 'sleep 1; echo three', 'sleep 1; echo four', 'echo five > ../ran-five'] })
   const lines = []
   const built = async (id, agentLeft, checkLeft) => {
     const { evidence } = await build({ action: 'build', order: id, key: 'WO-1', attempt: 1, title: 'Fix the sum', repository: b.key, from: null }, {
@@ -434,14 +434,15 @@ test('no check runs beside something that could not be ended, and each one says 
         onLine(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'Fixed.' }))
         return { code: 0, signal: null, stderr: '', left: agentLeft }
       },
-      runCommand: async (...given) => ({ ...await runCheck(...given), left: checkLeft }),
+      runCommand: async (command, options) => ({ ...await runCheck(command, options), left: command.args[1].includes('ran-one') ? checkLeft : 0 }),
     })
     for (const check of evidence.checks) assert.ok(!('left' in check) && !('noSandbox' in check), 'what only the runner needs is not sent')
     return evidence.checks.map(({ status, reason }) => [status, /could not be ended, so no check runs beside it/.test(reason)])
   }
-  assert.deepEqual(await built('agent-left', 2, 0), [['not_run', true], ['not_run', true]])
-  assert.deepEqual(await built('check-left', 0, 1), [['passed', false], ['not_run', true]])
-  assert.deepEqual(await built('none-left', 0, 0), [['passed', false], ['passed', false]])
+  assert.deepEqual(await built('agent-left', 2, 0), Array.from({ length: 5 }, () => ['not_run', true]))
+  const left = await built('check-left', 0, 1)
+  assert.deepEqual([left[0], left[4], existsSync(join(b.home.work, 'check-left', 'ran-five'))], [['passed', false], ['not_run', true], false])
+  assert.deepEqual(await built('none-left', 0, 0), Array.from({ length: 5 }, () => ['passed', false]))
   assert.equal(lines.filter(line => /could not be ended/.test(line)).length, 2)
 })
 
@@ -472,7 +473,7 @@ for (const [what, options] of [['the install command', { install: LINGERS }], ['
 }
 
 test('a log that can not be written still ends the check, and the build says so', UNIX, async t => {
-  const b = await builder(t, { checks: ['mkdir ../out/check-1.log && exit 3', 'exit 0'] })
+  const b = await builder(t, { checks: ['mkdir -p ../out/check-1.log && exit 3', 'exit 0'] })
   const { type, evidence } = await b.last(b.order(FIX))
   assert.equal(type, 'done')
   assert.deepEqual(evidence.checks.map(({ status, exitCode, log, reason }) => [status, exitCode, !!log, reason]), [

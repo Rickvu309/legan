@@ -1,6 +1,6 @@
 import { validIssueQuery } from './issues.mjs'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { devNull, homedir } from 'node:os'
+import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { availableParallelism, devNull, homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { AGENTS, questionOf } from './agents.mjs'
@@ -17,7 +17,7 @@ import { branchOf, builtHere, fileReader, git, gitSaid, isBuildBranch, isWhole, 
 import { inOrder } from './files.mjs'
 import { createEnding, limitFields } from './limits.mjs'
 import { fetchRemoteRef, newestOnRemote } from './newest.mjs'
-import { AGENT_HOME, TIDYING_MARK, TIDY_ENTRY, claimFolder, isFolder, isHeld, keepPackages, keptFor, noteKept, packageLists, removeTree } from './place.mjs'
+import { AGENT_HOME, TIDYING_MARK, TIDY_ENTRY, claimFolder, isFolder, isHeld, keepPackages, keptFor, noteKept, packageLists, removeTree, sweepAside } from './place.mjs'
 import { EARLIER, discard, earlierPackages, versionsScript } from './earlier.mjs'
 import { installOf, mayOpen, programFile, real, toolFolders } from './reach.mjs'
 import { redact, shownError } from './redact.mjs'
@@ -25,7 +25,7 @@ import { allowOnline, defaultBranchOf, placeProblem, sharedRepoTools, unsupporte
 import { readSaid, splitReport, withPlaces } from './said.mjs'
 import { NotArranged, uncontained } from './sandbox.mjs'
 import { listsWithin } from './smallest.mjs'
-import { forgetTried, keepPassed, triedOn } from './tried.mjs'
+import { forgetTried, keepOrder, keepPassed, needsOrder, triedOn } from './tried.mjs'
 import { spentOf } from './tokens.mjs'
 import { validTarget } from './pull-options.mjs'
 import { ANYWHERE } from './command.mjs'
@@ -213,6 +213,8 @@ const KEEP = `rm -rf .git && ${COPY} ./. "$TO/code" && ${COPY} "$FROM_HOME/." "$
 const GIVE = `${COPY} "$FROM/code/." . && ${COPY} "$FROM/home/." "$TO_HOME"`
 const SEED = `{ [ -z "$PACKAGES" ] || ${COPY} "$FROM/code/." .; } && ${COPY} "$FROM/home/." "$TO_HOME" && { [ ! -d "$FROM/temp" ] || ${COPY} "$FROM/temp/." "$TO_TEMP"; }`
 const GIVE_AGENT = `mkdir -p "$INTO/.cache" && ${COPY} "$FROM/home/." "$INTO"`
+const ASIDE = `${COPY} ./. "$TO_CODE" && ${COPY} "$FROM_HOME/." "$TO_HOME"`
+const MOST_COPIED = 1024 ** 3
 
 async function copyCommits(objects, own, commits, signal) {
   const only = [...new Set(commits)]
@@ -810,7 +812,56 @@ const HELD_AFTER = 'It waits for the check before it.'
 
 const notRun = ({ name, command, online }, reason) => ({ name, command, status: 'not_run', exitCode: null, durationMs: null, log: null, reason, ...(online && { online: true }) })
 
-export async function runChecks(commit, place, packages, context, { log: prefix, labelOf, okOf, once = false, yes = false, first = 0, count = context.repo.checks.length } = THE_BUILD) {
+export const checkSlots = () => Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2)))
+
+function canClone(dir) {
+  const probe = mkdtempSync(join(dir, 'aside-probe-'))
+  try {
+    writeFileSync(join(probe, 'one'), 'x')
+    copyFileSync(join(probe, 'one'), join(probe, 'two'), constants.COPYFILE_FICLONE_FORCE)
+    return true
+  } catch {
+    return false
+  } finally {
+    rmSync(probe, { recursive: true, force: true })
+  }
+}
+
+function holdsMore(folders, most) {
+  const ahead = [...folders]
+  let bytes = 0
+  while (ahead.length && bytes <= most) {
+    const folder = ahead.pop()
+    for (const entry of readdirSync(folder, { withFileTypes: true })) {
+      if (entry.isDirectory()) ahead.push(join(folder, entry.name))
+      else if (entry.isFile()) bytes += lstatSync(join(folder, entry.name)).size
+    }
+  }
+  return bytes > most
+}
+
+async function copiesOf(place, count, made, { signal, log }) {
+  try {
+    if (!canClone(place.dir) && holdsMore([place.code, place.ownHome], MOST_COPIED / count)) return null
+    const copies = Array.from({ length: count }, () => {
+      const [code, temp, ownHome] = ['code', 'tmp', 'home'].map(name => {
+        made.push(mkdtempSync(join(place.dir, `aside-${name}-`)))
+        return made.at(-1)
+      })
+      return { ...place, code, temp, ownHome }
+    })
+    const copied = await Promise.allSettled(copies.map(({ code, ownHome }) => place.inside(ASIDE, { TO_CODE: code, FROM_HOME: place.ownHome, TO_HOME: ownHome }, 'Couldn’t copy the build folder', { alsoReads: [place.ownHome], alsoWrites: [code, ownHome] })))
+    const failed = copied.find(({ status }) => status === 'rejected')
+    if (failed) throw failed.reason
+    return copies
+  } catch (error) {
+    signal.throwIfAborted()
+    log(`runs the checks in order, because the build folder couldn't be copied: ${error.message}`)
+    return null
+  }
+}
+
+export async function runChecks(commit, place, packages, context, { log: prefix, labelOf, okOf = () => true, once = false, yes = false, beside = false, first = 0, count = context.repo.checks.length } = THE_BUILD) {
   const { repo, signal, checkMs, sandboxProblem = async () => null } = context
   const wanted = repo.checks.slice(first, count)
   const waits = yes ? -1 : wanted.findIndex(({ online }) => online)
@@ -818,44 +869,107 @@ export async function runChecks(commit, place, packages, context, { log: prefix,
   const held = wanted.slice(asked.length).map((check, index) => ({ ...notRun(check, index ? HELD_AFTER : HELD), waits: true }))
   if (!asked.length) return held
   if (place.gone) return [...asked.map(check => notRun(check, place.gone)), ...held]
-  if (place.used) await removeTree(place.setAside([place.code, place.temp, place.ownHome])).catch(() => {})
-  place.used = true
-  const unready = await refusalOf(async () => {
+  const fresh = () => refusalOf(async () => {
+    if (place.used) await removeTree(place.setAside([place.code, place.temp, place.ownHome])).catch(() => {})
+    place.used = true
     if (packages) await place.givePackages(packages)
     await place.putBack(commit, { ignored: !packages })
     await place.showCommit(commit)
   })
+  const unready = await fresh()
   if (unready) return [...asked.map(check => notRun(check, unready)), ...held]
   const checks = []
-  let timeLeft = once ? checkMs : Infinity
-  for (const [index, check] of asked.entries()) {
+
+  async function one(index, where = place, { timeout = checkMs, stop = signal, marks = okOf } = {}) {
+    const check = asked[index]
     const { name, command, online = false } = check
-    if (place.gone) {
-      checks.push(notRun(check, place.gone))
-      continue
-    }
-    const timeout = Math.min(checkMs, timeLeft)
-    if (timeout <= 0) throw new Error(TOO_LONG)
-    const refusal = index ? await refusalOf(() => place.putBack(commit, { ignored: false })) : null
-    if (refusal) {
-      checks.push(notRun(check, refusal))
-      continue
-    }
-    const log = join(place.dir, `out/${prefix}-${first + index + 1}.log`)
-    const { needs, unsaved, noSandbox, ...outcome } = await step(context, `${prefix}-${first + index + 1}`, labelOf(name), () => commandRun(command, log, place, online, context, timeout), okOf)
+    const id = `${prefix}-${first + index + 1}`
+    const log = join(place.dir, `out/${id}.log`)
+    const { needs, unsaved, noSandbox, ...outcome } = await step(context, id, labelOf(name), () => commandRun(command, log, where, online, { ...context, signal: stop }, timeout), marks)
     signal.throwIfAborted()
+    place.gone ??= where.gone
     const problem = noSandbox && await sandboxProblem()
     if (problem) {
       place.gone = `The safety sandbox stopped working on this computer while the checks ran. ${problem}`
-      checks.push(notRun(check, place.gone))
-      continue
+      return notRun(check, place.gone)
     }
     if (outcome.status === 'timed_out' && timeout < checkMs) throw new Error(TOO_LONG)
-    timeLeft -= outcome.durationMs ?? 0
     if (needs && !online) outcome.reason = onlineNote(repo, command)
     if (repo.install && !packages && outcome.status === 'failed') outcome.reason = NO_PACKAGES
     if (unsaved) outcome.reason = [outcome.reason, notSaved(unsaved)].filter(Boolean).join(' ')
-    checks.push({ name, command, ...outcome, log: unsaved ? null : log, ...(online && { online: true }) })
+    return { name, command, ...outcome, log: unsaved ? null : log, ...(online && { online: true }) }
+  }
+
+  async function inTurn(from) {
+    let timeLeft = once ? checkMs : Infinity
+    for (let index = from; index < asked.length; index++) {
+      const check = asked[index]
+      if (place.gone) {
+        checks[index] = notRun(check, place.gone)
+        continue
+      }
+      const timeout = Math.min(checkMs, timeLeft)
+      if (timeout <= 0) throw new Error(TOO_LONG)
+      const refusal = index ? await refusalOf(() => place.putBack(commit, { ignored: false })) : null
+      checks[index] = refusal ? notRun(check, refusal) : await one(index, place, { timeout })
+      timeLeft -= checks[index].durationMs ?? 0
+    }
+  }
+
+  async function sideBySide() {
+    if (!beside || asked.length < 2 || checkSlots() < 2 || needsOrder(context)) return false
+    const made = []
+    try {
+      const copies = await copiesOf(place, asked.length - 1, made, context)
+      if (!copies) return false
+      const others = new AbortController()
+      const stop = AbortSignal.any([signal, others.signal])
+      const keep = (index, result) => {
+        checks[index] = result
+        if (!passed(result)) others.abort()
+      }
+      const ended = await Promise.allSettled([
+        one(0, place, { marks: result => !signal.aborted && (!place.gone || okOf(result)) }).then(result => keep(0, result)).catch(error => {
+          others.abort()
+          throw error
+        }),
+        inOrder(copies, checkSlots() - 1, async (copy, at) => {
+          if (others.signal.aborted) return
+          if (place.gone) {
+            checks[at + 1] = notRun(asked[at + 1], place.gone)
+            return
+          }
+          const result = await one(at + 1, copy, { stop, marks: () => !signal.aborted })
+          if (!others.signal.aborted) keep(at + 1, result)
+        }, signal),
+      ])
+      signal.throwIfAborted()
+      const broke = ended.find(({ status }) => status === 'rejected')
+      if (broke) throw broke.reason
+      return true
+    } finally {
+      try {
+        sweepAside(place.dir, made.map(folder => basename(folder)).filter(name => existsSync(join(place.dir, name))))
+      } catch (error) {
+        context.log(`couldn't remove the copies of the build folder: ${error.message}`)
+      }
+    }
+  }
+
+  if (!await sideBySide()) await inTurn(0)
+  else {
+    const failed = asked.flatMap((_, index) => checks[index] && !passed(checks[index]) ? [index] : [])
+    if (failed.length && place.gone) {
+      for (const [index, check] of asked.entries()) if (index && !(checks[index] && passed(checks[index]))) checks[index] = notRun(check, place.gone)
+    } else if (failed.length) {
+      await step(context, `${prefix}-order`, 'Running the checks again, in order', async () => {
+        const from = passed(checks[0]) ? 1 : 0
+        const refused = from ? null : await fresh()
+        if (refused) checks.splice(0, asked.length, ...asked.map(check => notRun(check, refused)))
+        else await inTurn(from)
+      })
+      if (failed.some(index => passed(checks[index]))) keepOrder(context)
+    }
   }
   return [...checks, ...held]
 }
@@ -1052,7 +1166,7 @@ async function checked({ job: _job, defaultBranch, text, said, costUsd, tokens, 
   comparing.catch(() => {})
   try {
     const skipped = whyNoChecks(blocked, restarts)
-    const checks = skipped ? noneRan(repo, skipped) : await runChecks(saved.head, place, packages, context)
+    const checks = skipped ? noneRan(repo, skipped) : await runChecks(saved.head, place, packages, context, { ...THE_BUILD, beside: !restarts })
     const { files, textsOf, patch, patchTruncated, redacted } = await evidenceOf(place, saved.base, saved.head, secrets)
     const since = await sinceOf({ earlier, head: saved.head }, place, context)
     doubt(checks, files)
@@ -1078,7 +1192,7 @@ async function checked({ job: _job, defaultBranch, text, said, costUsd, tokens, 
   }
 }
 
-const OWN_ENTRY = /^(?:run_[0-9A-HJKMNP-TV-Z]{26}(?:-before)?(?:-\d{1,2})?|(?:shared-)?(?:(?:order|kept)-[0-9a-f]{20}|tried-[0-9a-f]{32}\.json))$/
+const OWN_ENTRY = /^(?:run_[0-9A-HJKMNP-TV-Z]{26}(?:-before)?(?:-\d{1,2})?|(?:shared-)?(?:(?:order|kept)-[0-9a-f]{20}|(?:tried|ordered)-[0-9a-f]{32}\.json))$/
 
 export async function forgetOld(root, active, { olderThanMs, now = Date.now(), log }) {
   const names = existsSync(root) ? readdirSync(root).filter(name => OWN_ENTRY.test(name) || TIDY_ENTRY.test(name) || EARLIER.test(name)) : []

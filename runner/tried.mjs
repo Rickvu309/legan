@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 function noteOf({ home, repo, version, shared }, commit) {
@@ -9,11 +9,18 @@ function noteOf({ home, repo, version, shared }, commit) {
   return join(home.work, `${shared ? 'shared-' : ''}tried-${createHash('sha256').update(JSON.stringify(decides)).digest('hex').slice(0, 32)}.json`)
 }
 
+function orderOf({ home, repo, shared }) {
+  const { key, install = null, checks } = repo
+  const decides = [key, install, checks.map(({ command, online = false }) => [command, online])]
+  if (shared) decides.push(shared)
+  return join(home.work, `${shared ? 'shared-' : ''}ordered-${createHash('sha256').update(JSON.stringify(decides)).digest('hex').slice(0, 32)}.json`)
+}
+
 function noted(context, work) {
   try {
     work()
   } catch (error) {
-    context.log(`couldn't change the note of a try: ${error.code ?? error.name}`)
+    context.log(`couldn't change a note about this repository: ${error.code ?? error.name}`)
   }
 }
 
@@ -31,3 +38,12 @@ export function triedOn(context, commit) {
     return []
   }
 }
+
+export function needsOrder(context) {
+  const file = orderOf(context)
+  if (!existsSync(file)) return false
+  try { utimesSync(file, new Date(), new Date()) } catch {}
+  return true
+}
+
+export const keepOrder = context => noted(context, () => writeFileSync(orderOf(context), 'true\n', { mode: 0o600 }))

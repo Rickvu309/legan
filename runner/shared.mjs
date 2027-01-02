@@ -60,7 +60,7 @@ export function sharedProblem(run, { mode, platform = process.platform, blocked 
 
 export async function clearSharedHomes(home) {
   const work = existsSync(home.work) ? readdirSync(home.work) : []
-  const shared = work.filter(name => /^shared-(?:(?:order|kept)-[a-f0-9]{20}|tried-[a-f0-9]{32}\.json|packages-[a-f0-9]{20}-(?:[a-f0-9]{32}|(?:making|gone)-[a-f0-9]{12}))$/.test(name))
+  const shared = work.filter(name => /^shared-(?:(?:order|kept)-[a-f0-9]{20}|(?:tried|ordered)-[a-f0-9]{32}\.json|packages-[a-f0-9]{20}-(?:[a-f0-9]{32}|(?:making|gone)-[a-f0-9]{12}))$/.test(name))
   await Promise.all([...['shared-homes', 'shared-code'].map(name => join(home.home, name)), ...shared.map(name => join(home.work, name))].map(removeReal))
 }
 

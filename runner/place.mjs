@@ -115,7 +115,7 @@ function background(dir, work) {
   tidying.add(done)
 }
 
-function sweepAside(dir, names) {
+export function sweepAside(dir, names) {
   if (!names.length) return
   const trash = mkdtempSync(join(dirname(dir), 'tidy-'))
   let moved = 0
