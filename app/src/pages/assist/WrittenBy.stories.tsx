@@ -39,6 +39,17 @@ const sub = chat(SUB, 'Compare the hotel offers', [
   { ask: 'Is there a gym?', answer: 'Yes, the second hotel has one.' },
 ])
 
+const HELPER = { id: 'grant-helper', name: 'Claude Code' }
+const helped = chat('ses-helped', 'Book the hotel in Da Nang', [
+  { ask: '', answer: 'I compared the three offers.' },
+  { ask: 'Take the second one, with breakfast.', by: { by: 'connection', agent: HELPER }, answer: 'I wrote the booking request for the second hotel, with breakfast.' },
+])
+const byConnection: AgentSession = {
+  ...helped,
+  runs: helped.runs.map((run, i) => (i === 0 ? { ...run, startedBy: HELPER } : run)),
+  activities: helped.activities.flatMap((a, i): SessionActivity[] => (i === 0 ? [] : i === 1 ? [{ ...a, type: 'elicitation', body: 'Which hotel should I book?' }] : [a])),
+}
+
 const open = (id: string, ...sessions: AgentSession[]) => () => {
   update(s => ({ agentSessions: [...sessions.map(one => ({ ...one, creator: s.session.me })), ...s.agentSessions] }))
   return '/work/' + id
@@ -96,5 +107,15 @@ export const FromAChatWithoutALink: Story = {
     const lines = [...canvasElement.querySelectorAll('.ses-written-from')].map(line => line.textContent)
     await expect(lines).toEqual(['Started by another chat', 'From another chat'])
     await expect(canvasElement.querySelector('.ses-written a')).toBeNull()
+  },
+}
+
+export const FromAConnectedAgent: Story = {
+  ...page('/work', { setup: open(byConnection.id, byConnection) }),
+  name: 'Work that a connected agent started and answered names that agent',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText('Started by Claude Code, a connected agent.')).toBeVisible()
+    await expect(canvasElement.querySelector('.ses-written')).toHaveTextContent(/^From Claude Code, a connected agentTake the second one/)
+    await expect(canvasElement.querySelector('.as-sess-scroll')).not.toHaveTextContent('Legan continued by itself')
   },
 }

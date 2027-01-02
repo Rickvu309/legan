@@ -1074,6 +1074,26 @@ const toastSettles = async () => {
 export const ToastInsideAgentPanel: Story = { ...page('/issue/ADV-1', { setup: panelWithToast }), name: 'A toast sits inside the agent panel', play: toastSettles }
 export const ToastInsideAgentPanelDark: Story = { ...page('/issue/ADV-1', { setup: panelWithToast }), name: 'A toast sits inside the agent panel, dark', globals: { theme: 'dark' }, play: toastSettles }
 
+const AGENT_WORDS = '# Why\n\n- **one**\n- two\n\n<script>document.title = "changed"</script>\n[open](javascript:document.title="changed")'
+const withAgentWords = () => update(s => ({
+  issues: s.issues.map(i => (i.id === 'ADV-1' ? { ...i, description: AGENT_WORDS, outside: true } : i)),
+  activity: { ...s.activity, 'ADV-1': [{ id: 'act-agent', issue: 'ADV-1', kind: 'comment', who: s.session.me, agent: { id: 'grant-helper', name: 'Helper' }, text: AGENT_WORDS, at: '2026-12-15T09:00:00.000Z', replies: [], attach: [], outside: true }] },
+}))
+
+export const AgentWordsAsWritten: Story = {
+  ...page('/issue/ADV-1', { setup: withAgentWords }),
+  name: 'What an agent wrote is shown as written',
+  play: async ({ canvasElement }) => {
+    const title = document.title
+    await expect(await screen.findByRole('textbox', { name: 'Description' })).toHaveValue(AGENT_WORDS)
+    const comment = canvasElement.querySelector('[data-comment="act-agent"]')
+    await expect(comment?.textContent).toBe(AGENT_WORDS)
+    await expect(comment?.children).toHaveLength(0)
+    await expect(canvasElement.querySelectorAll('a[href^="javascript:"]')).toHaveLength(0)
+    await expect(document.title).toBe(title)
+  },
+}
+
 const ISSUE_FILES = [
   { fileId: 'file_story_notes', name: 'meeting-notes.txt', size: 2048, text: 'ok', lineCount: 40, truncated: false },
   { fileId: 'file_story_broken', name: 'broken.docx', size: 18432, text: 'failed', lineCount: 0, truncated: false },
