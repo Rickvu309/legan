@@ -458,7 +458,7 @@ export const AddressBuilds: Story = {
     const c = within(canvasElement)
     await expect(await c.findByRole('button', { name: 'Build' })).toBeDisabled()
     await userEvent.click(await c.findByRole('button', { name: /^Account/ }))
-    await userEvent.click(await screen.findByRole('menuitemradio', { name: /^Claude Code, Team gateway.*Charged per use/ }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: /^Claude Code, Team gateway.*May be charged per use/ }))
     await waitFor(() => expect(c.getByRole('button', { name: 'Build' })).toBeEnabled())
     await expect(getState().workOrders![0]!.target).toEqual({ machine: 'studio', account: 'asrc_gateway', model: null })
     await expect(c.getByText('Claude Code, Team gateway')).toBeVisible()

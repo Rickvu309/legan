@@ -616,7 +616,7 @@ export const HubAndAddress: Story = {
   ...goes([STUDIO_HUB], {}, { ...NOBODY, aiSources: [GATEWAY] }),
   name: 'What goes where, a hub and an address with nobody signed in',
   play: async ({ canvasElement }) => {
-    await expect((await choices(canvasElement, DOCUMENTS)).map(item => item.textContent)).toEqual(['Default (Claude Code)', 'Claude Code, Team gatewayCharged per use', 'Claude Code, through the hub on StudioCharged per use'])
+    await expect((await choices(canvasElement, DOCUMENTS)).map(item => item.textContent)).toEqual(['Default (Claude Code)', 'Claude Code, Team gatewayMay be charged per use', 'Claude Code, through the hub on StudioCharged per use'])
     await userEvent.keyboard('{Escape}')
   },
 }

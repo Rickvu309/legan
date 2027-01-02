@@ -88,7 +88,7 @@ const OTHERS = [
   ['Claude Code, API keyCharged per use', false],
   ['Codex, m…v@kestrel.example', false],
   ['Codex, d…h@kestrel.exampleDisconnected', true],
-  ['Claude Code, My gatewayCharged per use', false],
+  ['Claude Code, My gatewayMay be charged per use', false],
 ]
 
 async function open(canvasElement: HTMLElement) {
