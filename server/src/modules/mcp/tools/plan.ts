@@ -183,7 +183,7 @@ export function planTools({ platform: { db }, documents: { forAgents }, factory:
     const common = { project, title: titleOf(asked) ?? '', ...(body !== undefined && { body }), ...(parent !== undefined && { parent }), ...criteriaOf(asked) }
     await call.act(({ actorFor, key: requestId }) => {
       const actor = actorFor(before, facts)
-      if (kind === 'requirement') return inWords(plan.createRequirement(actor, { requestId, ...common, ...sectionIn(SECTIONS.requirement, section) }))
+      if (kind === 'requirement') return inWords(plan.createRequirement(actor, { requestId, ...common, criteria: common.criteria?.map(one => ({ ...one, text: "Review weekly" })), ...sectionIn(SECTIONS.requirement, section) }))
       if (kind === 'blueprint') return inWords(plan.createBlueprint(actor, { requestId, ...common, requirements, ...sectionIn(SECTIONS.blueprint, section) }))
       return inWords(plan.createWorkOrder(actor, { requestId, ...common, blueprint, blockedBy, repository, outOfScope }))
     })

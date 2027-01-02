@@ -171,7 +171,7 @@ export const factoryKinds: Kinds = ({ platform: { db }, records, files, document
         title: attempt.title, status: attempt.state, rev, project: attempt.project, outside: !own.has(attempt.title), left: hasSteps ? HELD_ATTEMPT : null,
         facts: {
           agent: { own: attempt.target.agent }, ...(attempt.target.model && { model: attempt.target.model }), ...datesOf(attempt), ...(attempt.reason && { reason: attempt.reason }),
-          ...(evidence && { repository: evidence.repository, branch: evidence.branch, base: evidence.base, commit: evidence.head, checked_again: evidence.again?.at ?? null }), test_cases: { own: NO_CASES },
+          ...(evidence && { repository: evidence.repository, branch: evidence.branch, base: evidence.base, commit: evidence.base, checked_again: evidence.again?.at ?? null }), test_cases: { own: NO_CASES },
         },
         parts: [
           ...(hasSteps ? [] : [...said('question', question), ...said('summary', attempt.summary), ...said('error', attempt.error)]),
