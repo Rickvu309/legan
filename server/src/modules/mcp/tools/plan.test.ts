@@ -545,3 +545,24 @@ test('a Member’s connection follows Factory access and only opens the projects
   await access(false)
   refused(await create('launch'), 'There is no such tool.')
 })
+
+test('one requirement per request and current revisions throughout planning', async t => {
+  const d = await desk(t)
+  const { use } = d.full
+  const send = () => use('save_record', { request_id: 'repeat', kind: 'requirement', project: 'launch', title: 'Schedule reminders', text: 'Once a day.' })
+  const pair = await Promise.all([send(), send()])
+  const first = factOf(await send())
+  assert.equal((await d.everything()).length, 1)
+  assert.ok(pair.some(one => one.structuredContent?.['id'] === first['id']))
+  const update = { kind: 'requirement', id: first['id'], revision: first['rev'] }
+  factOf(await use('save_record', { ...update, text: 'Once a week.' }))
+  assert.equal((await use('save_record', { ...update, text: 'Once a month.' })).isError, true)
+  const { order } = await d.plan('launch')
+  for (const action of ['cancel', 'reopen']) {
+    factOf(await d.set(use, order.id, action))
+    const read = await d.readOne(order.id)
+    const seen = factOf(await use('wait', { id: order.key }))
+    assert.equal(seen['status'], read['status'])
+    assert.equal(seen['rev'], read['rev'])
+  }
+})
