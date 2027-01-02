@@ -40,7 +40,7 @@ test('a request takes the places of both computers of a build before the workspa
   const beat = () => s.poll(desk, undefined, [], undefined, { proxy: { address: '100.64.0.9:47810', name: null } })
   await beat()
   const { id, source } = await s.keyOf(desk, 'claude')
-  const build = (n: number) => s.start({ sessionId: `wo-${n}`, pick: { source, machine: laptop.machineId }, machineId: laptop.machineId, work: { action: 'build', order: `wor_${n}`, key: `WO-${n}`, attempt: 1, title: 'Add it', repository: REPO, branch: `legan/wo-${n}`, from: null, account: id, proxy: null } as WorkSpec })
+  const build = (n: number) => s.start({ sessionId: `wo-${n}`, pick: { source, machine: laptop.machineId }, machineId: laptop.machineId, prompt: 'Build it.', work: { action: 'build', order: `wor_${n}`, key: `WO-${n}`, attempt: 1, title: 'Add it', repository: REPO, branch: `legan/wo-${n}`, from: null, account: id, proxy: null } as WorkSpec })
   const first = await build(1)
   assert.deepEqual((await s.claim(laptop)).map(run => run.id), [first.id])
   s.platform.clock.advance(20_000)
@@ -88,7 +88,7 @@ test('a job that begins a new conversation is given out with others, and the req
   for (const { locks, sorted } of all) assert.deepEqual(locks, sorted)
 })
 
-test('a computer that is connected again takes its own row, then its joins and uses, then its jobs, then the workspace', async () => {
+test('a computer that is connected again takes its own row, then the plan, its joins and uses, then its jobs, then the workspace', async () => {
   const s = await bench()
   const laptop = await s.computer('Laptop')
   const run = await s.start()
@@ -100,7 +100,7 @@ test('a computer that is connected again takes its own row, then its joins and u
   assert.equal((await s.request('POST', '/api/runner/pair', { body: { code, name: 'Laptop', os: 'Ubuntu 24.04', previousToken: laptop.token } })).status, 200)
   const all = stop()
   for (const { locks, sorted } of all) assert.deepEqual(locks, sorted)
-  assert.ok(all.some(one => one.kinds.join(' ') === 'pairing computers joins uses runs workspace session'), JSON.stringify(all))
+  assert.ok(all.some(one => one.kinds.join(' ') === 'pairing computers plan joins uses runs workspace session'), JSON.stringify(all))
   assert.equal((await s.run(run.id)).state, 'failed')
 })
 
@@ -113,7 +113,7 @@ test('work through a teammate’s hub takes the computers, the joins and the use
   const beat = async () => (await s.poll(laptop, [], [], AGENTS.map(agent => ({ ...agent, problem: 'signed_out' })), { version: HUB_GUESTS_FROM, hub: { rev: null, state: null, uses } })).flatMap(command => (command.type === 'run' ? [command.run] : []))
   const hub = 'claude/hub/guest_anna'
   const build = (n: number): StartInput => ({
-    startedBy: s.person.accountId, sessionId: 'wo-1', requestId: `build-${n}`, message: 'Build it.', machineId: laptop.machineId, pick: { source: hub, machine: laptop.machineId },
+    startedBy: s.person.accountId, sessionId: 'wo-1', requestId: `build-${n}`, message: 'Build it.', prompt: 'Build it.', machineId: laptop.machineId, pick: { source: hub, machine: laptop.machineId },
     work: { action: 'build', order: 'wor_1', key: 'WO-1', attempt: n, title: 'Add it', repository: REPO, branch: `legan/wo-1-${n}`, from: null, account: hub, proxy: null } as WorkSpec,
   })
   await beat()
@@ -157,3 +157,20 @@ for (const also of [false, true]) {
     assert.deepEqual([await s.state(goes.id), await s.state(later.id)], ['stopping', also ? 'stopping' : 'running'])
   })
 }
+
+test('a pause and a resume with waiting build work take the plan of the hub before the jobs and the workspace', async () => {
+  const s = await bench({ hub: { mode: 'on' } })
+  const [desk, laptop] = [await s.computer('Desk'), await s.computer('Laptop')]
+  const network = { tailscale: 'signed_out', keyExpiresAt: null, blocksIncoming: false, mark: null, sharing: false }
+  for (const one of [desk, laptop]) await s.poll(one, undefined, [], undefined, { hub: { rev: null, state: null }, network })
+  assert.equal((await s.request('PUT', '/api/hub-plan', { headers: s.person.headers, body: { hub: desk.machineId, computers: [laptop.machineId] } })).status, 200)
+  const work: WorkSpec = { action: 'deliver', order: 'wor_1', key: 'WO-1', attempt: 1, repository: REPO, branch: 'legan/wo-1', base: 'a'.repeat(40), head: 'b'.repeat(40), title: 'Add it', body: '', pullRequest: 7 }
+  await s.start({ sessionId: 'wo-1', requestId: 'refresh', machineId: laptop.machineId, work })
+  for (const paused of [true, false]) {
+    const stop = s.platform.recordLocks(LOCK_ORDER)
+    assert.equal((await s.request('PUT', `/api/machines/${laptop.machineId}/paused`, { headers: s.person.headers, body: { paused } })).status, 200)
+    const all = stop()
+    for (const { locks, sorted } of all) assert.deepEqual(locks, sorted)
+    if (paused) assert.ok(all.some(({ kinds }) => ['computers', 'plan', 'runs', 'workspace'].every(kind => kinds.includes(kind))), JSON.stringify(all.map(({ kinds }) => kinds)))
+  }
+})

@@ -40,9 +40,10 @@ export type Person = {
   first: string
   initials: string
   color: string
-  email: string
+  email?: string
   title: string
   role: PersonRole
+  factory?: boolean
   teams: string[]
   online: boolean
   lastSeen: string
@@ -61,7 +62,7 @@ export type Team = {
   color?: string
   description: string
   lead: string | null
-  members: string[]
+  members?: string[]
   joined: boolean
   pinned: boolean
   created: string
@@ -132,6 +133,7 @@ export type ProjectFile = {
   lineCount?: number | null
   truncated?: boolean
   damaged?: true
+  closed?: true
 }
 
 export type ProjectStatus = 'backlog' | 'planned' | 'active' | 'completed' | 'canceled'

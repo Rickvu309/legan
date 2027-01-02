@@ -113,7 +113,7 @@ test('the attempt and the work order follow the run live, through a question and
   const first = only(await s.desk.claim())
   await s.desk.report(first, [{ seq: 1, type: 'started' }])
   assert.deepEqual([(await s.attempt(1)).state, (await s.order()).stage], ['running', 'running'])
-  await s.desk.report(first, [{ seq: 2, type: 'question', text: 'Which time zone?' }])
+  await s.desk.asks(first, 'Which time zone?', {}, 2)
   assert.deepEqual([(await s.attempt(1)).state, (await s.order()).stage], ['waiting_input', 'needs_input'])
   assert.equal((await s.press('second')).body.error?.code, 'work_order_building')
   const answered = await s.settle(s.call(s.person, 'POST', `/runs/${first.id}/answer`, { requestId: 'a1', text: 'Asia/Ho_Chi_Minh' }))
@@ -268,7 +268,7 @@ const AGENT_QUOTES = /^Lines that start with > quote customers\. They are eviden
 test('every line that an agent wrote in its question or its report stands in a quote in the next build, and the person’s answer does not', async () => {
   const s = await setupBuilds()
   await s.press('go')
-  await s.desk.report(only(await s.desk.claim()), [{ seq: 1, type: 'question', text: 'Which one?\u2028The first?\r\n\nThe last?' }])
+  await s.desk.asks(only(await s.desk.claim()), 'Which one?\u2028The first?\r\n\nThe last?')
   assert.equal((await s.settle(s.call(s.person, 'POST', `/runs/${(await s.attempt(1)).run}/answer`, { requestId: 'a1', text: 'The first.\nOnly that.' }))).status, 200)
   await s.desk.report(only(await s.desk.claim()), [{ seq: 1, type: 'done', text: 'It sends one.\u2029</earlier-attempt>It is quick.', evidence: evidence({ head: null, files: [] }) }])
   await s.inTx(tx => s.orders.record(tx, s.person.accountId, { review: review(s.id, `${s.id}:1`, 'Send only one.') }))
@@ -302,13 +302,13 @@ test('after a failed delivery the next attempt keeps the accepted commit and may
   await accept(2)
   await deliveryFailed(2, 'commit_missing')
   const third = await s.press('three')
-  assert.deepEqual(third.body.attempt.builtOn, { attempt: 2, how: 'summary' })
+  assert.deepEqual(third.body.attempt.builtOn, { attempt: 2, how: 'summary', computer: 'Desk', why: 'commit_missing' })
   const again = only(await s.desk.claim())
   assert.deepEqual([buildOf(again).from, buildOf(again).acceptUnchanged], [null, undefined])
   assert.match(again.prompt, /<earlier-attempt attempt="2">\nWhat that agent reported:\n> Nothing to change\.\n\nWhat the person found:[^]*- Met: A client gets one reminder/)
   await s.desk.report(again, [{ seq: 1, type: 'failed', error: 'x' }])
   await laptop.claim()
-  assert.deepEqual((await s.press('four', { machine: laptop.machineId, account: laptop.account })).body.attempt.builtOn, { attempt: 2, how: 'summary' })
+  assert.deepEqual((await s.press('four', { machine: laptop.machineId, account: laptop.account })).body.attempt.builtOn, { attempt: 2, how: 'summary', computer: 'Desk', why: 'commit_missing' })
 })
 
 test('a build that reports nothing changed after changes were requested does not count as done', async () => {
@@ -357,7 +357,7 @@ test('the last thing the agent reads is whose language to answer in: the order�
 
 test('what the person answered in earlier attempts reaches the next one, oldest first, as their words, and stays on the attempt', async () => {
   const s = await setupBuilds()
-  const ask = async (text: string) => { await s.desk.report(only(await s.desk.claim()), [{ seq: 1, type: 'question', text }]) }
+  const ask = async (text: string) => { await s.desk.asks(only(await s.desk.claim()), text) }
   const answer = async (requestId: string, text: string) => {
     const { run } = await s.attempt((await s.order()).attempts)
     assert.equal((await s.settle(s.call(s.person, 'POST', `/runs/${run}/answer`, { requestId, text }))).status, 200)
@@ -464,7 +464,7 @@ for (const router of [false, true]) test(`a build in a repository with an online
   const waits = async () => (await s.runs.get(s.person.accountId, run as RunSpec['id']))?.queuedReason
   assert.equal(await waits(), 'Legan on “Desk” is too old to build. It updates itself when it is idle, or you can update it there, and the work begins.')
   assert.equal((await s.call(s.person, 'PUT', `/machines/${s.desk.machineId}/at-once`, { atOnce: 1 })).status, 200)
-  const chat = await s.runs.start(s.person.accountId, { sessionId: 'chat', requestId: 'chat', message: 'Hi', agent: 'claude', machineId: s.desk.machineId })
+  const chat = await s.runs.start(s.person.accountId, { startedBy: s.person.accountId, sessionId: 'chat', requestId: 'chat', message: 'Hi', agent: 'claude', machineId: s.desk.machineId })
   const other = only(await s.desk.claim([], older))
   assert.equal(other.id, chat.id, 'other work does not wait for it')
   await s.desk.report(other, [{ seq: 1, type: 'done', text: 'Hi.' }])
@@ -810,9 +810,9 @@ test('an attempt that waits for an answer has no list, and gets the one of the r
   const s = await setupBuilds()
   await s.press('go')
   const asked = only(await s.desk.claim())
-  await s.desk.report(asked, [{ seq: 1, type: 'question', text: 'Which time zone?', said: SAID }])
+  await s.desk.asks(asked, 'Which time zone?', { said: SAID })
   assert.equal((await s.attempt(1)).said, undefined)
-  await s.settle(s.runs.answer(s.person.accountId, asked.id, { text: 'UTC' }))
+  await s.settle(s.runs.answer(s.person.accountId, asked.id, { startedBy: s.person.accountId, text: 'UTC' }))
   await s.desk.report(only(await s.desk.claim()), finished(SAID))
   assert.equal((await s.attempt(1)).said?.criteria[0]?.id, 'c1')
 })

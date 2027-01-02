@@ -194,11 +194,11 @@ async function checkNarrowPreview(id, inventory) {
         }
         const search = document.querySelector('input[aria-label="Filter pages"]')
         const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
-        set.call(search, 'settings members')
+        set.call(search, 'settings team')
         search.dispatchEvent(new Event('input', { bubbles: true }))
         await frame()
-        const member = panel.querySelector('.overview-entry a[href*="pages--settings-members"]')
-        if (!member || panel.querySelector('.overview-entry a[href*="pages--members"]')) return 'Settings search mixed up the two member pages'
+        const team = panel.querySelector('.overview-entry a[href*="pages--settings-team"]')
+        if (!team || panel.querySelector('.overview-entry a[href*="pages--teams"]')) return 'Settings search mixed up the team settings and the Teams page'
         continue
       }
       for (const link of entries) {

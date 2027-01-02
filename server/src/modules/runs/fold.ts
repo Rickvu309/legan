@@ -1,4 +1,5 @@
 import { AGENTS, listed } from '../../platform/agents/agentList.ts'
+import type { Writer } from './carried.ts'
 import { aboveQuestion, withoutMarker, withoutMarkerSoFar } from './question.ts'
 
 export const LIVE: readonly string[] = ['queued', 'running', 'stopping']
@@ -14,6 +15,7 @@ export type Activity = {
   body?: string
   quoted?: Array<[from: number, to: number]>
   answer?: [from: number, to: number]
+  by?: Writer
   action?: { tool: string; label: string; detail: string; state: 'active' | 'done' | 'failed'; folded?: { tools: Record<string, number>; failed: number } }
   signal?: 'stop' | 'lost'
   title?: string
@@ -21,6 +23,8 @@ export type Activity = {
   reason?: string
   files?: string[]
   about?: 'result'
+  inside?: true
+  wroteAt?: string
   attach?: Array<{ fileId: string; name: string }>
   choices?: string[]
 }
@@ -130,9 +134,9 @@ export function foldMore(fold: RunFold, events: readonly StoredEvent[]): void {
     fold.at = at
     if (event.type === 'step') {
       const id = `${runId}:${str(data['id'])}`
-      if (!indexById.has(id)) {
-        push({ id, runId, at, type: 'action', action: { tool: str(data['tool']), label: str(data['label']), detail: str(data['detail']), state: 'active' } })
-      }
+      const shown = activities[indexById.get(id) ?? -1]
+      if (!indexById.has(id)) push({ id, runId, at, type: 'action', action: { tool: str(data['tool']), label: str(data['label']), detail: str(data['detail']), state: 'active' } })
+      else if (shown?.action?.state === 'active' && str(data['detail'])) shown.action = { ...shown.action, detail: str(data['detail']) }
     } else if (event.type === 'stepDone') {
       const id = `${runId}:${str(data['id'])}`
       const idx = indexById.get(id)
@@ -214,6 +218,15 @@ export function foldRun(runId: string, state: string, endedAt: string | null, ev
   return shownFold(fold, state, endedAt, lost)
 }
 
-export function withRunActivities(current: readonly Activity[], runId: string, folded: readonly Activity[]): Activity[] {
-  return [...current.filter(a => a.runId !== runId || a.type === 'prompt'), ...folded, ...current.filter(a => a.runId === runId && a.about === 'result')]
+function between(steps: readonly Activity[], later: readonly Activity[]): Activity[] {
+  const placed = [...steps]
+  for (const message of later) {
+    const next = placed.findIndex(step => !step.inside && step.at > message.at)
+    placed.splice(next < 0 ? placed.length : next, 0, message)
+  }
+  return placed
+}
+
+export function withRunActivities(current: readonly Activity[], runId: string, folded: readonly Activity[], later: readonly Activity[] = []): Activity[] {
+  return [...current.filter(a => a.runId !== runId || (a.type === 'prompt' && !a.inside)), ...between(folded, later), ...current.filter(a => a.runId === runId && a.about === 'result')]
 }

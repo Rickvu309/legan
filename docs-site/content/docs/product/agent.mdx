@@ -9,7 +9,7 @@ Legan is the agent in your workspace. You ask it in plain words, and it does the
 | Part | What it does |
 | --- | --- |
 | **Agent panel** | Ask Legan from any page, about what is on screen. Opens with <Kbd>⌘</Kbd> <Kbd>J</Kbd>. |
-| **Work** | Every chat and run in one place, with its steps, files and replies. |
+| **Work** | <When held="invitations">Every chat and run in one place, with its steps, files and replies.</When><When open="invitations">The chats and runs you can open, with their steps, files and replies.</When> |
 | **Chat** | One piece of work Legan does. It holds every run, follow-up and file. |
 | **Legan agent page** | Your computers, the agents on them, what Legan may read and your recent work. |
 
@@ -33,7 +33,7 @@ The panel header has **Chat history** and **New chat**. On an issue, a document 
 
 ## Work
 
-**Work** in the left rail (<Kbd>G</Kbd> then <Kbd>W</Kbd>) lists every chat. Select **New chat** to start one there. Each row shows its state, so you can see what is running, what needs you and what is done.
+**Work** in the left rail (<Kbd>G</Kbd> then <Kbd>W</Kbd>) <When held="invitations">lists every chat.</When><When open="invitations">lists the chats you can open.</When> Select **New chat** to start one there. Each row shows its state, so you can see what is running, what needs you and what is done.
 
 From an issue, **Build** starts a chat for that issue. See [Hand an issue to Legan](/product/work#hand-an-issue-to-legan).
 
@@ -45,18 +45,26 @@ From an issue, **Build** starts a chat for that issue. See [Hand an issue to Leg
 
 Each time Legan works, it makes a run. The run shows its steps as it goes: the files it searched, the pages it read and the documents it wrote. Once it ends, select the **Worked for** line to open the steps again.
 
+<When open="invitations">
+These are the states and actions for your own runs.
+</When>
+
 | State | What it means |
 | --- | --- |
 | **Starting** | The run is queued and waits for your computer to pick it up. |
 | **Waiting** | No computer can take it yet. The line says why, such as **Waiting for a computer to come online**. |
 | **Working** | Legan is doing the work on your computer. |
 | **Needs input** | Legan asked you a question. Reply to let it continue. |
-| **Stopping** | You asked it to stop and it is finishing the current step. |
+| **Stopping** | <When held="invitations">You asked it to stop and it is finishing the current step.</When><When open="invitations">Legan is finishing the current step before it stops.</When> |
 | **Done** | The run finished. Its reply and files are in the chat. |
 | **Failed** | Legan couldn't finish. Select **Try again** to run it again. |
-| **Stopped** | You stopped the run. Select **Continue** to pick it up again. |
+| **Stopped** | <When held="invitations">You stopped the run.</When><When open="invitations">The run stopped.</When> Select **Continue** to pick it up again. |
 | **Stopped before finishing** | The run ended before the work was done. Select **Continue** to go on. |
 | **Lost contact** | The computer stopped answering in the middle of the run. The run may go on when the computer is back. If it shouldn't, select **Stop**. To run the request again, select **Run again** once the computer is back. |
+
+<When open="invitations">
+Only the person who started a run can answer its questions or continue it. They can stop it. The workspace Owner can also stop it if they can open it. A chat with no work attached stays private to the person who started it.
+</When>
 
 To stop a run, select **Stop responding** in the message box. To repeat a finished run, open **Chat options** on the chat's page and select **Run again**. On the chat's card inside an issue, the same menu is **More for this chat**. It also has **Copy response**.
 
@@ -64,9 +72,28 @@ To stop a run, select **Stop responding** in the message box. To repeat a finish
 
 ## Send a follow-up
 
-When a run ends, type in the reply box and press <Kbd>↵</Kbd>. The follow-up runs in the same chat, so Legan sees what it did before, the files it wrote and any edits you made since.
+<When open="invitations">
+If you write in a colleague’s chat about work, you start a new run with your own account. The same happens if you select **Try again** on a colleague’s work on a shared issue.
+</When>
 
-When Legan shows **Legan needs your input**, it has paused on a question. Answer it in the reply box and the run continues.
+<When held="invitations">When a run ends,</When><When open="invitations">When your run ends,</When> type in the reply box and press <Kbd>↵</Kbd>. The follow-up runs in the same chat, so Legan sees what it did before, the files it wrote and any edits you made since.
+
+<When held="invitations">When Legan shows</When><When open="invitations">When your run shows</When> **Legan needs your input**, it has paused on a question. Answer it in the reply box and the run continues.
+
+You can also write while Legan works. Your message waits in the chat and starts when that work is done, also if you close the page. Up to 20 messages can wait, and they start one after the other. Until a message starts, select **Edit** to change it, or **Remove** to take it back. If you stop Legan, each message that waits then starts only when you select **Send** on it. A message you write after that starts by itself. If its work fails or reaches a limit, select **Send** or write a new message: the first message starts, and the others follow.
+
+<When open="messagesNow">
+
+### Send a message into the work
+
+Some agents can read a message while they work. Then **Send now** and **Stop** stand beside each other in the message box.
+
+- **Send now** gives Legan your message at its next step. Some agents let you edit or remove the message until they read it. For others, **Edit** and **Remove** disappear as soon as Legan hands it over. Once it is read, the chat shows **Read** under it, between the steps.
+- **Send after this** is in the small menu beside **Send now**. The message waits and starts when the work is done.
+- **A message with a file, a quote or a document** always starts after the work. So does one for another AI. The chat says why.
+- **Legan may have read this** means that the work ended before Legan could tell. Look at the answer first. Then select **Send again** or **Remove**.
+
+</When>
 
 <Callout tone="accent" title="Reply to one message">
 To answer one message in a long chat, hover it and select **Reply**. Legan gets that message quoted with yours.
@@ -74,7 +101,7 @@ To answer one message in a long chat, hover it and select **Reply**. Legan gets 
 
 ## Attach files and context
 
-Legan reads only what you give it. Add more before you send:
+<When held="subagents">Legan reads only what you give it.</When><When open="subagents">Legan can also read your other chats as you allow in Settings.</When> Add more before you send:
 
 - Select **Add to chat** in the message box. Pick **Issues** or **Documents** to link them, or **Upload files…** to add files from your computer.
 - Drag files onto the message box, or paste them.
@@ -91,13 +118,96 @@ Open the **Legan agent** profile from the rail to see its access under **Permiss
 - If an issue shows **Share with Legan**, it was imported as private. Select the button to let Legan read it.
 - If **Build** is greyed out with **Legan can’t work on this team’s issues**, Legan has no access to that team.
 
+<When open="subagents">
+
+## Your other chats
+
+When your request needs it, an agent can find another chat of yours, read it, ask it something, let it review a text or give it work. You choose how far that goes: open **Settings**, then **AI & agents**, and look under **Your other chats**.
+
+| Choice | What an agent can do |
+| --- | --- |
+| **Any of my chats** | When your request needs it, an agent reads your other chats, asks them questions and gives them work. This is the choice until you change it. |
+| **Ask me first** | Legan asks you before an agent reads another chat, asks it a question or gives it work. Until you say yes, it sees only titles and times. Chats you name with `@` and the agent’s own sub-agents need no question. |
+| **Only chats I name** | An agent uses only the chats that you name with `@` in your message, and the sub-agents it started. |
+
+An agent can always use the [sub-agents](/product/sub-agents) it started, which are chats of their own for a part of your request. What it reads goes to the company of its AI.
+
+- **Find and read** also works while sub-agents are off. Asking a chat and giving it work needs them on.
+- **Ask** gets its answer from a copy of the chat. The chat itself doesn't change.
+- **Give work** starts the next turn of that chat.
+- **Review** has the other chat check a text in rounds, until the two agree, for up to five rounds.
+
+Work in another chat uses that chat’s own AI account. Questions and reviews use the same AI, sometimes with another of your accounts.
+
+When a chat that holds text from someone else gives work to another chat, that other chat can’t use the web from then on. A chat that got work from another chat, or its result, can’t use the web together with text from someone else, also when you allowed it.
+
+An agent can write to up to five chats in one step. If a chat runs on an account that can cost money for each use, an agent writes to it only when you name that chat with `@`, when its own chat runs on the same account, or when you chose that account for sub-agents in **Router**.
+
+For one request, agents can send 20 messages to other chats. Then the chat says so. If the request isn't done yet, select **Go on** to let Legan send more.
+
+### See and stop a talk
+
+Both chats list these talks under **Talks with other chats**. Select **Show talk** to read every message. Under a message you see its files, and whether they went along.
+
+<Screenshot story="pages-talks--agreed-still" alt="Talks with other chats: one review waits for its answer in round 2 of 5, and another ended with Agreed after 2 rounds" />
+
+Select **Stop** to end a talk. Work that the other chat has already begun goes on. To stop it, open that chat and select **Stop responding**.
+
+If you don't stop it, a review ends with one of these:
+
+| What you see | What it means |
+| --- | --- |
+| **Agreed after 2 rounds** | The other agent said that it agrees. Read its last answer when it matters. |
+| **Not agreed: you decide** | Five rounds are over, or the same point stayed open twice. Select **Show talk** to see what is still open and what your chat says. Then write in your chat what it should do. |
+| **Ended with 1 point open** | Your chat finished before the two agreed. To go on, ask for it in your chat. |
+| **You said no, so the review ended.** | You selected **Don't send** for this chat. Your next message opens the way again. |
+| **Couldn't answer.** | The other chat failed, and the line says why. Put that right, such as an offline computer. Then ask for the review again. |
+
+### When Legan asks you first
+
+With **Ask me first**, the chat shows **Needs input** when an agent wants to use another chat. Open it to see which chat it is and the whole message, then select **Send** or **Don't send**. To let an agent only read, select **Allow** or **Don't allow**.
+
+<Screenshot story="pages-ask-first--review-still" alt="Claude Code wants a review from another chat. The card shows the name of that chat, the whole message, and the buttons Send and Don't send" />
+
+- **A yes counts until your next message.** Until then the agent can use that chat again without a question. If you agreed to a message, it can also read that chat. If you agreed to work, it can also write to it.
+- **Files that go along are listed by name.** Select a name to see the file before you send it. **Text from someone else** marks a file that didn't come from you. Your yes counts for these names, also when the agent writes a newer version of the file. For another name, Legan asks you again.
+- **If a file changes its mark before you answer,** Legan sends nothing and shows you the message again. If a file was deleted, the message can't be sent. If the mark comes after you answered and before the other chat has the message, Legan sends nothing and asks you again when the agent sends it again.
+- **A no counts until your next message too.** It closes that chat for everything, also when you agreed to something before. What you already sent still arrives. A review that is under way gets no other round.
+- **A chat you name with `@` needs no question**, from then on in that chat.
+- **A sub-agent can't ask you.** Its main agent asks instead.
+
+</When>
+
 ## Which computer runs it
 
 Legan runs on the computers you connect, through Claude Code, Codex or Grok Build. The **Legan agent** profile lists them under **Computers** and **Ready to work**. Select **Add computer** to connect another one. See [Connect your computer](/get-started/connect-your-computer).
 
 The chip under the message box shows the computer, the agent and the model for the next run. Select it to change them for that one job. If you change nothing, the run uses your default agent, on your default computer when that agent is signed in there. If the run can't start yet, it waits and tells you what it waits for, such as a computer that is offline. It starts by itself once that is solved.
 
-A follow-up keeps the agent and the account of the chat. If the first computer is away, it runs on another computer that uses the same AI account: it starts fresh there and still knows what was said before. It never moves to a different account by itself.
+A follow-up keeps the agent and the account of the chat. If the first computer is away, it runs on another computer that uses the same AI account: it starts fresh there and still knows what was said before. It moves to a different account by itself only if its account has reached its limit and you set [an order of accounts](/your-computer/claude-code-and-codex#when-an-account-reaches-its-limit).
+
+### Move work that already runs
+
+<When open="subagents">
+
+With sub-agents on, the agent in your chat can suggest another computer while it works. Select **Move to Office desktop…** to review a suggestion for that computer. You can change the computer, agent, account or model before you confirm. Work continues where it is until you confirm. **Not now** dismisses the suggestion for this request.
+
+</When>
+
+Select **Move to another computer** under a chat or a document that Legan works on. Choose the computer, and also another agent, account or model if you want. Legan stops the work where it is, and only then goes on at the other computer.
+
+- **Goes along:** the messages, the files saved in the chat, and what Legan has written so far.
+- **Stays behind:** what the agent remembers of its steps, and files that aren't saved in the chat yet.
+
+<When open="subagents">
+
+A sub-agent keeps working on its original computer. The main chat gets its answer on the new computer.
+
+</When>
+
+You can select **Cancel the move** until the first computer has been told to stop. If the work is done before it stops, its result stays and nothing moves. Only the person who started the work can move it.
+
+If the first computer is out of reach, the work moves as soon as you confirm. The agent there may still be working, and it can still send or post something. Legan doesn't use what it does, and stops it when that computer is back. Check what it did before you rely on the result.
 
 <Callout tone="pending" title="Keep your computer on">
 Legan works on your computer, not in the cloud. If the computer sleeps or goes offline during a run, the run shows **Lost contact**.

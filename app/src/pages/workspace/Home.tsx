@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import { ActionMenu, Avatar, Button, EmptyChord, EmptyState, Textarea } from '../../design-system/index.ts'
 import { useDisplayPeople } from '../../lib/presentation.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
+import { besideOthers, may } from '../../lib/rights/rights.ts'
 import { getState, update, useStore } from '../../lib/store.ts'
 import { available, factoryOn } from '../../lib/available.ts'
 import { DefaultOffer } from '../../lib/defaultAgent/DefaultOffer.tsx'
@@ -76,29 +77,36 @@ function FactoryProjects() {
   )
 }
 
+function PersonalToday({ starting, heading }: { starting: boolean; heading: React.RefObject<HTMLButtonElement | null> }) {
+  const needs = useNeeds()
+  if (starting && needs.status !== 'error' && !needs.needs.some(one => one.reason !== 'working')) return null
+  return <Today {...needs} heading={heading} />
+}
+
 export function WorkspaceHome({ query }: { query: { tab?: string } }) {
   const ws = useStore(s => s.workspace)
   const factory = useStore(factoryOn)
-  const needs = useNeeds()
+  const personal = useStore(s => available('personalWorkspace', s))
   const start = useStart()
   const today = useRef<HTMLButtonElement>(null)
-  const quiet = start.showing && needs.status !== 'error' && !needs.needs.some(one => one.reason !== 'working')
+  const beside = useStore(besideOthers)
+  const owner = useStore(s => may('workspace', 'change', s))
   const admin = useStore(s => s.people.find(p => p.id === s.session.me)?.role === 'Admin')
   const options = (
     <ActionMenu label="Workspace options" align="start" width={232} items={() => [
         { id: 'settings', label: 'Workspace settings', icon: 'railSettings', onSelect: () => navigate('/settings/workspace') },
-        { id: 'members', label: available('members') ? 'Invite and manage members' : 'Members', icon: 'members', onSelect: () => navigate('/settings/members') },
+        { id: 'members', label: available('invites', getState()) ? 'Invite and manage members' : 'Members', icon: 'members', onSelect: () => navigate('/members') },
       ...(canSwitchWorkspace(getState()) ? [{ id: 'switch', label: 'Switch workspace', onSelect: openSwitchWorkspace }] : []),
     ]} />
   )
-  const description = admin
+  const description = beside && !owner ? null : beside || admin
     ? <Textarea bare autoSize rows={1} className="home-description" value={ws.description || ''} placeholder="Add a description…"
         aria-label="Description" onChange={e => update(s => ({ workspace: { ...s.workspace, description: e.target.value } }))} />
     : ws.description && <p className="home-description">{ws.description}</p>
   return (
     <HomePage tab={query.tab === 'documents' ? 'documents' : 'overview'} options={options} description={description}
       restore={start.hidden ? [{ id: 'show-start', icon: 'home', label: 'Show get started', onSelect: start.show }] : []}
-      first={<>{!quiet && <Today {...needs} heading={today} />}{start.showing ? <Start onHide={start.hide} /> : <DefaultOffer focusAfter={today} />}</>}>
+      first={<>{personal && <PersonalToday starting={start.showing} heading={today} />}{start.showing ? <Start onHide={start.hide} /> : <DefaultOffer focusAfter={today} />}</>}>
       <ProjectUpdates />
       {factory && <FactoryProjects />}
     </HomePage>

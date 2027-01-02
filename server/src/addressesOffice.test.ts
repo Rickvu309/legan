@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { testSignIn } from './modules/identity/index.ts'
 import type { RunSpec } from './modules/machines/index.ts'
+import { hasAsked, wantsToAsk } from './modules/subagents/testing/wishes.ts'
+import type { RunId } from './platform/index.ts'
 import { eachForItsOwn, holdsNone, listening, secretsOf, twoAccounts, way, type Ask, type At, type Person } from './testing/addresses.ts'
 import { standInComputer } from './testing/standInComputer.ts'
 
@@ -11,11 +13,18 @@ const WORDS = Object.values(MARKED)
 
 const two = await twoAccounts()
 const { app, platform, fresh, first, second, send } = two
+platform.config.invitesOpenFor = 'all'
 
 const paragraph = (text: string) => [{ id: 'b1', type: 'p', text }]
 const notes = (text: string) => {
   const form = new FormData()
   form.set('file', new Blob([text], { type: 'text/plain' }), 'notes.txt')
+  return form
+}
+const DOT = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+const drawing = () => {
+  const form = new FormData()
+  form.set('file', new Blob([Buffer.from(DOT, 'base64')], { type: 'image/png' }), 'plan.png')
   return form
 }
 
@@ -31,6 +40,8 @@ async function draws({ tools }: RunSpec, title: string) {
   await call('airdesign_execute', { deck, script: `update({ target: "s:4", text: ${JSON.stringify(title)} })` })
 }
 
+const startsParts = (isOn: boolean) => { platform.config.subagents = { ...platform.config.subagents, mode: isOn ? 'on' : 'off', on: () => isOn } }
+
 async function sample(who: Person, words: typeof MARKED) {
   const { name, ids, ok, put, all } = who
   Object.assign(ids, { slug: `${name}-office`, portal: `${name}-portal`, issue: `${name}-issue`, plan: `${name}-plan`, upload: `${name}-upload`, session: `${name}-session`, second: `${name}-asks`, third: `${name}-record`, request: `${name}-request`, change: `${name}-change` })
@@ -42,6 +53,14 @@ async function sample(who: Person, words: typeof MARKED) {
   ids['file'] = (await ok<{ id: string }>('POST', '/files', notes(words.file), { 'idempotency-key': at('upload') })).id
   const rev = (await all('documents')).find(({ id }) => id === at('plan'))?.rev
   await ok('POST', `/documents/${at('plan')}/save`, { requestId: fresh(), baseRev: rev, title: words.document, body: paragraph(`${words.document}, second text`), newVersion: true })
+
+  const picture = (await ok<{ id: string }>('POST', '/files', drawing(), { 'idempotency-key': `${name}-picture` })).id
+  const album = { title: words.document, body: [{ type: 'picture', id: 'pic', file: picture, alt: '', width: 1, height: 1 }] }
+  Object.assign(ids, { picture, album: `${name}-album`, person: who.accountId })
+  await put('documents', at('album'), album)
+  await ok('POST', `/documents/${at('album')}/save`, { requestId: fresh(), baseRev: (await all('documents')).find(({ id }) => id === at('album'))?.rev, ...album, newVersion: true })
+  await ok('POST', '/members/invitations', { name: 'Guest', address: `${name}-guest@kestrel.example`, role: 'Member' })
+  ids['invitation'] = (await ok<{ invitations: { id: string }[] }>('GET', '/members/invitations')).invitations[0]?.id ?? ''
 
   const computer = await standInComputer(two, who, `${name} desk`)
   ids['computer'] = computer.machineId
@@ -61,9 +80,21 @@ async function sample(who: Person, words: typeof MARKED) {
   const drawn = await start({ sessionId: `${name}-slides`, message: 'Make slides' })
   await draws(drawn.spec, words.document)
   await computer.report(drawn.spec, { type: 'started' }, { type: 'done', text: 'Drawn.', files: [] })
-  const open = await start({ sessionId: `${name}-open`, files: [{ fileId: at('file') }] })
+  const open = await start({ sessionId: `${name}-workplace`, files: [{ fileId: at('file') }] })
   await computer.report(open.spec, { type: 'started' }, { type: 'text', text: words.chat })
-  Object.assign(ids, { run: done.id, waits: waits.id, open: open.id, drawn: drawn.id, deck: `deck-${drawn.id}`, report: `doc-${record.id}` })
+  startsParts(true)
+  await put('settings', 'computer', { agent: 'claude', models: {}, subagents: { on: true } })
+  const part = await two.subagents.start(who.accountId, { run: open.id as RunId, key: 'part', title: `${words.chat} part`, task: words.chat })
+  assert.ok(part.ok, JSON.stringify(part))
+  const { run: partRun } = part.subagent
+  await computer.report(await computer.next(({ id }) => id === partRun), { type: 'started' }, { type: 'done', text: words.chat, files: [] })
+  startsParts(false)
+  const { waiting } = await ok<{ waiting: { id: string } }>('POST', '/runs', { requestId: `${name}-later`, sessionId: `${name}-workplace`, message: words.chat, waits: true })
+  Object.assign(ids, { waiting: waiting.id, later: `${name}-later` })
+  ids['wish'] = `wish_${name}`
+  await wantsToAsk(platform, { id: at('wish'), person: who.accountId, main: `${name}-workplace`, asked: at('session'), run: open.id as RunId, message: words.chat })
+  ids['talk'] = await hasAsked(platform, { person: who.accountId, main: `${name}-workplace`, asked: at('session'), by: open.id as RunId, run: done.id as RunId })
+  Object.assign(ids, { part: part.subagent.session, main: `${name}-workplace`, run: done.id, waits: waits.id, open: open.id, drawn: drawn.id, deck: `deck-${drawn.id}`, report: `doc-${record.id}` })
 
   platform.clock.advance(61_000)
   await testSignIn(app, platform, `${name}@kestrel.example`)
@@ -74,6 +105,7 @@ async function sample(who: Person, words: typeof MARKED) {
 
 const { computer: desk } = await sample(first, MARKED)
 const { computer: device, open: lease } = await sample(second, OTHER)
+startsParts(true)
 for (const computer of [desk, device]) await computer.claim()
 
 const run = (more: object) => ({ path: '/runs', body: { requestId: fresh(), sessionId: fresh(), message: 'Hello', agent: 'claude', model: 'haiku', ...more } })
@@ -86,8 +118,18 @@ const edit = { requestId: 'edit-1', edit: { kind: 'text', node: 'n1', was: 'a', 
 const WAYS = [
   way('GET /api/auth/session', () => ({ path: '/auth/session' })),
   way('GET /api/auth/sessions', () => ({ path: '/auth/sessions' })),
+  way('POST /api/auth/confirm', () => ({ path: '/auth/confirm' })),
+  way('POST /api/auth/confirm/verify', () => ({ path: '/auth/confirm/verify', body: { code: '000000' } })),
   way('POST /api/auth/workspace', (_at, own) => ({ path: '/auth/workspace', body: { name: `${own('slug').replace('-', ' ')}`, slug: own('slug') } })),
   way('PATCH /api/auth/workspace', (_at, own) => ({ path: '/auth/workspace', body: { name: `${own('slug')} two` } })),
+  way('GET /api/auth/workspaces', () => ({ path: '/auth/workspaces' })),
+  way('GET /api/auth/invitations', () => ({ path: '/auth/invitations' })),
+  way('POST /api/auth/invitations/:id', at => ({ path: `/auth/invitations/${at('invitation')}`, body: { accept: false } })),
+  way('GET /api/members/invitations', () => ({ path: '/members/invitations' })),
+  way('POST /api/members/invitations', () => ({ path: '/members/invitations', body: { name: 'Another guest', address: 'another-guest@kestrel.example', role: 'Member' } })),
+  way('DELETE /api/members/invitations/:id', at => ({ path: `/members/invitations/${at('invitation')}` })),
+  way('PATCH /api/members/:person', at => ({ path: `/members/${at('person')}`, body: { role: 'Admin' } })),
+  way('DELETE /api/members/:person', at => ({ path: `/members/${at('person')}` })),
   way('GET /api/needs', () => ({ path: '/needs' })),
   way('POST /api/needs/page-error', () => ({ path: '/needs/page-error', body: { page: 'home', whole: false, kind: 'other', build: null, file: null, line: null, column: null } })),
   way('GET /api/sync/snapshot', () => ({ path: '/sync/snapshot' })),
@@ -99,10 +141,32 @@ const WAYS = [
   way('GET /api/files/:id/text', at => ({ path: `/files/${at('file')}/text` })),
   way('POST /api/files', at => ({ path: '/files', body: notes('Another text'), headers: { 'idempotency-key': at('upload') } })),
   way('GET /api/runs/tokens', () => ({ path: '/runs/tokens?from=2026-12-10&days=7&zone=UTC' })),
+  way('GET /api/runs/order/accounts', () => ({ path: '/runs/order/accounts' })),
   way('GET /api/runs/:id', at => ({ path: `/runs/${at('run')}` })),
   way('GET /api/runs/:id/events', at => ({ path: `/runs/${at('run')}/events` })),
   way('POST /api/runs/:id/answer', at => ({ path: `/runs/${at('waits')}/answer`, body: { requestId: fresh(), text: 'Yes.' } })),
   way('POST /api/runs/:id/rerun', at => ({ path: `/runs/${at('run')}/rerun`, body: { requestId: fresh() } })),
+  way('POST /api/runs/:id/move', at => ({ path: `/runs/${at('open')}/move`, body: { pick: { ...chosen(at), model: 'sonnet' } } })),
+  way('POST /api/runs/:id/move/cancel', at => ({ path: `/runs/${at('open')}/move/cancel`, body: {} })),
+  way('GET /api/subagents/chats/:id', at => ({ path: `/subagents/chats/${at('main')}` })),
+  way('GET /api/subagents/chats/:id', at => ({ path: `/subagents/chats/${at('part')}` })),
+  way('POST /api/subagents/chats/:id/stop', at => ({ path: `/subagents/chats/${at('part')}/stop`, body: {} })),
+  way('POST /api/subagents/chats/:id/stop-all', at => ({ path: `/subagents/chats/${at('main')}/stop-all`, body: {} })),
+  way('POST /api/subagents/chats/:id/wishes/:wish/yes', at => ({ path: `/subagents/chats/${at('main')}/wishes/${at('wish')}/yes` })),
+  way('POST /api/subagents/chats/:id/wishes/:wish/yes', (at, own) => ({ path: `/subagents/chats/${own('main')}/wishes/${at('wish')}/yes` })),
+  way('POST /api/subagents/chats/:id/wishes/:wish/no', at => ({ path: `/subagents/chats/${at('main')}/wishes/${at('wish')}/no` })),
+  way('POST /api/subagents/chats/:id/wishes/:wish/no', (at, own) => ({ path: `/subagents/chats/${own('main')}/wishes/${at('wish')}/no` })),
+  way('POST /api/subagents/chats/:id/move-suggestions/:suggestion/dismiss', at => ({ path: `/subagents/chats/${at('main')}/move-suggestions/${at('wish')}/dismiss` })),
+  way('POST /api/subagents/chats/:id/move-suggestions/:suggestion/dismiss', (at, own) => ({ path: `/subagents/chats/${own('main')}/move-suggestions/${at('wish')}/dismiss` })),
+  way('GET /api/subagents/chats/:id/talks', at => ({ path: `/subagents/chats/${at('main')}/talks` })),
+  way('GET /api/subagents/chats/:id/talks', at => ({ path: `/subagents/chats/${at('session')}/talks` })),
+  way('POST /api/subagents/chats/:id/talks/:talk/stop', at => ({ path: `/subagents/chats/${at('main')}/talks/${at('talk')}/stop` })),
+  way('POST /api/subagents/chats/:id/talks/:talk/stop', (at, own) => ({ path: `/subagents/chats/${own('main')}/talks/${at('talk')}/stop` })),
+  way('GET /api/subagents/talks/:talk', at => ({ path: `/subagents/talks/${at('talk')}` })),
+  way('GET /api/runs/waiting/:id', at => ({ path: `/runs/waiting/${at('waiting')}` })),
+  way('POST /api/runs/waiting/:id/send', at => ({ path: `/runs/waiting/${at('waiting')}/send`, body: {} })),
+  way('POST /api/runs/waiting/:id/now', at => ({ path: `/runs/waiting/${at('waiting')}/now`, body: {} })),
+  way('POST /api/runs/waiting/:id/remove', at => ({ path: `/runs/waiting/${at('waiting')}/remove`, body: {} })),
   way('POST /api/runs/:id/stop', at => ({ path: `/runs/${at('open')}/stop`, body: {} })),
   way('POST /api/documents/:id/ask', (at, own) => asking(own, { sessionId: at('second') })),
   way('POST /api/runs', at => run({ files: [{ fileId: at('file') }] })),
@@ -116,6 +180,9 @@ const WAYS = [
   way('POST /api/runs', at => run({ quote: { run: null, document: at('plan') } })),
   way('POST /api/runs', at => run({ sessionId: at('session'), insteadOf: [at('request')] })),
   way('POST /api/runs', at => run({ requestId: at('request') })),
+  way('POST /api/runs', at => run({ sessionId: at('main'), waits: true })),
+  way('POST /api/runs', at => run({ insteadOf: [at('later')], waits: true })),
+  way('POST /api/runs', at => run({ requestId: at('later'), waits: true })),
   way('POST /api/runs/resolve', at => choice({ issueId: at('issue') })),
   way('POST /api/runs/resolve', at => choice({ documentId: at('plan') })),
   way('POST /api/runs/resolve', at => choice({ projectId: at('portal') })),
@@ -126,6 +193,7 @@ const WAYS = [
   way('GET /api/decks/runs/:id', at => ({ path: `/decks/runs/${at('drawn')}` })),
   way('GET /api/documents/:id/versions', at => ({ path: `/documents/${at('plan')}/versions` })),
   way('GET /api/documents/:id/versions/:n', at => ({ path: `/documents/${at('plan')}/versions/1` })),
+  way('GET /api/documents/:id/versions/:n/files/:file', at => ({ path: `/documents/${at('album')}/versions/1/files/${at('picture')}` })),
   way('GET /api/documents/:id/versions/:n/slides', at => ({ path: `/documents/${at('deck')}/versions/1/slides` })),
   way('GET /api/documents/:id/slides', at => ({ path: `/documents/${at('deck')}/slides` })),
   way('POST /api/documents/:id/slides/edit', at => ({ path: `/documents/${at('deck')}/slides/edit`, body: edit })),
@@ -149,6 +217,7 @@ test('each address of a run answers the computer that has the run', async () => 
     ['GET', of => ({ path: `/runner/runs/${of}/inputs/${first.at('file')}` })],
     ...[{}, { leaseToken: lease.leaseToken }].flatMap((held): Array<[string, (run: string) => Ask]> => [
       ['POST', of => ({ path: `/runner/runs/${of}/names`, body: held })],
+      ['POST', of => ({ path: `/runner/runs/${of}/code`, body: held })],
       ['POST', of => ({ path: `/runner/runs/${of}/events`, body: { ...held, events: [{ seq: 1000, type: 'text', text: 'Hello' }] } })],
       ['POST', of => {
         const body = notes('Another text')

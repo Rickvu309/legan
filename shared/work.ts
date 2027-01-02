@@ -1,3 +1,5 @@
+export type IssueStatusLabel = 'Triage' | 'Backlog' | 'Todo' | 'In Progress' | 'In Review' | 'Done' | 'Canceled'
+
 export type IssueDraftRef = { name: string; revision: number }
 
 export type IssueReviewer = { person: string; role: string }
@@ -6,7 +8,7 @@ export type MaxFileBytes = 52_428_800
 
 export type IssueFile = { fileId: string; name: string; size: number; text: string; lineCount: number | null; truncated: boolean; damaged?: true }
 
-export type IssueBuild = { agent: string; model: string | null; at: string }
+export type IssueBuild = { agent: string; model: string | null; usualModel?: boolean; at: string }
 
 export type MessageSource = { kind: string; from: string; name: string | null }
 
@@ -105,7 +107,7 @@ export type ActivityItem = {
 
 export type NewActivityReply = ActivityReply & { at: string }
 
-export type NewActivityItem = ActivityItem & { at: string; replies?: NewActivityReply[] }
+export type NewActivityItem = ActivityItem & { issue: string; at: string; replies?: NewActivityReply[] }
 
 export type RunOutcome = 'queued' | 'working' | 'waiting_input' | 'done' | 'failed' | 'stopped' | 'interrupted' | 'lost'
 
@@ -224,7 +226,7 @@ export type SavedProjectView = SavedViewBase & {
 
 export type SavedView = SavedIssueView | SavedProjectView
 
-export type WorkRunWith = { agent?: string; pickedAgent?: true; model: string | null; machine?: string | null }
+export type WorkRunWith = { agent?: string; pickedAgent?: true; model: string | null; usualModel?: boolean; machine?: string | null }
 
 export type WorkView = {
   collapseRunning: boolean

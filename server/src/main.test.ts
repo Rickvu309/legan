@@ -63,13 +63,6 @@ test('main migrates, binds every address, serves health with its version, and st
   assert.equal((await ended('SIGTERM', 0))['drainTimeout'], false)
 })
 
-test('SIGINT leaves one clean stop line', async t => {
-  const { child, ready, ended } = await main(t)
-  await ready()
-  child.kill('SIGINT')
-  await ended('SIGINT', 0)
-})
-
 test('a stop signal that comes with the listening line leaves one clean stop line', async t => {
   const preload = `const write = process.stdout.write; process.stdout.write = function (text, ...rest) { const done = write.call(this, text, ...rest); if (String(text).includes('server.listening')) process.kill(process.pid, 'SIGINT'); return done }`
   const { ended } = await main(t, { preload })

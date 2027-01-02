@@ -1402,8 +1402,8 @@ export const WorkHomeOneOffline: Story = {
     await expect(chip.querySelector('.as-computer-dot')).toHaveAttribute('data-state', 'offline')
     await pickMode(c, 'Code')
     await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Sort the filing checklist')
-    await expect(c.getByRole('button', { name: 'Start coding' })).toHaveAccessibleDescription('Your computer is offline. Wake it, or start Legan on it again.')
-    await expect(c.getByText('Your computer is offline. Wake it, or start Legan on it again.', { ignore: '.sr-only' })).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Start coding' })).toHaveAccessibleDescription('Your computer is offline. Wake it up, or start Legan there.')
+    await expect(c.getByText('Your computer is offline. Wake it up, or start Legan there.', { ignore: '.sr-only' })).toBeVisible()
     await userEvent.keyboard('{Enter}')
     await waitFor(() => expect(getRoute().path).toBe('/router'))
     await expect(screen.queryByRole('dialog', { name: 'Add computer' })).toBeNull()
@@ -1920,7 +1920,7 @@ const request = 'Summarize the attached file.'
 const outsideLabel = () => `Choose ${anyAgent('outsideText')}`
 const fileStarts: unknown[] = []
 let answerSwitch: (() => void) | null = null
-const fileWork = (ready: boolean, method = 'claude.ai', switching = false) => page('/work', {
+const fileWork = (ready: boolean, method = 'claude.ai', switching = false, path = '/work') => page(path, {
   setup: () => {
     const computers = switching ? [THREE_AGENTS, { ...UBUNTU, agents: THREE_AGENTS.agents }] : [THREE_AGENTS]
     update(s => ({
@@ -1966,6 +1966,18 @@ export const NewOutsideWorkPaid: Story = {
     const cost = canvas.getByText('Charged per use.')
     await expect(cost).toBeVisible()
     await expect(cost.parentElement).toHaveTextContent(`${anyAgent('outsideText')}, API key. Charged per use.`)
+  },
+}
+
+export const WelcomePickedAccountCosts: Story = {
+  ...fileWork(true, 'api_key', false, '/work?home=office'),
+  name: 'The welcome screen still says what an account costs after a person chose it',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(await canvas.findByRole('button', { name: outsideLabel() }))
+    await waitFor(() => expect(canvas.queryByRole('button', { name: outsideLabel() })).toBeNull())
+    await waitFor(() => expect(canvas.getByText('Charged per use.')).toBeVisible())
+    await expect(fileStarts).toEqual([])
   },
 }
 

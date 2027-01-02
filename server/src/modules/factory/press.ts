@@ -1,3 +1,4 @@
+import { recordScope } from './access.ts'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { HttpError, type AccountId, type MachineId, type Tx } from '../../platform/index.ts'
@@ -6,6 +7,7 @@ import type { CheckPress, CheckedCommit, ShownChecks, WorkAttempt, WorkEvidence 
 import type { RunView } from '../runs/index.ts'
 import { forPage } from './attemptWords.ts'
 import { requestId } from './content.ts'
+import { attemptFor } from './attempts.ts'
 import type { Factory, Lane } from './context.ts'
 import { attemptsOf, factIn } from './feedback.ts'
 import { idIn, notFound } from './store.ts'
@@ -37,7 +39,7 @@ function nothingToRun({ evidence }: WorkAttempt, install: string | null): string
 }
 
 export function createPresses(factory: Factory): Lane {
-  const { requireAccount, platform, records, machines, runs, store, orders, buildGate } = factory
+  const { requireReader, platform, records, machines, runs, store, orders, buildGate } = factory
 
   const start = async (tx: Tx, accountId: AccountId, person: AccountId, id: string, { requestId: request, install }: z.output<typeof pressBody>): Promise<WorkAttempt> => {
     await requireOn(buildGate, tx, accountId)
@@ -59,7 +61,7 @@ export function createPresses(factory: Factory): Lane {
     if (block) throw new HttpError(409, block.reason, block.reason === machines.removed.reason ? BUILD_REMOVED : block.text)
     const started = await runs.start(accountId, {
       startedBy: person,
-      sessionId: sessionOf(id), requestId: `press:${id}:${request}`, message: install ? 'Install again and run the checks' : 'Run the online checks', machineId: machine as MachineId,
+      projectId: order.project, sessionId: sessionOf(id), requestId: `press:${id}:${request}`, message: install ? 'Install again and run the checks' : 'Run the online checks', machineId: machine as MachineId,
       work: { action: 'checks', order: order.id, key: order.key, attempt: attempt.n, repository, commit: evidence.head, install: !!install, online: true, shown: shownBy(evidence, install) },
     }, { tx })
     const { state, reason, error } = triedOf(started)
@@ -94,10 +96,12 @@ export function createPresses(factory: Factory): Lane {
     },
     routes(app) {
       app.post('/factory/attempts/:id/checks', async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const id = idIn(c)
         const asked = pressBody.parse(await c.req.json())
-        const attempt = await store.once(accountId, `press:${id}:${asked.requestId}`, tx => start(tx, accountId, accountId, id, asked))
+        const request = records.replayKey(reader, asked.requestId)
+        const attempt = await store.onceFor(reader, recordScope('workAttempts', id), `press:${id}:${request}`, async tx => attemptFor(runs, tx, reader, await start(tx, accountId, reader.person, id, { ...asked, requestId: request })))
         return c.json({ attempt: forPage(attempt, pageAgents(c)) })
       })
     },

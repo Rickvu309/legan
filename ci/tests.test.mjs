@@ -125,7 +125,7 @@ test('a period after quoted text does not name the folder of every importing tes
 })
 
 test('workflow and action edits select every CI test even alongside mapped files', () => {
-  const workflows = ['ci', 'description', 'live', 'metrics', 'nx-fresh', 'red-main', 'remote', 'shaky'].map(name => `.github/workflows/${name}.yml`)
+  const workflows = ['ci', 'codex', 'description', 'live', 'metrics', 'nx-fresh', 'red-main', 'remote', 'shaky'].map(name => `.github/workflows/${name}.yml`)
   const checks = ['ci/checks/checkout-retry.mjs', 'ci/checks/checkout-retry.test.mjs']
   const all = map.find(group => group.name === 'ci').tests.map(t => t.test).sort()
   for (const paths of [[workflows[2]], [...workflows, ...checks], ['.github/actions/setup-app/action.yml'], ['.github/actions/setup-app/README.md']]) {
@@ -145,9 +145,9 @@ test('a CI edit selects tests that read a sibling, copy it or launch it by a rel
   ]) assert.ok(pick(path).tests.includes(file), `${path} should select ${file}`)
 })
 
-test('an edit selects a directory reader without selecting unrelated tests', () => {
+test('a release harness edit selects its production importer and directory reader without unrelated tests', () => {
   const { tests } = pick(at('ci/ops', 'release/harness.mjs'))
-  assert.deepEqual(tests.filter(t => !t.startsWith('ci/ops/') && t !== 'ci/tests.test.mjs'), ['ci/verify/clean-env.test.mjs'])
+  assert.deepEqual(tests.filter(t => !t.startsWith('ci/ops/') && t !== 'ci/tests.test.mjs'), ['ci/production.test.mjs', 'ci/verify/clean-env.test.mjs'])
 })
 
 test('a helper can list a fixed folder or load a file named in pieces', t => {

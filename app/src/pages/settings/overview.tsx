@@ -1,9 +1,10 @@
-import { privateTeam } from '../../lib/teamState.ts'
+import { teamVisibility } from '../../lib/teamState.ts'
 import { useStore } from '../../lib/store.ts'
 import { available } from '../../lib/available.ts'
 import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, LeganLogo } from '../../design-system/index.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { Page, Go, Val } from './kit.tsx'
+import { mayOpen } from './entries.ts'
 import { PLANS } from './billing.tsx'
 import { reconnectGmail } from './connections.tsx'
 
@@ -20,9 +21,10 @@ export function Overview() {
   const plan = PLANS[settings.billing.plan] || PLANS.Team
   const admins = people.filter(p => p.role === 'Admin').length
   const open = Math.max(0, plan.seats - people.length)
-  const privateTeams = teams.filter(t => !t.archived && privateTeam(t)).length
+  const privateTeams = teams.filter(t => !t.archived && teamVisibility(t) === 'Private').length
   const agentOn = settings.agent.enabled
   const linked = available('integrations')
+  const connects = useStore(s => mayOpen('connections', s))
   const attention = linked && gmail?.status === 'needs-signin'
 
   return (
@@ -44,12 +46,12 @@ export function Overview() {
 
       <SettingsSection className="s-section s-ov" title="Workspace">
         <div className="s-stats">
-          <a className="s-stat" href={hrefTo('/settings/members')}>
+          <a className="s-stat" href={hrefTo('/members')}>
             <div className="k"><Icon name="members" />Members</div>
             <div className="n">{people.length}</div>
             <div className="d">{admins} admin{admins === 1 ? '' : 's'}{available('billing') && <>, {open} seat{open === 1 ? '' : 's'} open</>}</div>
           </a>
-          <a className="s-stat" href={hrefTo('/settings/teams')}>
+          <a className="s-stat" href={hrefTo('/teams')}>
             <div className="k"><Icon name="teams" />Teams</div>
             <div className="n">{teams.filter(t => !t.archived).length}</div>
             <div className="d">{privateTeams} private team{privateTeams === 1 ? '' : 's'}</div>
@@ -63,7 +65,7 @@ export function Overview() {
       </SettingsSection>
 
       <SettingsSection className="s-section s-ov" title="Agents and integrations"
-        actions={<Button size="sm" kind="ghost" className="s-headbtn" onClick={() => navigate('/settings/connections')}>View all</Button>}>
+        actions={connects && <Button size="sm" kind="ghost" className="s-headbtn" onClick={() => navigate('/settings/connections')}>View all</Button>}>
         <SettingsCard flush>
           <SettingsRow href={available('agentAccess') ? hrefTo('/settings/agents/legan') : undefined} icon={<LeganLogo size={16} />} label="Legan" description={available('reviews') ? 'Reads linked items. Prepares private drafts. Never sends without approval.' : 'Reads linked items. Works on your issues, documents and projects.'}>
             {available('agentAccess') && <><Val>{agentOn ? 'Enabled' : 'Paused'}</Val><Go /></>}

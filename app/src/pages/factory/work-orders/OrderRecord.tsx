@@ -10,15 +10,15 @@ import { stageIs } from '../kit/stages.ts'
 import { useEdits } from '../kit/useEdits.ts'
 import { NewerCallout } from './Newer.tsx'
 import { newerRevision } from './newer.ts'
+import { IssueSource } from './IssuePicker.tsx'
 import { OrderActivity } from './OrderActivity.tsx'
 import { OrderBlocked } from './OrderBlocked.tsx'
 import { OrderChildren } from './OrderChildren.tsx'
 import { OrderContext } from './OrderContext.tsx'
 import { OrderCriteria } from './OrderCriteria.tsx'
-import { OrderFirst, OrderRest } from './OrderInline.tsx'
+import { OrderDetails } from './OrderInline.tsx'
 import { OrderLinks } from './OrderLinks.tsx'
 import { attemptsId, OrderNext, useNextStep } from './OrderNext.tsx'
-import { OrderProperties } from './OrderProperties.tsx'
 import { OrderPull } from './OrderPull.tsx'
 import { rowsOf, settled, useOrderRows } from './rows.ts'
 import { slots } from './slots.ts'
@@ -69,20 +69,23 @@ export function OrderRecord({ order: saved, open }: { order: WorkOrder; open: nu
   const [writing, setWriting] = useState<'body' | 'scope' | null>(null)
   const stopWriting = () => setWriting(null)
   const scopeNote = useId()
-  const { AttemptLine, AttemptsSlot, DeliverySlot, FoundBy, TargetSlot } = slots
+  const { AttemptLine, AttemptsSlot, DeliverySlot, FoundBy } = slots
 
-  const next = <OrderNext order={order} step={step} latest={latest} />
-  const pull = row.pull && <OrderPull pull={row.pull} />
-  const properties = { order, row, rows, edit: edits.edit }
-  const links = <>
-    <OrderContext order={order} />
-    <OrderLinks order={order} rows={rows} blockedBy={blockedBy} blocking={blocking} />
-  </>
   return (
     <div ref={ref} className="wo-record fac-page" data-inline={inline || undefined} data-closed={closed || undefined}>
+      <Title label="Work order title" className="wo-title type-title" value={order.title} onChange={title => edits.edit({ title })} />
+      <aside className="wo-side" aria-label="Work order details">
+        <PropertyList className={inline ? 'wo-flow' : 'wo-card wo-rows'}>
+          <OrderNext order={order} step={step} latest={latest} />
+          {row.pull && <OrderPull pull={row.pull} />}
+          <OrderDetails inline={inline} order={order} row={row} rows={rows} edit={edits.edit} attempts={attempts} />
+          <PropertyList className={inline ? 'wo-inline-more' : 'wo-related'}>
+            <OrderContext order={order} />
+            <OrderLinks order={order} rows={rows} blockedBy={blockedBy} blocking={blocking} />
+          </PropertyList>
+        </PropertyList>
+      </aside>
       <div className="wo-main">
-        <Title label="Work order title" className="wo-title type-title" value={order.title} onChange={title => edits.edit({ title })} />
-        {inline && <>{next}{pull}<OrderFirst {...properties} /></>}
         <div className="wo-callouts">
           <SaveProblem edits={edits} recordKey={key} />
           {order.archivedAt && (
@@ -96,10 +99,10 @@ export function OrderRecord({ order: saved, open }: { order: WorkOrder; open: nu
           <OrderBlocked row={row} rows={rows} />
           {newer && <NewerCallout order={order} newer={newer} building={stageIs(stage, 'beingBuilt') ? order.attempts : null} saved={edits.saved} />}
         </div>
+        {order.githubIssue && <IssueSource issue={order.githubIssue} repository={order.repository} />}
         {(!closed || order.body.length > 0 || writing === 'body') && (
           <div className="wo-text" onFocus={() => setWriting('body')} onBlur={stopWriting}><RecordBody id={id} value={order.body} placeholder="What should the agent build?" onChange={body => edits.edit({ body })} /></div>
         )}
-        {inline && <OrderRest {...properties} attempts={attempts} />}
         {FoundBy && <FoundBy order={order} />}
         {(!closed || !!order.outOfScope.trim() || writing === 'scope') && <Section title="Out of scope">
           <Textarea bare autoSize rows={1} className="wo-scope type-reading" aria-label="Out of scope" aria-describedby={closed ? undefined : scopeNote} onFocus={() => setWriting('scope')} onBlur={stopWriting} placeholder="What should the agent leave alone?" value={order.outOfScope} onChange={event => edits.edit({ outOfScope: event.target.value })} />
@@ -116,19 +119,8 @@ export function OrderRecord({ order: saved, open }: { order: WorkOrder; open: nu
           </div>
         )}
         {DeliverySlot && <DeliverySlot order={order} attempts={attempts} />}
-        {inline && <PropertyList className="wo-inline-more">{links}</PropertyList>}
         <OrderActivity order={saved} attempts={attempts} />
       </div>
-      {!inline && (
-        <aside className="wo-side" aria-label="Work order details">
-          <PropertyList className="wo-card wo-rows">
-            {next}{pull}
-            {TargetSlot && <TargetSlot order={order} attempts={attempts} />}
-            <OrderProperties {...properties} />
-            {links}
-          </PropertyList>
-        </aside>
-      )}
     </div>
   )
 }

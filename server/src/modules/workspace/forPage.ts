@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { withKnownAgents, type PageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import type { Change, Mutation, MutationResult, Outcome, WorkspaceRecord } from './index.ts'
+import { plainId } from './own.ts'
 
 type Data = Record<string, unknown>
 
@@ -16,7 +17,7 @@ const knownKeys = (data: Data, field: string, page: PageAgents): Data => inside(
 
 function settingsFor(data: Data, page: PageAgents): Data {
   const known = kept(data, (value, field) => field !== 'agent' || page.knows(value))
-  return inside(knownKeys(known, 'models', page), 'routes', all => kept(all, route => page.knows(agentOf(route))))
+  return inside(knownKeys(knownKeys(known, 'models', page), 'order', page), 'routes', all => kept(all, route => page.knows(agentOf(route))))
 }
 
 const DRAWN = 'claude'
@@ -43,11 +44,11 @@ const SHOWN: Record<string, (data: Data, page: PageAgents, id: string) => Data |
 const ON_A_COMPUTER = new Set(['computers', 'agentAccounts', 'aiSources'])
 
 export function recordFor<R extends Pick<WorkspaceRecord, 'collection' | 'id' | 'data'>>(record: R, page: PageAgents, open = page): R | null {
-  const shown = record.data && Object.hasOwn(SHOWN, record.collection) && SHOWN[record.collection]?.(record.data, ON_A_COMPUTER.has(record.collection) ? open : page, record.id)
+  const shown = record.data && Object.hasOwn(SHOWN, record.collection) && SHOWN[record.collection]?.(record.data, ON_A_COMPUTER.has(record.collection) ? open : page, plainId(record).id)
   return shown === null && record.data ? null : { ...record, ...(shown && { data: shown }) }
 }
 
-export const changeFor = (change: Change, page: PageAgents, open: PageAgents): Change => recordFor(change, page, open) ?? { ...change, op: 'delete', data: null, deleted: true }
+export const changeFor = <C extends Omit<Change, 'seq'>>(change: C, page: PageAgents, open: PageAgents): C => recordFor(change, page, open) ?? { ...change, op: 'delete', data: null, deleted: true }
 
 const outcomeFor = <O extends Outcome>(outcome: O, page: PageAgents): O => ('record' in outcome && outcome.record ? { ...outcome, record: recordFor(outcome.record, page) } : outcome)
 

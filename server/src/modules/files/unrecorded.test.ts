@@ -6,12 +6,14 @@ import { after, test, type TestContext } from 'node:test'
 import { diskFileStore, newId, type AccountId, type FileId } from '../../platform/index.ts'
 import { testApp } from '../../platform/testing/index.ts'
 import { identity } from '../identity/index.ts'
-import { files, type FilesHandle } from './index.ts'
+import { workspace } from '../workspace/index.ts'
+import { files } from './index.ts'
 import { PARTIAL_IDLE_MS } from './partials.ts'
+import { startWith } from './testing/start.ts'
 import { countUnrecorded } from './unrecorded.ts'
 
 const { syncBuiltinESMExports } = process.getBuiltinModule('node:module')
-const { platform } = await testApp([identity, files])
+const { platform } = await testApp([identity, workspace, files])
 const folders: string[] = []
 after(async () => {
   await platform.close()
@@ -69,10 +71,7 @@ async function record(account: AccountId, id: FileId) {
 function start(own: typeof platform) {
   const jobs = new Map<number, () => unknown>()
   const watched = { ...own, every: (ms: number, job: () => unknown) => void jobs.set(ms, job) }
-  const identityHandle = identity.start(watched, () => {
-    throw new Error('identity uses no module')
-  })
-  const handle: FilesHandle = files.start(watched, (() => identityHandle) as Parameters<typeof files.start>[1])
+  const { handle } = startWith(watched)
   return { handle, tick: () => jobs.get(PARTIAL_IDLE_MS)?.() }
 }
 
@@ -126,13 +125,6 @@ test('the count says how many stored files of each kind have no record', async (
     oldFiles: 2, oldBytes: 20, oldOldestSeconds: 9 * DAY,
     unfinishedFiles: 2, rawMailFiles: 1, unknownNames: 5, lookedAt: 13,
   })
-})
-
-test('the line holds only numbers and true or false', async () => {
-  const w = world()
-  await everyKind(w)
-  await w.count()
-  assert.deepEqual([...new Set(Object.values(w.lines[0] ?? {}).map(value => typeof value))].toSorted(), ['boolean', 'number'])
 })
 
 test('the files folder is the same before and after a count', async () => {

@@ -20,43 +20,17 @@ export type PatchFile = {
   removed: number
   broken: boolean
   cut: boolean
+  midway: boolean
 }
+
+export { visibleParts, visibleText } from '../../../../lib/hiddenCharacters/hiddenCharacters.ts'
 
 export type Patch = { files: PatchFile[]; cut: boolean }
 
-export type TextPart = { text: string; hidden: boolean }
-
 const HUNK = /^@@ -(\d{1,10})(?:,(\d{1,10}))? \+(\d{1,10})(?:,(\d{1,10}))? @@/
 const MODE = /^[0-7]{6}$/
-const HIDDEN = /(?<=\p{Extended_Pictographic})\uFE0F|(?<=[0-9#*])\uFE0F(?=\u20E3)|(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F])\u200D(?=\p{Extended_Pictographic})|([\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800])/gu
 const ESCAPES: Partial<Record<string, number>> = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, '\\': 92 }
 const SPACE = 32, PLUS = 43, MINUS = 45, BACKSLASH = 92, QUOTE = 34, CR = 13
-
-function escaped(char: string) {
-  if (char === '\r') return '\\r'
-  const code = char.codePointAt(0)!
-  if (code < 256) return '\\x' + code.toString(16).toUpperCase().padStart(2, '0')
-  const hex = code.toString(16).toUpperCase().padStart(4, '0')
-  return code > 0xffff ? `\\u{${hex}}` : '\\u' + hex
-}
-
-export function visibleParts(text: string, { lines = false }: { lines?: boolean } = {}): TextPart[] {
-  const parts: TextPart[] = []
-  let from = 0
-  for (const match of text.matchAll(HIDDEN)) {
-    const char = match[1]
-    if (!char || char === '\t' || (lines && char === '\n')) continue
-    if (match.index > from) parts.push({ text: text.slice(from, match.index), hidden: false })
-    const last = parts.at(-1)
-    if (last?.hidden) last.text += escaped(char)
-    else parts.push({ text: escaped(char), hidden: true })
-    from = match.index + char.length
-  }
-  if (from < text.length) parts.push({ text: text.slice(from), hidden: false })
-  return parts
-}
-
-export const visibleText = (text: string): string => visibleParts(text).map(part => part.text).join('')
 
 const SPACES = 60
 const isSpace = (code: number) => code === 32 || code === 9 || code === 0xa0 || code === 0x3000 || (code >= 0x2000 && code <= 0x200a) || code === 0x202f || code === 0x205f || code === 0x1680
@@ -177,7 +151,7 @@ type Open = {
 
 function open(names: string, path: string | null): Open {
   return {
-    file: { path: '', from: null, change: 'modified', oldMode: null, newMode: null, binary: false, hunks: [], added: 0, removed: 0, broken: false, cut: false },
+    file: { path: '', from: null, change: 'modified', oldMode: null, newMode: null, binary: false, hunks: [], added: 0, removed: 0, broken: false, cut: false, midway: false },
     names, path, renamedTo: null, renamed: null, before: null, after: null, data: false,
   }
 }
@@ -291,6 +265,7 @@ export function parsePatch(text: string, truncated = false): Patch {
     const file = close(current)
     if (cut) {
       file.cut = true
+      file.midway = oldLeft > 0 || newLeft > 0 || !text.endsWith('\n')
       file.broken = false
     }
     files.push(file)

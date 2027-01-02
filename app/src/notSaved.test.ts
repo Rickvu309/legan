@@ -175,6 +175,9 @@ test('a change that is told in another place, or that no person made, is not tol
     tell({ op: 'patch', collection, id: 'recents', data })
     await setImmediate()
   }
+  const info = { told: false }
+  tell({ op: 'patch', collection: 'labels', id: 'tax', data: { name: 'Tax' } }, 'forbidden', info)
+  info.told = true
   tell({ op: 'put', collection: 'issues', id: 'ENG-2', data: { title: 'New' } })
   await setImmediate()
   assert.deepEqual(said, [])

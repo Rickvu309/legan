@@ -1,4 +1,5 @@
 import type { WorkAttempt, WorkCheck, WorkEvidence } from '../../../../../shared/index.ts'
+import { builtOnLine } from './builtOn.ts'
 import { checksOf } from '../gaps.ts'
 import { checkLook, plural } from '../review/words.ts'
 import { span } from './times.ts'
@@ -30,8 +31,8 @@ export function untested(attempt: Checked): string | null {
   return checkRows(attempt).length ? null : 'No check ran in this build.'
 }
 
-export function originLines({ builtOn, evidence }: Pick<WorkAttempt, 'builtOn' | 'evidence'>, accepted: boolean): string[] {
-  const from = builtOn && (builtOn.how === 'commit' ? `Built on what attempt ${builtOn.attempt} changed.` : `Started again from the default branch, with attempt ${builtOn.attempt}’s report.`)
+export function originLines({ builtOn, evidence, target, onto }: Pick<WorkAttempt, 'builtOn' | 'evidence' | 'target' | 'onto'>, accepted: boolean): string[] {
+  const from = builtOnLine({ builtOn, target, ...(onto && { onto }) })
   const same = evidence?.unchanged && (builtOn ? `The agent found nothing more to change, so this is the same as attempt ${builtOn.attempt}.` : 'The agent found nothing more to change.')
   const hidden = evidence?.redacted && `These changes contain what looks like a key. Legan hides it here, but it is still in the commit.${accepted ? '' : ' Read the review before you accept.'}`
   return [from, same, hidden].filter(line => !!line) as string[]

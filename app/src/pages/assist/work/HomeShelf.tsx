@@ -4,6 +4,7 @@ import { useStore } from '../../../lib/store.ts'
 import { ago } from '../../../lib/triage.ts'
 import { recentResults } from '../recentResults.ts'
 import { kindOf } from '../resultCard.ts'
+import { ownSessions } from '../workList.ts'
 
 const STARTS = [
   { icon: 'docRow', label: 'Write a report from my files', prompt: 'Write a report from the files I attach. It is for ' },
@@ -35,9 +36,10 @@ export function HomeHeading() {
 
 export function HomeShelf({ onStart }: { onStart: (prompt: string) => void }) {
   const heading = useId()
-  const sessions = useStore(s => s.agentSessions)
+  const all = useStore(s => s.agentSessions)
+  const sessions = useMemo(() => ownSessions(all), [all])
   const documents = useStore(s => s.documents)
-  const fresh = useStore(s => !s.agentSessions.length && !s.runs?.length)
+  const fresh = useStore(s => !s.runs?.length) && !sessions.length
   const session = useStore(s => s.session)
   const results = useMemo(() => recentResults(sessions, documents, session), [sessions, documents, session])
   if (!results.length && !fresh) return null
@@ -54,3 +56,9 @@ export function HomeShelf({ onStart }: { onStart: (prompt: string) => void }) {
     </section>
   )
 }
+
+export const OFFICE_CARDS = [
+  { icon: 'projects', title: 'Create a new project', text: 'Turn an idea into a\nwell\u2011scoped project', prompt: 'Create a new project. Turn this idea into a well-scoped project: ' },
+  { icon: 'search', title: 'Research a topic', text: 'Research a topic across\nthe issue backlog', prompt: 'Research this topic across the issue backlog: ' },
+  { icon: 'people', title: 'Set up new team', text: 'Create a team that matches\nhow your organization works', prompt: 'Set up a new team that matches how the organization works. The team is ' },
+]

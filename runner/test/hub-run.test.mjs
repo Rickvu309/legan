@@ -39,7 +39,7 @@ const PROGRAM = `${RECORDED}
 
 async function laptop(t, { program = PROGRAM, uses = true } = {}) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'legan-hubrun-')))
-  const hub = await standInProvider(t)
+  const hub = await standInProvider(t, undefined, '')
   const home = legan(join(dir, 'legan'))
   const port = Number(new URL(hub.address).port)
   home.writeConfig({ server: 'http://127.0.0.1:9', token: 'made-up', name: 'Laptop' })

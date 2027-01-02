@@ -10,6 +10,7 @@ import { standInComputer } from './testing/standInComputer.ts'
 
 const two = await twoAccounts({ channels: { emailSecret: new Secret('email-secret-0123456789-abcdefghijklmnop') } })
 const { app, direct, first, send } = two
+two.platform.config.invitesOpenFor = 'all'
 const { headers: device } = await standInComputer(two, first, 'Desk')
 const NOBODY = { origin: first.headers['origin'] ?? '', 'content-type': 'application/json' }
 

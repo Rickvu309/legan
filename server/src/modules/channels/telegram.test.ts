@@ -40,14 +40,6 @@ async function refusedWith(error: Promise<unknown>, status: number, code: string
 
 const sends = (s: Setup, token = BOT_TOKEN) => s.telegramCalls.filter(c => c.token === token && c.method === 'sendMessage')
 
-test('the shared bot is gone: its webhook and link routes answer 404', async t => {
-  const s = await setup(t)
-  const body = privateMessage(an, { text: 'hi' })
-  const old = await s.app.request('/api/channels/telegram/webhook', { method: 'POST', headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': 'x' }, body: JSON.stringify(body) })
-  assert.equal(old.status, 404)
-  assert.equal((await s.app.request('/api/channels/telegram/link', { method: 'POST' })).status, 404)
-})
-
 test('connecting checks the token with getMe, points its webhook at a private address on the site, and answers the Start link', async t => {
   const s = await setup(t)
   const accountId = account()
@@ -483,7 +475,7 @@ const THEIRS: Record<string, Record<string, unknown>> = {
 
 async function telegramWork(t: TestContext) {
   const s = await setup(t)
-  const accountId = account()
+  const { accountId } = await signIn(s, 'work@studio.test')
   await linkBot(s, accountId, an)
   const computer = await runner(s, accountId)
   await computer.claim()

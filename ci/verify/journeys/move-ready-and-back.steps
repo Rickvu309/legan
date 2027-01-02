@@ -22,7 +22,9 @@ go /router
 url {router}/
 url /router
 drawn
-click button New issue
+find link Office
+find-no button New issue
+press c
 find dialog New issue
 fill textbox Issue title = Count the beans
 press Escape

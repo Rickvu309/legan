@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'n
 import { join } from 'node:path'
 import { RECORDED } from './recorded.mjs'
 
+export const TAKEN = '.taken'
 export const FIXTURE_CWD = '/home/user/.legan/tasks/task-fixture'
 const WINDOWS = process.platform === 'win32'
 const NODE = process.execPath
@@ -48,7 +49,7 @@ const planted = ${JSON.stringify(join(dir, 'claude.account.json'))}
 if (process.argv[2] === 'auth' && process.argv[3] === 'login') { fs.appendFileSync(${JSON.stringify(join(dir, 'claude.logins'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd() }) + '\\n'); process.exit(Number(process.env.LEGAN_FAKE_LOGIN_EXIT ?? 0)) }
 if (process.argv.includes('auth') && fs.existsSync(planted)) { const { stderr, garbage, ...status } = JSON.parse(fs.readFileSync(planted, 'utf8')); if (stderr) console.error(stderr); console.log(garbage ?? JSON.stringify(status)); process.exit(status.loggedIn ? 0 : 1) }
 if (process.argv.includes('auth')) { console.log(JSON.stringify({ loggedIn: !process.env.LEGAN_FAKE_SIGNED_OUT })); process.exit(process.env.LEGAN_FAKE_SIGNED_OUT ? 1 : 0) }
-fs.appendFileSync(${JSON.stringify(join(dir, 'claude.calls'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid, safeMode: process.env.CLAUDE_CODE_SAFE_MODE ?? null, streaming: process.env.CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING ?? null, noMemory: process.env.CLAUDE_CODE_DISABLE_CLAUDE_MDS ?? null, tools: { url: process.env.LEGAN_TOOLS_URL ?? null, token: process.env.LEGAN_TOOLS_TOKEN ?? null } }) + '\\n')
+fs.appendFileSync(${JSON.stringify(join(dir, 'claude.calls'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid, safeMode: process.env.CLAUDE_CODE_SAFE_MODE ?? null, streaming: process.env.CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING ?? null, noMemory: process.env.CLAUDE_CODE_DISABLE_CLAUDE_MDS ?? null, tools: process.argv.includes('--mcp-config') ? JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf('--mcp-config') + 1], 'utf8')).mcpServers : null }) + '\\n')
 const out = m => console.log(JSON.stringify(m))
 const resume = process.argv.includes('--resume') ? process.argv[process.argv.indexOf('--resume') + 1] : null
 const init = () => out({ type: 'system', subtype: 'init', session_id: resume ?? 'b5a0c2d4-0000-4000-8000-000000000001', model: 'claude-haiku-5-5', ...(process.env.LEGAN_FAKE_KEY_SOURCE && { apiKeySource: process.env.LEGAN_FAKE_KEY_SOURCE }) })
@@ -124,6 +125,7 @@ process.stdin.setEncoding('utf8').on('data', d => prompt += d).on('end', () => {
   }
   if (prompt.includes('[check]')) {
     const deck = prompt.includes('[deck]')
+    fs.rmSync('${TAKEN}', { force: true })
     const NOTE = 'The report is ready, but its check did not finish.\\n'
     const stream = event => out({ type: 'stream_event', event, parent_tool_use_id: null })
     const write = (id, name, content, index) => {
@@ -171,7 +173,7 @@ process.stdin.setEncoding('utf8').on('data', d => prompt += d).on('end', () => {
     }, 300)
     if (prompt.includes('[then-deck]')) setTimeout(() => { fs.writeFileSync('report.md', '# Corrected\\n'); write('c2', '.legan-check-deck.md', 'The slides are ready, but their check did not finish.\\n', 2); say('Checking slides.') }, 300)
     if (/\\[(then-deck|mid-edit|two-edits)\\]/.test(prompt) || editing) return setInterval(() => {}, 1000)
-    const copied = () => { if (deck) return true; try { return fs.readFileSync('.legan-draft.md', 'utf8') === '# Draft\\n' } catch { return false } }
+    const copied = () => { if (deck) return true; return fs.existsSync('${TAKEN}') }
     const checked = () => {
       if (!copied() || (prompt.includes('[hold]') && !fs.existsSync('.go'))) return setTimeout(checked, 20)
       if (prompt.includes('[then-report]')) {
@@ -290,7 +292,7 @@ if (process.argv.includes('app-server')) {
   if (stderr) console.error(stderr)
   require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
     const { id, method, params } = JSON.parse(line)
-    if (method === 'initialize') console.log(JSON.stringify({ id, result: { userAgent: 'codex' } }))
+    if (method === 'initialize') console.log(JSON.stringify({ id, result: { userAgent: 'codex', codexHome: process.env.CODEX_HOME } }))
     if (method === 'account/read') console.log(JSON.stringify({ id, result: params.refreshToken === false ? result : null }))
     if (method === 'config/read' || method === 'configRequirements/read') {
       const { requirements = null, layers = [], ...read } = fs.existsSync(config) ? JSON.parse(fs.readFileSync(config, 'utf8')) ?? {} : { config: {} }
@@ -361,6 +363,17 @@ process.stdin.setEncoding('utf8').on('data', d => prompt += d).on('end', () => {
     if (inside) console.log(JSON.stringify({ type: 'turn.failed', error: { message: words } })); else console.error(words)
     process.exitCode = 1; return
   }
+  if (prompt.includes('[signal]')) {
+    const fail = () => process.stderr.write('A diagnostic message\\n', () => process.kill(process.pid, 'SIGKILL'))
+    if (prompt.includes('[started]')) {
+      console.log(JSON.stringify({ type: 'thread.started', thread_id: '01a27d0b-9e00-7483-9b3b-68167cd22470' }))
+      const after = setInterval(() => {
+        if (fs.existsSync('reported')) { clearInterval(after); fail() }
+      }, 20)
+      return
+    }
+    return fail()
+  }
   if (resume && prompt.includes('[gone]')) { process.stderr.write(${goneWords('codex-missing-session', 'stderr.txt')}); process.exitCode = 1; return }
   if (prompt.includes('[linger]')) {
     fs.writeFileSync('late-1.md', '# Late\\n')
@@ -381,8 +394,9 @@ if (args.includes('--version')) { console.log('grok 1.0.121 (0000000)'); process
 if (args[0] === 'models' || args[0] === 'agent') return require(${JSON.stringify(account.command)})
 if (args[0] === 'inspect') { console.log(JSON.stringify({ grokVersion: '1.0.121', hooks: [{ event: 'pre_tool_use', target: '/bin/sh', source: { path: process.env.GROK_HOME + '/hooks' } }], permissions: { enforced: [] } })); process.exit(0) }
 const given = flag => args.includes(flag) ? args[args.indexOf(flag) + 1] : null
+const forked = args.includes('--fork-session')
 const resume = given('-r')
-const session = resume ?? given('-s')
+const session = forked ? given('-s') : resume ?? given('-s')
 fs.appendFileSync(${JSON.stringify(join(dir, 'grok.calls'))}, JSON.stringify({ args, cwd: process.cwd(), pid: process.pid, env: Object.keys(process.env).sort(), models: (fs.existsSync(process.env.GROK_HOME + '/config.toml') ? fs.readFileSync(process.env.GROK_HOME + '/config.toml', 'utf8') : '').match(/^\\[model\\..*/gm) ?? [], early: process.env.GROK_AUTH_EARLY_INVALIDATION_SECS ?? null }) + '\\n')
 fs.mkdirSync(process.env.GROK_HOME + '/logs', { recursive: true })
 for (const file of ['logs/unified.jsonl', 'experiments_remote.json']) fs.writeFileSync(process.env.GROK_HOME + '/' + file, 'made-up-user')
@@ -413,6 +427,8 @@ process.stdin.setEncoding('utf8').on('data', d => prompt += d).on('end', () => {
   ${SAY}
   if (prompt.includes('[copy]')) { begin(); write('c1', 'copy.md', prompt); say([prompt, ...opened].join('|')); return end('end_turn') }
   const talk = [process.env.GROK_HOME, 'sessions', encodeURIComponent(process.cwd()), session].join('/')
+  const first = [process.env.GROK_HOME, 'sessions', encodeURIComponent(process.cwd()), resume].join('/')
+  if (forked && fs.existsSync(first)) fs.cpSync(first, talk, { recursive: true })
   if (!resume && !process.env.GROK_HOME.includes('/runs/') && fs.existsSync(talk)) { console.error('Error: Session ID ' + session + ' is already in use.'); process.exitCode = 1; return }
   if (!resume) fs.mkdirSync(talk, { recursive: true })
   if (!fs.existsSync(talk)) {

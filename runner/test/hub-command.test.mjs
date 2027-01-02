@@ -25,6 +25,7 @@ import { fakeAgent } from './fake-agents.mjs'
 import { fakeBackend } from './fake-backend.mjs'
 import { WIDE, eventually, pair, sleep } from './harness.mjs'
 import { WITH_ME, ask, begin, bytesOf, standInProvider } from './hub-provider.mjs'
+import { hearing } from './hearing.mjs'
 import { nodeOptions } from './node-options.mjs'
 import { ciOnly } from './real-processes.mjs'
 
@@ -76,6 +77,7 @@ async function desk(t, { hub = true, tailscale = status() } = {}) {
   const env = { NODE_OPTIONS: nodeOptions(WITH_ME), LEGAN_HOME: home.home, LEGAN_TAILSCALE: standInTailscale(dir, tailscale) }
   const { token } = await pair(backend, home)
   const store = hubStore(home)
+  hearing(t, store)
   const network = tailnetOf(backend.url, env.LEGAN_TAILSCALE)
   const run = async (args, { input = '' } = {}) => {
     const said = []

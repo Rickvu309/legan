@@ -5,11 +5,13 @@ import { parseArgs } from 'node:util'
 import { firstPart } from './cut.mjs'
 import { git, gitSaid } from './git.mjs'
 import { everyBuildReads, holds, installOf, mayOpen, nameProblem, real, toolFolders } from './reach.mjs'
+import { sharedTools } from './shared.mjs'
 import { redact } from './redact.mjs'
 import { repository, unnamed } from './report.mjs'
 import { sandboxLines } from './sandbox.mjs'
 import { ANYWHERE, checkName, leganHere, usage } from './command.mjs'
 import { MAX_REPO_NAME } from './home.mjs'
+import { dropAllUnfinished } from './unfinished.mjs'
 
 const URL_REMOTE = /^(?:https?|ssh|git(?:\+ssh)?):\/\/(?:[^@/]*@)?([^/:]+)(?::\d+)?\/(.+)$/i
 const SCP_REMOTE = /^(?:[^@/\s]+@)?([^/:\s]{2,}):(?!\/)(.+)$/
@@ -162,6 +164,17 @@ export function placeProblem(repo, repos = [], options) {
   return checkPlaces(repo, repos, placesOf, options)
 }
 
+export async function sharedRepoTools(repo, repos, programs = []) {
+  const tools = repo.tools ?? []
+  const stored = await Promise.all(repos.filter(one => existsSync(one.path)).map(placesOf))
+  for (const place of stored) {
+    if (!place.known) throw Object.assign(new Error(NOT_SAID), { reason: 'repo_unsupported' })
+    if ([place.folder, ...place.store].some(everyBuildReads)) throw Object.assign(new Error(STORE_READ), { reason: 'repo_unsupported' })
+  }
+  sharedTools([...tools, ...programs], stored.flatMap(place => [place.folder, ...place.store]))
+  return tools.map(mayOpen).filter(Boolean)
+}
+
 async function checkPlaces(repo, repos, lookup, { codex = null, secrets = [] } = {}) {
   const places = await lookup(repo)
   const problem = everyBuildReads(places.folder) ? FOLDER_READ : places.store.some(everyBuildReads) ? STORE_READ : readIn(places, toolFolders(repo.tools))
@@ -295,14 +308,19 @@ async function add(home, target, { asked, install, name, tests, tools, env }, pr
   return 0
 }
 
-function remove(home, named, print) {
+export async function dropCode(home) {
+  for (const { path } of home.readRepos()) await dropAllUnfinished(path)
+}
+
+async function remove(home, named, print) {
   const repos = home.readRepos()
   const path = resolve(named)
   const exact = repos.filter(repo => repo.key === named || repo.path === path)
   const gone = exact.length ? exact : repos.filter(repo => repo.name === named)
   if (gone.length !== 1) throw new Error(gone.length ? `${gone.length} repositories are named ${named}. Use the folder instead.` : `Legan has no repository ${named} on this computer. Run ${leganHere()} repo list to see them.`)
   home.writeRepos(repos.filter(repo => repo !== gone[0]))
-  print(`Legan can no longer build in ${gone[0].key}. Nothing in ${gone[0].path} was changed.`)
+  const dropped = await dropAllUnfinished(gone[0].path)
+  print(`Legan can no longer build in ${gone[0].key}. ${dropped ? `The unfinished code that Legan kept in ${gone[0].path} is removed. Your files and branches there stay.` : `Nothing in ${gone[0].path} was changed.`}`)
   return 0
 }
 
@@ -337,7 +355,7 @@ export async function repo(home, argv, print) {
   const asked = tokens.filter(({ kind, name }) => kind === 'option' && /^(?:online-)?check$/.test(name)).map(({ name, value }) => ({ command: value, online: name === 'online-check' }))
   try {
     if (command === 'list' && !target) return await list(home, print)
-    if (command === 'remove' && target && !extra.length) return remove(home, target, print)
+    if (command === 'remove' && target && !extra.length) return await remove(home, target, print)
     if (command === 'add' && target && !extra.length) {
       if (process.platform === 'win32') throw new Error('Legan builds in repositories on Linux and macOS.')
       return await add(home, target, { ...values, asked }, print)

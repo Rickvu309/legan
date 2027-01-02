@@ -513,11 +513,11 @@ test('once a server named Grok Build it is not held back again, whatever this co
     const { dir, backend, commands, start, machine } = await withGrok(t)
     commands.grok = fakeAgent(dir, 'other-grok', code)
     start({ probeEveryMs: 150 })
-    await backend.until(() => backend.naming.length, 15000, name)
-    const { polls } = machine()
+    await backend.until(() => backend.naming.length && !machine().agentsHeld, 15000, name)
+    const [{ polls }, named] = [machine(), backend.naming.length]
     await sleep(1200)
     assert.ok(machine().polls - polls <= 9, `${name}: ${machine().polls - polls} polls in six pauses`)
-    assert.equal(backend.naming.length, 1, name)
+    assert.equal(backend.naming.length, named, name)
     assert.equal(machine().agentsHeld, undefined)
   }
 })

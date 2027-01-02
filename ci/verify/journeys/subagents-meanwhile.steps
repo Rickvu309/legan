@@ -1,0 +1,165 @@
+sign-in
+subagents-on
+messages-now-on
+go /router
+drawn
+click button Add computer
+find dialog Add computer
+connect-computer
+in dialog Add computer: find listitem Claude Code: Ready
+click button Done
+go /router
+drawn
+click button Add computer
+find dialog Add computer
+connect-second-computer
+in dialog Add computer: find listitem Claude Code: Ready
+in dialog Add computer: find listitem Codex: Ready
+click button Done
+go /settings/agents
+drawn
+click switch Let agents start sub-agents
+find switch ~Codex,
+note A chat whose computer is off answers from its saved messages on the other computer
+go /work?home=work
+click button ~Computer:
+click menuitemradio ~Second computer
+find button Computer: Second computer
+click textbox Message Legan
+type {stand-in:talk:keeps} Remember the shop corner: the tea is in box 41, and the rice is in box 72.
+press Enter
+url /work/
+see I keep both in mind.
+second-computer stop
+go /work?home=work
+find button Computer: Verify computer
+click textbox Message Legan
+type {stand-in:talk:asks} Ask my chat about the shop corner where the tea and the rice are.
+press Enter
+url /work/
+agents-working 1 here, 0 there
+server agentRuns has "takesMessages":true
+agents-working 0 here, 0 there
+see Together: The tea is in box 41. The rice is in box 72.
+second-computer start
+note A call that waits brings the answer in the same turn, and nothing brings it again
+go /work?home=work
+click textbox Message Legan
+type {stand-in:team:waits} Count the beans and say how many
+press Enter
+url /work/
+see ” is done. Its answer: Nine sacks stand behind the door.
+see In one go:
+agents-working 0 here, 0 there
+fill textbox Reply = {stand-in:team:news} What else did they say?
+press Enter
+see No news of my sub-agents.
+see-once Nine sacks stand behind the door.
+jobs-started 5 here, 2 there
+note A fourth has to wait until one of three has ended, and Stop ends the two that work and keeps what the others found
+go /work?home=work
+click textbox Message Legan
+type {stand-in:team:holds} Count the shop again
+press Enter
+url /work/
+jobs-started 7 here, 5 there
+agents-working 2 here, 1 there
+click button Stop, also 2 sub-agents
+agents-working 0 here, 0 there
+see You stopped Legan and 2 sub-agents.
+see 2 results are ready. Legan gets them with your next message.
+fill textbox Reply = {stand-in:team:leaves} What did they find? Then count again
+press Enter
+see I asked three again.
+see-after count again = The last carton is empty on Tuesday.
+see-after count again = I read while I counted: Count only the red sacks.
+note Stop all does the same after the main agent has ended its turn
+see Waiting for 2 sub-agents.
+agents-working 1 here, 1 there
+click button Stop all sub-agents
+agents-working 0 here, 0 there
+see 1 result is ready. Legan gets it with your next message.
+fill textbox Reply = {stand-in:team:news} What did they find now?
+press Enter
+see-after find now? = Two cartons are in the fridge at the back.
+agents-working 0 here, 0 there
+fill textbox Reply = {stand-in:team:news} Anything else?
+press Enter
+see-after Anything else? = No news of my sub-agents.
+see-once The last carton is empty on Tuesday.
+see-once I read while I counted: Count only the red sacks.
+see-once Two cartons are in the fridge at the back.
+agents-working 0 here, 0 there
+jobs-started 12 here, 6 there
+note A question that only the person can answer reaches the person, and the work goes on with the answer
+server new inbox has no "outcome":"waiting_input"
+go /work?home=work
+click textbox Message Legan
+type {stand-in:team:person} Count the shelf that counts
+press Enter
+url /work/
+see “Count the shelf” needs your answer.
+server new inbox has once "outcome":"waiting_input"
+copy-link
+in region Sub-agents: click link Count the shelf
+see Started by
+see Which shelf do you like best?
+fill textbox Reply = {stand-in:part:told} the lowest shelf
+press Enter
+see-after Which shelf do you like best? = I counted the lowest shelf.
+open {link}
+see-after Together: = ” is done. Its answer: I counted the lowest shelf.
+fill textbox Reply = {stand-in:team:news} Anything new?
+press Enter
+see-after Anything new? = No news of my sub-agents.
+see-once I counted the lowest shelf.
+note One sub-agent asks, one is at its limit, and the chat answers the one and hears of the other
+go /work?home=work
+click textbox Message Legan
+type {stand-in:team:meanwhile} Count what is left in the shop
+press Enter
+url /work/
+see I asked three sub-agents to count
+see asks something
+see reached its plan limit
+see Waiting for 1 sub-agent.
+note A message of the main agent reaches its sub-agent while that works
+fill textbox Reply = {stand-in:team:tells} Only the red sacks count, and count the cups too
+press Enter
+see I told it, and I asked one more.
+see Waiting for 1 sub-agent.
+see The tokens of this request are not counted.
+note The person deletes the last one that works, and the chat goes on with what there is
+copy-link
+in region Sub-agents: click link Count the cups
+see Started by
+delete-chat
+open {link}
+see ” is done. Its answer: Two cartons are in the fridge at the back.
+see I read while I counted: Count only the red sacks.
+see was deleted by the person
+fill textbox Reply = {stand-in:team:news} What is new?
+press Enter
+see-after What is new? = No news of my sub-agents.
+see-once reached its plan limit
+see-once asks something
+see-once Two cartons are in the fridge at the back.
+see-once I read while I counted: Count only the red sacks.
+see-once was deleted by the person
+note A question takes two files along, and the other chat reads both
+go /work?home=work
+click textbox Message Legan
+type {stand-in:talk:keeps} Remember the shop lake: the tea is in box 15, and the rice is in box 16.
+press Enter
+url /work/
+see I keep both in mind.
+go /work?home=work
+click textbox Message Legan
+type {stand-in:talk:files} Ask my chat about the shop lake with the files customer-notes.md and sales-q1.csv.
+upload ci/verify/fixtures/acceptance/customer-notes.md, ci/verify/fixtures/acceptance/sales-q1.csv to Upload files
+find button Remove sales-q1.csv
+see-no Uploading
+click textbox Message Legan
+press Enter
+url /work/
+see inputs/customer-notes.md begins with “# Customer notes, Q1”. inputs/sales-q1.csv begins with “month,product,cups,revenue_vnd”.

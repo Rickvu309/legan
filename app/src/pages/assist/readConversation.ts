@@ -9,8 +9,9 @@ const IDLE_WITHIN_MS = 2000
 let reading: Promise<boolean | null> | null = null
 
 export function readConversation(): Promise<boolean | null> {
-  reading ??= api().request<BotState>('GET', '/bot/state').then(({ on }) => {
-    if (getState().conversation !== on) update({ conversation: on })
+  if (!available('personalWorkspace', getState())) return Promise.resolve(false)
+  reading ??= api().request<BotState>('GET', '/bot/state').then(({ on, subagents = false, linesUp = false }) => {
+    if (getState().conversation !== on || getState().subagentsHere !== subagents || getState().linesUp !== linesUp) update({ conversation: on, subagentsHere: subagents, linesUp })
     return on
   }, () => null).finally(() => { reading = null })
   return reading
@@ -18,7 +19,7 @@ export function readConversation(): Promise<boolean | null> {
 
 export function useConversationAtStart(): void {
   useEffect(() => {
-    if (!available('conversation')) return undefined
+    if (!available('conversation', getState())) return undefined
     const read = () => { if (getState().conversation === undefined) void readConversation() }
     if (typeof requestIdleCallback !== 'function') {
       const timer = setTimeout(read, IDLE_WITHIN_MS / 2)

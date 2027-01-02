@@ -4,6 +4,7 @@ import { confirmDialog, toast, useHotkey } from '../../../design-system/index.ts
 import { useStore } from '../../../lib/store.ts'
 import { gapsOf } from '../gaps.ts'
 import { stageIs } from '../kit/stages.ts'
+import { useGithub } from './useGithub.ts'
 import { useReviewDraft, verdictsOf, type DraftChange, type ReviewDraft } from './draft.ts'
 import { builtAgainSince, lastFinished, laterWords, stopWords } from './lastFinished.ts'
 import { REVIEW_UNREACHABLE, usePress, type Press } from './press.ts'
@@ -13,6 +14,7 @@ import { REMOVE_KEY, VERDICTS } from './words.ts'
 type Earlier = { n: number; review: WorkReview }
 
 export type ReviewState = {
+  github: ReturnType<typeof useGithub>
   order: WorkOrder
   attempt: WorkAttempt
   latest: boolean
@@ -44,6 +46,7 @@ export type ReviewState = {
   request: () => void
   close: () => void
   confirm: () => void
+  changesOnly: boolean
 }
 
 export const UNFINISHED = 'Add your new text to the review first, or remove it.'
@@ -68,7 +71,7 @@ export const useSpecs = (): { requirements: Requirement[]; blueprints: Blueprint
   return useMemo(() => ({ requirements, blueprints }), [requirements, blueprints])
 }
 
-export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: readonly WorkAttempt[], accepted: () => void): ReviewState {
+export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: readonly WorkAttempt[], accepted: () => void, versionsComplete: boolean): ReviewState {
   const reviews = useReviews(order.id)
   const [draft, set, clear] = useReviewDraft(attempt.id)
   const [sent, setSent] = useState<WorkReview | null>(null)
@@ -88,12 +91,16 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
   const overtaken = builtAgainSince(order, attempt, attempts)
   const latest = !newer
   const stop = stopWords(attempt, mayReturn)
-  const can = latest && attempt.state === 'done' && !stageIs(order.stage, 'reviewLocked')
+  const delivery = useStore(s => s.workDeliveries?.find(one => one.id === order.latestDelivery)) ?? null
+  const changesOnly = order.stage === 'delivered' && !!delivery?.pullRequest && delivery.pullRequest.state === 'open' && !delivery.pullRequest.lost && delivery.attempt === attempt.id
+  const github = useGithub(attempt, changesOnly && draft.step === 'changes' ? delivery?.pullRequest : null)
+  const can = latest && attempt.state === 'done' && (!stageIs(order.stage, 'reviewLocked') || changesOnly)
   const last = attempts.at(-1)
   const later = can && overtaken && last ? laterWords(attempt, last) : null
   const judging = can && (!decided || again)
   const verdicts = verdictsOf(attempt.criteria, draft)
-  const [shown, setChangesShown] = useState<boolean | null>(null)
+  const [patchShown, setChangesShown] = useState<boolean | null>(null)
+  const shown = versionsComplete && patchShown
   const changesShown = shown === true
   const gaps = gapsOf(attempt, verdicts, changesShown)
   const unmet = verdicts.filter(item => item.verdict !== 'met').length
@@ -115,12 +122,17 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
   const sendNow = (decision: WorkReview['decision']) => {
     const choice = {
       decision,
+      ...(decision === 'changes_requested' && github.pick && { github: github.pick }),
       note: decision === 'accepted' ? draft.acceptNote : draft.note,
       criteria: verdicts,
       ...(decision === 'changes_requested' && draft.change && { change: { ...draft.change, title: draft.change.title.trim() } }),
       ...(draft.lesson?.trim() && { lesson: draft.lesson.trim() }),
     }
     return press.press(choice, requestId => factoryApi().reviewAttempt(attempt.id, { requestId, after: decided?.id ?? null, checkedAt: draft.step ? seen.current : resultsAt, changesShown, acceptUnproved: decision === 'accepted' && gaps.length > 0, ...choice }), review => {
+      if (choice.github && review.githubCount !== choice.github.ids.length) {
+        setProblem('The server didn’t save all the GitHub items. Update the server and request changes again before building.')
+        return
+      }
       setSent(review)
       setAgain(false)
       clear()
@@ -131,6 +143,7 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
   }
 
   const accept = () => {
+    if (changesOnly) return
     seen.current = resultsAt
     if (gaps.length || stop) change({ step: 'accept' })
     else void send('accepted')
@@ -144,9 +157,9 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
     if (draft.step === 'accept') void send('accepted')
     else if (draft.step === 'changes') {
       if (draft.change?.unfinished) setProblem(UNFINISHED)
-      else if (draft.note.trim() || unmet || draft.change) void send('changes_requested')
-      else setProblem('Say what should change, or mark a criterion not met.')
-    } else if (primary === 'request') request()
+      else if (draft.note.trim() || unmet || draft.change || github.pick) void send('changes_requested')
+      else setProblem(changesOnly ? 'Write a note or choose an item from GitHub.' : 'Say what should change, or mark a criterion not met.')
+    } else if (changesOnly || primary === 'request') request()
     else if (primary === 'accept') accept()
   }
   const reopen = () => {
@@ -156,9 +169,9 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
     setAgain(true)
   }
   return {
-    openGaps: shown === null && attempt.evidence ? gaps.filter(gap => gap.kind !== 'changes') : gaps,
+    github, openGaps: shown === null && attempt.evidence ? gaps.filter(gap => gap.kind !== 'changes') : gaps,
     order, attempt, latest, newer, later, stop, overtaken, decided, before: earlier && earlierReview ? { n: earlier.n, review: earlierReview } : null, draft, set: change, judging,
-    reopen: can && decided && !again ? reopen : null, gaps, primary, unmet, problem: problem ?? press.problem, press, current, setCurrent, noting, setNoting, setChangesShown, writing, setWriting, root, accept, request, confirm,
+    reopen: can && decided && !again ? reopen : null, gaps, primary, unmet, problem: problem ?? press.problem, press, current, setCurrent, noting, setNoting, setChangesShown, writing, setWriting, root, accept, request, confirm, changesOnly,
     close: () => {
       if (decided && !overtaken) setAgain(false)
       change({ step: null })

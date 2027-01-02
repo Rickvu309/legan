@@ -1,5 +1,5 @@
 export { loadConfig, Secret, type ChannelsConfig, type Config, type S3Config } from './config.ts'
-export { createDb, DatabaseTimeout, type Db, type Queryable, type Row, type Tx } from './db.ts'
+export { createDb, DatabaseTimeout, retryLocks, type Db, type Queryable, type Row, type Tx } from './db.ts'
 export { migrate, type MigrationSource } from './migrate.ts'
 export { createApp, HttpError, takesUpTo, type ErrorBody } from './http.ts'
 export { createLog, type Log, type LogFields } from './log.ts'
@@ -12,5 +12,6 @@ export { configuredMail, MAX_MAIL_ATTACHMENT_BYTES, MailError, unconfiguredMail,
 export { runServer, type RunningServer } from './server.ts'
 export { runErase } from './erase.ts'
 export { startModules, type Env, type Module, type ModuleHandle, type Platform, type Use } from './module.ts'
+export { beatUntil, within } from './beats.ts'
 export { answerTools, tool, ToolRefused, type Tool } from './tools.ts'
 export { cut, shortened, whole } from './whole.ts'

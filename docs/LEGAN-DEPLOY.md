@@ -26,6 +26,8 @@ Install Railway CLI (`railway login`, link project `47929477-d4e1-42a9-98ef-7344
 | `SITE_ORIGIN` | Set by `railway config apply` to `https://legan.app`. Install commands and Telegram hooks use it | no |
 | `TASK_ORIGIN` | Set by `railway config apply` to `https://task.legan.app`; apply it only after that domain is live. At `legan.app` the server takes every address from `server/src/platform/products.json`; this value changes nothing there while the list has the same address. An address that the list lacks would be accepted too. A backend older than that list reads it, so it stays set for a rollback. Elsewhere it is the address that links in emails and Telegram messages open, and equals `SITE_ORIGIN` when it is not set | no |
 | `FACTORY_ORIGIN` | Set by `railway config apply` to `https://factory.legan.app`; apply it only after that domain is live. Kept for a rollback, like `TASK_ORIGIN`. Elsewhere nobody can save at the Factory's address when it is not set | no |
+| `INVITES_OPEN_FOR` | Set by hand on `api` to workspace ids separated by commas or `all`. An empty or unset value closes invitations everywhere. Owners and admins can still see and withdraw invitations. The server reads the setting when it starts. Except for `all`, a value that is not a workspace id stops the server from starting. Never write the value in this repository | no |
+| `FACTORY_MEMBERS_FOR` | Set by hand on `api` to workspace ids separated by commas or `all`. An empty or unset value means only the owner of each workspace has the software factory, and nobody can give it to a member. In a listed workspace admins have it, and members have it when an owner or admin gives it to them. The server reads the setting when it starts. Except for `all`, a value that is not a workspace id stops the server from starting. Never write the value in this repository | no |
 | `FACTORY_BUILDERS` | Set by hand on `api`: the ids of the workspaces that may build in the software factory, with commas between them. Not set or empty, nobody may build. A value that is not an id stops the server from starting. The server reads it when it starts, and a build that still waits for a workspace taken off the list is stopped. Never write the value in this repository | no |
 | `FACTORY_LIMIT_HOLD` | Set by hand on `api`: the ids of the workspaces whose waiting builds are held when a build of the same press on the same AI account stops at a plan limit, with commas between them. Not set or empty, every build starts and stops by itself. A value that is not an id stops the server from starting. The server reads it when it starts, and ends the holds of a workspace taken off the list. The way back is to empty the value. Go back to an older server version only when no run waits with the cause `plan_limit` any more. Never write the value in this repository | no |
 | `WINDOWS_TRIES` | Set by hand on `api`, only for a try by hand: the ids of the workspaces whose Windows computers get documents and chats, with commas between them. Not set or empty, no Windows computer gets them, and the work waits and says why. A value that is not an id stops the server from starting. The server reads it when it starts. The app goes on saying that no work starts on Windows. Never write the value in this repository | no |
@@ -37,7 +39,9 @@ Install Railway CLI (`railway login`, link project `47929477-d4e1-42a9-98ef-7344
 | `GROK_BUILD` | Set on `api` in Railway. The default `off` closes Grok Build for everyone. With `list`, only workspaces in `GROK_BUILD_ACCOUNTS` can use it. With `on`, listed workspaces keep access and other workspaces qualify when the workspace and the account of the person who starts the work were both created at or after the time in `GROK_BUILD_OPENS`. Any other value stops the server from starting. | no |
 | `GROK_BUILD_ACCOUNTS` | Workspace IDs separated by commas. An empty list gives no exceptions. An invalid ID stops the server from starting. Keep the list out of the repository. | no |
 | `GROK_BUILD_OPENS` | ISO 8601 timestamp with a time zone and up to millisecond precision. The server refuses to start if the time is invalid or if it is missing when `GROK_BUILD` is `on`. | no |
-| `OWN_SOURCES` | `off`, `list` or `on`; default `off`; any other value stops the server from starting. Who may use an AI address with a key of their own, which they add on their computer with `legan source add`: nobody, the workspaces in `OWN_SOURCES_ACCOUNTS`, or everybody. Needs `ROUTER` on. Set it on `api` in Railway. For a workspace that may not use them, those addresses are on no page and no job is sent to one; work that was already sent to one waits and says why. Open it in this order: the parts that send jobs to such an address are live; `list`, with workspaces of our own only, until each kind has worked once with a real address; `sources: true` in `site/scripts/published.mjs`, with the site and the docs deployed; only then `on`. Switched on earlier, Privacy is untrue, because it doesn't yet say what Legan stores about an address. `railway config apply` leaves it alone | no |
+| `CODEX_OUTSIDE_TEXT` | `off`, `list` or `on`; default `off`; any other value stops the server from starting. Who may give Codex work with a file or text from someone else: nobody, the workspaces in `CODEX_OUTSIDE_TEXT_ACCOUNTS`, or everyone. A computer also needs the versions and the system in `outsideFrom` of `server/src/platform/agents/agentList.ts` | no |
+| `CODEX_OUTSIDE_TEXT_ACCOUNTS` | Workspace ids (`acct_…`) with commas between them, read when `CODEX_OUTSIDE_TEXT` is `list`. The server reads it when it starts. Keep them out of the repository | no |
+| `OWN_SOURCES` | `off`, `list` or `on`; default `off`; any other value stops the server from starting. Who may use an AI address with a key of their own, which they add on their computer with `legan source add`: nobody, the workspaces in `OWN_SOURCES_ACCOUNTS`, or everybody. Needs `ROUTER` on. Set it on `api` in Railway. For a workspace that may not use them, those addresses are on no page and no job is sent to one; work that was already sent to one waits and says why. Open it in this order: the parts that send jobs to such an address are live; `list`, with workspaces of our own only, until each kind has worked once with a real address; `sources: true` in `site/scripts/published.mjs` and `ownSources` in `docs-site/src/held.mjs`, with the site and the docs deployed; only then `on`. Switched on earlier, Privacy is untrue, because it doesn't yet say what Legan stores about an address. `railway config apply` leaves it alone | no |
 | `OWN_SOURCES_ACCOUNTS` | Workspace ids (`acct_…`) with commas between them, read when `OWN_SOURCES` is `list`. The server reads it when it starts. Keep them out of the repository | no |
 | `DECKS_WORKING`, `DECKS_AWAKE` | Defaults 2 and 8. How many deck calls run at once at the most, and how many idle deck processes stay ready. Each process holds about 240 MB | no |
 | `DECK_MEMORY_MB` | Default 700. A deck process that passes it is ended, and the deck stays as it was before that call | no |
@@ -49,7 +53,8 @@ Install Railway CLI (`railway login`, link project `47929477-d4e1-42a9-98ef-7344
 | `MCP` | `off`, `list` or `on`; default `off`; any other value stops the server from starting. Who may connect an outside agent, such as Claude Code or Cursor: nobody, the workspaces in `MCP_ACCOUNTS`, or everybody. No agent can connect yet, whatever the value. Set it on `api` in Railway; `railway config apply` leaves it alone | no |
 | `MCP_ACCOUNTS` | Workspace ids (`acct_…`) with commas between them, read when `MCP` is `list`; the server refuses to start when `MCP` is `list` and this is empty. A value that is not an id stops the server from starting. Keep them out of the repository | no |
 | `MCP_HOST` | Set by hand on `api`: the name at which this server will serve outside agents without the Worker, for example `mcp.legan.app`. Nothing is served there yet. It has to begin with `mcp` and lie under `SITE_ORIGIN`. The server refuses to start when it doesn’t, when it is an address people open or the host of `BACKEND_ORIGIN`, or when `BACKEND_ORIGIN` is not set | no |
-| `SUBAGENTS` | `off`, `list` or `on`; default `off`; any other value stops the server from starting. Whose agents may find, read, message and start the person’s own chats: nobody’s, those of the workspaces in `SUBAGENTS_ACCOUNTS`, or everybody’s. No agent can do this yet, whatever the value. Set it on `api` in Railway; `railway config apply` leaves it alone | no |
+| `SUBAGENTS` | `off`, `list` or `on`; default `off`; any other value stops the server from starting. Whose agents may find, read, message and start the person’s own chats: nobody’s, those of the workspaces in `SUBAGENTS_ACCOUNTS`, or everybody’s. Turning it on also fills the search of these chats in the background. Agents of every AI can then find and read these chats, ask them something, let them review a text, give them work and start sub-agents; with Codex this works on macOS and Linux only, and with Grok Build on Linux only. Each person decides in **Settings**, **AI & agents** how much of this their agents may do. Set it on `api` in Railway; `railway config apply` leaves it alone | no |
+| `MESSAGES_NOW` | `off` or `on`; default `off`; any other value stops the server from starting. `on`: a message the person writes while an agent works can go to that agent at once. This needs a runner and an agent that take messages; other messages wait until the work ends. It counts for work that is handed out after the change. Turn it on only when the page that shows these messages is live. Turn it on only when no server from before this setting runs any more: such a server doesn’t know these messages when a chat is deleted or a person leaves. To go back, set it to `off`: no new message goes in, those that no computer has yet wait in the chat again within seconds, and those a computer has end with that work. Before you roll the server back to a version from before this setting, set it to `off` first and wait until the work that runs in chats has ended. Set it on `api` in Railway; `railway config apply` leaves it alone | no |
 | `SUBAGENTS_ACCOUNTS` | Workspace ids (`acct_…`) with commas between them, read when `SUBAGENTS` is `list`; the server refuses to start when `SUBAGENTS` is `list` and this is empty. A value that is not an id stops the server from starting. Keep them out of the repository | no |
 | `BACKEND_ORIGIN` | Set by hand on `api` before `RUNNER_HOST` or `MCP_HOST`: the same value as `BACKEND_ORIGIN` in `site/wrangler.jsonc`. The server only compares it with `RUNNER_HOST` and `MCP_HOST` | no |
 | `PORT` | Set by Railway (default 8787) | no |
@@ -91,6 +96,48 @@ The site's build, and the deploy again after the carry, ask a local Wrangler whi
 - To let the Worker serve every file again, run `node ci/ops.mjs rollback --to <the commit before the change> --site`, then revert the pull request. Setting `run_worker_first` to `true` does not pass the check.
 
 The tools look at every open address of the product list (`server/src/platform/products.json`), old addresses included, and name the one that is wrong. `status` and the smoke check print one line for each: it opens, it saves, and it never redirects `/api`. The list and `site/wrangler.jsonc` are read at the live site's commit, and an address counts only once both have it. A commit from before the list names its addresses in `site/wrangler.jsonc` alone. A redirect on `/api` is always an error; a problem there stops a deploy only once people are sent there. After every backend deploy, a change with the real `Origin` must be accepted at each address, or the deploy stops and names the rollback to run.
+
+### Automatic production releases
+
+The Production workflow on GitHub Actions is the one place that releases while the repository variable `LEGAN_AUTO_DEPLOY` is `on`. People and agents only land pull requests.
+
+1. A green `ci` run on `main` starts it. A timer starts it twice an hour as well, for the case that GitHub drops an event.
+2. The product and the docs each have one queue, and a running release always finishes first. An automatic release starts at the earliest 45 minutes after the last attempt ended, so the backend goes away briefly about once an hour. Railway cannot run two copies of a service that has a volume.
+3. The run takes the newest green commit of `main`, so everything that landed since goes live together. It builds and tests the site without access to production.
+4. A fresh runner takes a database dump when there are migrations, checks the dump, and runs the whole release as a dry run.
+5. Only then it records a pause, releases, runs the smoke check, compares the live versions with the plan and ends the pause.
+
+| What went wrong | What happens |
+|---|---|
+| A failure before production changed | The next run tries again |
+| A failure after that, or a run that was cut off | Releases pause until a person resumes them |
+| Production went back to an older commit by hand | Releases pause until a person resumes them |
+| A migration can lose data or break writes | Nothing is released until a person approves that commit |
+
+Each of these opens or updates the issue "Production releases of the product need attention" (or "of the docs"). The next good release closes it.
+
+A migration waits for approval when it drops or renames a table or column, deletes rows, changes the type of a column, adds a required column with no default, runs generated SQL, or has a `Destructive-migration` line. `losses` in `ci/ops/release/schema.mjs` holds these rules. Every other migration goes live by itself, after the dump.
+
+To act by hand, choose Production, Run workflow, main, then an operation and a component:
+
+| Operation | What it does |
+|---|---|
+| `plan` | Prints what would be released. Reads public versions only |
+| `rehearse` | Builds, tests and runs Wrangler as a dry run, without production secrets |
+| `verify` | Tests the logins, Railway SSH and the backup folder. Changes nothing |
+| `release` | Releases the newest green commit now. Does nothing while releases are paused |
+| `pause` | Stops releases of that component until `resume` |
+| `resume` | Releases the newest green commit and ends the pause |
+| `approve` | Releases the full SHA you reviewed, with its migrations, and ends a pause |
+| `rollback` | Product only. Takes a dump, goes back to an earlier green full SHA and stays paused |
+
+While `LEGAN_AUTO_DEPLOY` is `on`, `node ci/ops.mjs deploy` with no options asks GitHub for a `release`. Every other command that changes the live site is refused on a computer, because the lock on that computer cannot see GitHub. For such work, run `gh variable set LEGAN_AUTO_DEPLOY --body off`, wait until no Production run is in progress, do the work, then set it to `on` again. If GitHub does not answer, the commands print a note and go on, so a rollback still works.
+
+Keep the GitHub environment `production` restricted to the branch `main`. Set its variable `CLOUDFLARE_ACCOUNT_ID` and its secrets `CLOUDFLARE_API_TOKEN` and `RAILWAY_API_TOKEN`. Cloudflare needs access to the Legan Workers, custom domains, account analytics and the private R2 bucket `legan-production-releases`. The Railway workspace token needs deployment, SSH, workspace key registration and volume file access to the production project. Only the release step receives them, and the docs receive no Railway token. Never store interactive login sessions here. Whoever can land on `main` can change what runs with these tokens, so the rules of the branch are what protects them.
+
+The dry run and the release each register an SSH key named `legan-release-<run>-<attempt>` and remove it. After a forced stop, look in Railway for a key that was left. `.railway/known_hosts` holds the SSH host key of Railway, which Railway does not publish. When Railway changes it, a release that needs a backup stops before production changes and says so. Compare the new key from two networks, then replace the line. R2 holds release files and the pause only, so go on with the independent daily backups.
+
+To start: run `plan` and `rehearse` for both components, then `verify`, with the variable `off`. Check that Railway and Cloudflare have no Git trigger of their own. Both components start paused, so choose `resume` for each and watch it. When both are good, set the variable to `on`.
 
 ### Building the result index early
 
@@ -316,6 +363,8 @@ See that it ran: `systemctl --user list-timers 'legan-backup@*'` and `journalctl
 Way back: `systemctl --user disable --now legan-backup@db.timer legan-backup@files.timer`. The copies stay, and nothing deletes them by age from then on. When `ci/ops/backup.mjs`, `ci/ops/data/` or `.railway/pg-backup.sh` changes on `main`, run `git -C ~/legan-ops pull --ff-only`; when a unit changes, repeat step 4.
 
 ### 4.4 Restore the database
+
+Restart every server after restoring a database so that no project history from before the restore stays in memory.
 
 Overwrites the live database with the dump:
 

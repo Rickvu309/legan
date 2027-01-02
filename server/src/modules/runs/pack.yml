@@ -2,10 +2,12 @@ layer: server-runs
 dependencies:
   - server/src/platform#runtime
   - server/src/platform/agents
+  - server/src/platform/holders
   - server/src/platform/updates
   - server/src/platform/pageAgents
   - server/src/platform#testing
-  - server/src/modules/identity
+  - server/src/modules/identity#runtime
+  - server/src/modules/identity#testing
   - server/src/modules/workspace#runtime
   - server/src/modules/workspace#testing
   - server/src/modules/files#runtime
@@ -15,7 +17,7 @@ dependencies:
   - shared
 public:
   runtime: [index.ts]
-  testing: [testing/chosen.ts, testing/fold.ts, testing/kept.ts, testing/locks.ts]
+  testing: [testing/blocks.ts, testing/chosen.ts, testing/defaultModel.ts, testing/fold.ts, testing/kept.ts, testing/locks.ts, testing/realRunner.ts, testing/saved.ts, testing/turns.ts]
 enforce_public_types: true
-max_public_names: 15
-owns_tables: [runs_runs, runs_events, runs_artifacts, runs_sessions]
+max_public_names: 17
+owns_tables: [runs_runs, runs_events, runs_artifacts, runs_sessions, runs_search, runs_waiting]

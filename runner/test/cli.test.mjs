@@ -27,7 +27,18 @@ function cli(env, args) {
   child.stdout.on('data', d => { output += d })
   child.stderr.on('data', d => { output += d })
   const exited = new Promise(ok => child.on('close', code => ok(code)))
-  return { child, exited, output: () => output }
+  const ends = async name => {
+    let timer
+    const late = new Promise(ok => { timer = setTimeout(ok, 2 * WIDE, 'late') })
+    const code = await Promise.race([exited, late])
+    clearTimeout(timer)
+    if (code !== 'late') return code
+    const { exitCode, signalCode } = child
+    const how = exitCode ?? signalCode
+    for (const pipe of [child.stdout, child.stderr]) pipe.destroy()
+    throw new Error(`${name} ${how === null ? 'was still running' : `had ended with ${how}, but something kept its output open`} after ${2 * WIDE / 1000} seconds. It printed:\n${output || 'nothing'}`)
+  }
+  return { child, exited, ends, output: () => output }
 }
 const envOf = ({ home, commands }) => ({ LEGAN_HOME: home.home, LEGAN_CLAUDE: commands.claude, LEGAN_CODEX: commands.codex })
 
@@ -385,10 +396,11 @@ test('a runner killed during a run reports it as runner_restarted on the next st
   const { pid } = calls(dir)[0]
   await eventually(() => home.readState().runs[run.id]?.[process.platform === 'win32' ? 'pid' : 'kept'], 'the agent in the state file')
   const second = cli(envOf(ctx), ['start'])
-  assert.equal(await second.exited, 1)
+  t.after(() => second.child.kill('SIGKILL'))
+  assert.equal(await second.ends('The second runner'), 1)
   assert.match(second.output(), /Another runner \(process \d+\) is already working/)
   first.child.kill('SIGKILL')
-  await first.exited
+  await first.ends('The killed runner')
   await eventually(() => !alive(pid), 'the agent to end with its runner')
   const restarted = cli(envOf(ctx), ['start'])
   t.after(() => restarted.child.kill('SIGKILL'))

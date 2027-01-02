@@ -1,8 +1,10 @@
+import { mayUseComputer } from '../machines/index.ts'
 import { isDeepStrictEqual } from 'node:util'
-import { HttpError, type AccountId, type RunId, type Tx } from '../../platform/index.ts'
+import { HttpError, newId, type AccountId, type RunId, type Tx } from '../../platform/index.ts'
 import type { PullRequest, WorkDelivery, WorkOrder } from '../../../../shared/index.ts'
 import type { Computer } from '../machines/index.ts'
-import type { RunView } from '../runs/index.ts'
+import { FACTORY_ACCESS_LOST, type RunView } from '../runs/index.ts'
+import { workStillOpen } from './access.ts'
 import type { Factory } from './context.ts'
 import { finish, follow, keepSeen, LATER_MS, letGo, plan, postpone, pullOf, SOON_MS, type Pull } from './pulls.ts'
 import { createSwitch } from './switch.ts'
@@ -27,12 +29,22 @@ const NEEDS_A_PERSON: ReadonlySet<string> = new Set(['gh_signed_out', 'gh_missin
 const LIMIT_USED_UP = 'GitHub’s hourly limit was used up at the last check.'
 const SAYS_LIMIT = /^GitHub's hourly limit is used up\.|\bAPI rate limit (?:already )?exceeded\b/i
 
-const isOpen = (order: Pick<WorkOrder, 'stage'>, delivery: WorkDelivery): boolean => order.stage === 'delivered' && delivery.pullRequest?.state === 'open'
+const isOpen = (order: Pick<WorkOrder, 'stage'>, delivery: WorkDelivery): boolean => order.stage !== 'canceled' && delivery.pullRequest?.state === 'open'
 
 const saysNothingNew = ({ seenAt: _seen, ...now }: PullRequest, { unseen, pullRequest }: WorkDelivery): boolean => {
   if (unseen || !pullRequest) return false
   const { seenAt: _known, ...known } = pullRequest
   return isDeepStrictEqual(now, known)
+}
+
+const withKnownFacts = (now: PullRequest, known: PullRequest | null): PullRequest => {
+  if (known?.unasked) now = { ...now, unasked: known.unasked }
+  if (known?.unconfirmed) now = { ...now, unconfirmed: known.unconfirmed }
+  if (known?.targetChanged) now = { ...now, targetChanged: true }
+  const base = now.pushed ? now : { ...now, ...(known?.pushed && { pushed: known.pushed }) }
+  if (!known || now.state !== 'open' || now.merge || now.review || now.checks || known.head !== now.head || known.target !== now.target) return base
+  const { draft, merge, review, checks } = known
+  return { ...base, ...(draft && { draft }), ...(merge && { merge }), ...(review && { review }), ...(checks && { checks }) }
 }
 
 export type Answers = {
@@ -51,14 +63,60 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
   const isWaitedFor = async (tx: Tx, accountId: AccountId, order: string): Promise<boolean> =>
     (await records.list(accountId, 'workOrders', { tx, fields: ['blockedBy'] })).some(one => one.data?.blockedBy?.includes(order))
 
-  const planNext = async (tx: Tx, accountId: AccountId, pull: Pull, change: { run: RunId | null; misses: number }) => {
-    const now = clock.now()
-    await plan(tx, accountId, now, pull, now < pull.soon_until && await isWaitedFor(tx, accountId, pull.order_id), change)
-  }
-
   const deliveryOf = async (tx: Tx, accountId: AccountId, id: string): Promise<WorkDelivery | null> => {
     const found = await records.get(accountId, 'workDeliveries', id, { tx })
     return found?.data && !found.deleted ? { ...found.data, id: found.id } : null
+  }
+
+  const starterOf = async (tx: Tx, accountId: AccountId, { attempt }: WorkDelivery) =>
+    (await runs.buildStarters(tx, accountId, [attempt])).get(attempt) ?? accountId
+
+  const endForAccess = async (tx: Tx, accountId: AccountId, pull: Pull, delivery: WorkDelivery) => {
+    const last = pull.seen_at?.toISOString()
+    const seen = delivery.pullRequest
+    await orders.record(tx, accountId, { delivery: {
+      ...delivery,
+      pullRequest: seen && last && last > seen.seenAt ? { ...seen, seenAt: last } : seen,
+      unseen: { ...FACTORY_ACCESS_LOST, at: clock.now().toISOString() },
+    } })
+    await finish(tx, accountId, pull.order_id)
+  }
+
+  const ACCESS_TOPIC = 'factory.pull_access_lost'
+  type Revoked = { accountId: AccountId; pulls: { order: string; delivery: string }[] }
+  records.onFactoryAccessLost(async (tx, accountId, losses) => {
+    const { rows } = await tx.query<{ order: string; delivery: string }>(
+      `select order_id as "order", delivery from factory_pulls where account_id = $1 and (next_at is not null or run is not null)`, [accountId],
+    )
+    if (!rows.length) return
+    const projects = new Map((await records.list(accountId, 'workOrders', { tx, ids: rows.map(row => row.order), fields: ['project'] })).map(row => [row.id, row.data?.project]))
+    const attempts = new Map((await records.list(accountId, 'workDeliveries', { tx, ids: rows.map(row => row.delivery), fields: ['attempt'] })).flatMap(row => row.data ? [[row.id, row.data.attempt]] : []))
+    const starters = await runs.buildStarters(tx, accountId, [...attempts.values()])
+    const pulls = rows.filter(row => {
+      const attempt = attempts.get(row.delivery)
+      const project = projects.get(row.order)
+      return !!attempt && !!project && losses.some(loss => starters.get(attempt) === loss.person && (!loss.projects || loss.projects.includes(project)))
+    })
+    if (pulls.length) {
+      await records.factoryWorkEnded.mark(tx, accountId, pulls.map(one => one.delivery))
+      await platform.outbox.add(tx, ACCESS_TOPIC, newId('req'), { accountId, pulls } satisfies Revoked)
+    }
+  })
+  platform.outbox.on<Revoked>(ACCESS_TOPIC, ({ payload: { accountId, pulls } }) => db.tx(async tx => {
+    await store.lock(tx, accountId)
+    for (const { order, delivery: id } of pulls) {
+      const pull = await pullOf(tx, accountId, order)
+      if (pull?.delivery !== id || (!pull.next_at && !pull.run)) continue
+      const delivery = await deliveryOf(tx, accountId, id)
+      if (delivery) await endForAccess(tx, accountId, pull, delivery)
+    }
+    await records.factoryWorkEnded.clear(tx, accountId, pulls.map(one => one.delivery))
+  }))
+
+  const planNext = async (tx: Tx, accountId: AccountId, pull: Pull, change: { run: RunId | null; misses: number }, checksMayCome = false) => {
+    const now = clock.now()
+    const soon = now < pull.soon_until && (checksMayCome || await isWaitedFor(tx, accountId, pull.order_id) || (await deliveryOf(tx, accountId, pull.delivery))?.pullRequest?.checks?.state === 'waiting')
+    await plan(tx, accountId, now, pull, soon, change)
   }
 
   const ask = (accountId: AccountId, { order_id: id, machine }: Pull, computers: ReadonlyMap<string, Computer>) => db.tx(async tx => {
@@ -68,16 +126,34 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
     if (!pull?.next_at || pull.next_at > now || pull.run || pull.machine !== machine) return false
     if ((await off(tx, accountId)) || (await buildGate(tx, accountId))) return false
     const order = await store.read(accountId, 'workOrders', id, tx)
-    if (order?.data.stage !== 'delivered' || order.data.latestDelivery !== pull.delivery || now >= pull.until) {
+    if (!order || order.data.stage === 'canceled' || now >= pull.until) {
+      await finish(tx, accountId, id)
+      return false
+    }
+    if (order.data.latestDelivery !== pull.delivery) {
+      const newer = order.data.latestDelivery ? await deliveryOf(tx, accountId, order.data.latestDelivery) : null
+      if (newer && (newer.state === 'queued' || newer.state === 'delivering')) {
+        await postpone(tx, accountId, id, now, SOON_MS)
+        return false
+      }
       await finish(tx, accountId, id)
       return false
     }
     const delivery = await deliveryOf(tx, accountId, pull.delivery)
-    const starter = delivery ? (await runs.buildStarters(tx, accountId, [delivery.attempt])).get(delivery.attempt) ?? accountId : null
-    const current = starter && !computers.has(machine) ? await machines.followed(tx, accountId, starter, { machine }) : { machine }
+    const closedWhileDelivered = delivery?.pullRequest?.state === 'closed' && order.data.stage === 'delivered'
+    if (!delivery?.pullRequest || (delivery.pullRequest.state !== 'open' && !closedWhileDelivered)) {
+      await finish(tx, accountId, id)
+      return false
+    }
+    const starter = await starterOf(tx, accountId, delivery)
+    if (!await workStillOpen(records, tx, accountId, starter, order.data.project, delivery.id)) {
+      await endForAccess(tx, accountId, pull, delivery)
+      return false
+    }
+    const current = !computers.has(machine) ? await machines.followed(tx, accountId, starter, { machine }) : { machine }
     const computer = computers.get(current.machine)
     if (!computer && current.machine !== machine) return false
-    if (!computer || computer.owner !== starter) {
+    if (!computer || !starter || !mayUseComputer(computer, starter)) {
       if (delivery) await orders.record(tx, accountId, { delivery: { ...delivery, unseen: { ...removed, at: now.toISOString() } } })
       await finish(tx, accountId, id)
       return false
@@ -94,7 +170,7 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
       await postpone(db, accountId, id, clock.now(), SOON_MS)
       return true
     }
-    if (live) await runs.stop(accountId, live.id)
+    if (live && live.reason !== FACTORY_ACCESS_LOST.reason) await runs.stop(accountId, live.id)
     if (run) await letGo(db, accountId, id, run)
     return false
   }
@@ -122,12 +198,12 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
     const { rows } = await db.query<{ order_id: string }>('select order_id from factory_pulls where account_id = $1', [accountId])
     const known = new Set(rows.map(row => row.order_id))
     for (const { id, data } of listed) {
-      if (data?.stage !== 'delivered' || !data.latestDelivery || known.has(id)) continue
+      if (!data || data.stage === 'canceled' || !data.latestDelivery || known.has(id)) continue
       await db.tx(async tx => {
         await store.lock(tx, accountId)
         const order = await store.read(accountId, 'workOrders', id, tx)
         const delivery = order?.data.latestDelivery ? await deliveryOf(tx, accountId, order.data.latestDelivery) : null
-        if (!order || !delivery?.endedAt || !isOpen(order.data, delivery) || await pullOf(tx, accountId, id)) return
+        if (!order || delivery?.unseen?.reason === FACTORY_ACCESS_LOST.reason || !delivery?.endedAt || !isOpen(order.data, delivery) || await pullOf(tx, accountId, id)) return
         const attempt = await records.get(accountId, 'workAttempts', delivery.attempt, { tx })
         if (attempt?.data) await planNext(tx, accountId, await follow(tx, accountId, clock.now(), delivery, attempt.data.target.machine), { run: null, misses: 0 })
       })
@@ -158,8 +234,13 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
 
   return {
     async delivered(tx, accountId, order, delivery, machine) {
-      if (!isOpen(order, delivery)) await finish(tx, accountId, order.id)
-      else await planNext(tx, accountId, await follow(tx, accountId, clock.now(), delivery, machine), { run: null, misses: 0 })
+      if (!isOpen(order, delivery)) {
+        await finish(tx, accountId, order.id)
+        return
+      }
+      const pull = await follow(tx, accountId, clock.now(), delivery, machine)
+      if (!(await workStillOpen(records, tx, accountId, await starterOf(tx, accountId, delivery), order.project, delivery.id, true))) return endForAccess(tx, accountId, pull, delivery)
+      await planNext(tx, accountId, pull, { run: null, misses: 0 }, delivery.pullRequest?.checks?.state === 'none')
     },
 
     async lastSeen(tx, accountId, { id, order, pullRequest }) {
@@ -168,9 +249,11 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
       return pullRequest && kept && kept > pullRequest.seenAt ? kept : pullRequest?.seenAt ?? null
     },
 
-    async seen(tx, accountId, before, known, run, seen) {
-      const { unseen: _unseen, ...delivery } = known
-      const found = { ...delivery, pullRequest: seen }
+    async seen(tx, accountId, before, known, run, answer) {
+      const seen = withKnownFacts(answer, known.pullRequest)
+      const { unseen, ...delivery } = known
+      const stopped = unseen?.reason === FACTORY_ACCESS_LOST.reason && run.work?.action === 'deliver' && run.work.quiet
+      const found = { ...delivery, ...(stopped && { unseen }), pullRequest: seen }
       const same = run.work?.action === 'deliver' && run.work.quiet === true && saysNothingNew(seen, known)
       if (same) await keepSeen(tx, accountId, before.id, seen.seenAt)
       const order = same ? before : await orders.record(tx, accountId, { delivery: found })
@@ -180,13 +263,18 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
         await finish(tx, accountId, before.id)
         return out
       }
-      if (run.machineId) await planNext(tx, accountId, await follow(tx, accountId, clock.now(), found, run.machineId), { run: out, misses: 0 })
+      if (!stopped && run.machineId) {
+        const next = await follow(tx, accountId, clock.now(), found, run.machineId)
+        if (!await workStillOpen(records, tx, accountId, await starterOf(tx, accountId, found), order.project, found.id, true)) await endForAccess(tx, accountId, next, found)
+        else await planNext(tx, accountId, next, { run: out, misses: 0 })
+      }
       return null
     },
 
     async missed(tx, accountId, delivery, run) {
       const pull = await pullOf(tx, accountId, delivery.order)
       if (!pull || pull.run !== run.id || run.state === 'queued' || run.state === 'running' || run.state === 'stopping') return
+      if (run.reason === FACTORY_ACCESS_LOST.reason) return endForAccess(tx, accountId, pull, delivery)
       if (run.reason === 'machine_revoked') {
         await orders.record(tx, accountId, { delivery: { ...delivery, unseen: { ...removed, at: clock.now().toISOString() } } })
         await finish(tx, accountId, delivery.order)

@@ -77,7 +77,7 @@ test('the tools of Legan have one place in the home, empty until a run is given 
   const { env, close } = await open()
   t.after(close)
   assert.deepEqual([env.LEGAN_TOOLS_URL, env.LEGAN_TOOLS_TOKEN], ['', ''])
-  assert.ok(readFileSync(join(env.GROK_HOME, 'config.toml'), 'utf8').endsWith('[mcp_servers.legan]\nurl = "${LEGAN_TOOLS_URL}"\nheaders = { "Authorization" = "Bearer ${LEGAN_TOOLS_TOKEN}" }\n'))
+  assert.ok(readFileSync(join(env.GROK_HOME, 'config.toml'), 'utf8').endsWith('[mcp_servers.legan]\nurl = "${LEGAN_TOOLS_URL}"\nheaders = { "Authorization" = "Bearer ${LEGAN_TOOLS_TOKEN}" }\nstartup_timeout_sec = 15\ntool_timeout_sec = 60\n'))
 })
 
 test('a proxy of this computer is kept, and what runs on the computer itself goes around it', UNIX, () => {

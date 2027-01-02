@@ -6,8 +6,10 @@ import { modules } from '../modules.ts'
 import { bot, type BotHandle } from '../modules/bot/index.ts'
 import { channels, type ChannelsHandle } from '../modules/channels/index.ts'
 import { testSignIn } from '../modules/identity/index.ts'
-import { setPollHold } from '../modules/machines/index.ts'
+import { machines, setPollHold, type MachinesHandle } from '../modules/machines/index.ts'
 import { runs, type RunsHandle } from '../modules/runs/index.ts'
+import { subagents, type SubagentsHandle } from '../modules/subagents/index.ts'
+import { workspace, type WorkspaceHandle } from '../modules/workspace/index.ts'
 import type { Env, Module } from '../platform/index.ts'
 import { NO_MIGRATIONS, testApp, type TestPlatformOptions } from '../platform/testing/index.ts'
 import table from './addresses.json' with { type: 'json' }
@@ -25,9 +27,11 @@ export const WALKS: Readonly<Record<string, string>> = {
 }
 
 function addressesOf(app: Hono<Env>): string[] {
-  const routes = inspectRoutes(app).map(({ method, path, isMiddleware }) => ({ address: `${method} ${path}`, isMiddleware }))
-  const found = new Set(routes.flatMap(({ address, isMiddleware }) => (isMiddleware ? [] : [address])))
-  const unread = routes.map(({ address }) => address).filter(address => !address.endsWith('*') && !found.has(address))
+  const routes = inspectRoutes(app).map(({ method, path, isMiddleware }) => ({ address: `${method} ${path}`, path, coversAll: method === 'ALL', isMiddleware }))
+  const answering = routes.filter(({ isMiddleware }) => !isMiddleware)
+  const found = new Set(answering.map(({ address }) => address))
+  const served = new Set(answering.map(({ path }) => path))
+  const unread = routes.flatMap(({ address, path, coversAll }) => (address.endsWith('*') || found.has(address) || (coversAll && served.has(path)) ? [] : [address]))
   assert.deepEqual(unread, [], 'The last function of each of these addresses takes a second parameter, so Hono counts it as middleware. Give it one parameter, the context.')
   return [...found].toSorted()
 }
@@ -55,7 +59,7 @@ export function assertSameAddresses(app: Hono<Env>, direct?: Hono<Env>): void {
 }
 
 export type Ask = { path: string; body?: unknown; headers?: Record<string, string> }
-export type Answer = { status: number; text: string; named: string | null }
+export type Answer = { status: number; text: string; named: string | null; headers: Readonly<Record<string, string>> }
 export type At = (name: string) => string
 export type Way = { route: string; ask: (at: At, own: At) => Ask }
 type Records = { records: Array<{ collection: string; id: string; rev: number; data: Record<string, unknown> | null }> }
@@ -65,23 +69,23 @@ const ULID = /\b[a-z]+_[0-9A-HJKMNP-TV-Z]{26}\b/g
 
 export const way = (route: string, ask: Way['ask']): Way => ({ route, ask })
 
-export async function twoAccounts(options: TestPlatformOptions = {}) {
-  const opened: { runs?: RunsHandle; bot?: BotHandle; channels?: ChannelsHandle; direct?: Hono<Env> } = {}
+export async function twoAccounts(options: TestPlatformOptions = {}, served: readonly Module[] = modules) {
+  const opened: { runs?: RunsHandle; computers?: MachinesHandle; bot?: BotHandle; channels?: ChannelsHandle; records?: WorkspaceHandle; subagents?: SubagentsHandle; direct?: Hono<Env> } = {}
   const probe: Module = {
     name: 'probe',
     migrations: NO_MIGRATIONS,
     start(_platform, use) {
-      Object.assign(opened, { runs: use(runs), bot: use(bot), channels: use(channels) })
+      Object.assign(opened, { runs: use(runs), computers: use(machines), bot: use(bot), channels: use(channels), records: use(workspace), subagents: use(subagents) })
       return { direct: app => void (opened.direct = app) }
     },
   }
-  const { app, platform } = await testApp([...modules, probe], {
+  const { app, platform } = await testApp([...served, probe], {
     start: START, router: true, hub: { mode: 'on' }, ownSourcesFor: { mode: 'on' }, bot: { thread: 'on' }, mcp: { mode: 'on', host: AGENTS_HOST }, ...options,
   })
   after(() => platform.close())
   setPollHold(platform, 0)
-  const { runs: work, bot: talk, channels: mail, direct } = opened
-  assert.ok(work && talk && mail && direct)
+  const { runs: work, computers, bot: talk, channels: mail, records, subagents: parts, direct } = opened
+  assert.ok(work && computers && talk && mail && records && parts && direct)
 
   let asked = 0
   const fresh = () => `ask-${++asked}`
@@ -90,7 +94,7 @@ export async function twoAccounts(options: TestPlatformOptions = {}) {
     const isWhole = body instanceof FormData || typeof body === 'string'
     const kept = body instanceof FormData ? Object.fromEntries(Object.entries(headers).filter(([name]) => name !== 'content-type')) : headers
     const res = await app.request(`/api${path}`, { method, headers: kept, ...(body !== undefined && { body: isWhole ? body : JSON.stringify(body) }) })
-    return { status: res.status, text: await res.text(), named: res.headers.get('content-disposition') }
+    return { status: res.status, text: await res.text(), named: res.headers.get('content-disposition'), headers: Object.fromEntries([...res.headers].filter(([name]) => name !== 'x-request-id')) }
   }
 
   const person = async (name: string) => {
@@ -109,19 +113,25 @@ export async function twoAccounts(options: TestPlatformOptions = {}) {
       return (text ? JSON.parse(text) : null) as T
     }
     const all = async (collection: string) => (await ok<Records>('GET', '/sync/snapshot')).records.flatMap(({ collection: of, id, rev, data }) => (of === collection && data ? [{ id, rev, data }] : []))
-    const put = async (collection: string, id: string, data: Record<string, unknown>) => {
-      const { results } = await ok<{ results: Array<{ status: string }> }>('POST', '/sync/mutations', { mutations: [{ mutationId: fresh(), collection, id, op: 'put', data }] })
+    const changes = async (collection: string, id: string, change: Record<string, unknown>) => {
+      const { results } = await ok<{ results: Array<{ status: string }> }>('POST', '/sync/mutations', { mutations: [{ mutationId: fresh(), collection, id, ...change }] })
       assert.deepEqual(results.map(({ status }) => status), ['applied'], `${collection} ${id}`)
+    }
+    const put = (collection: string, id: string, data: Record<string, unknown>) => changes(collection, id, { op: 'put', data })
+    const patch = async (collection: string, id: string, data: Record<string, unknown>) => {
+      const stored = (await all(collection)).find(one => one.id === id)
+      assert.ok(stored, `${name} finds no ${collection} ${id}`)
+      await changes(collection, id, { op: 'patch', data, baseRev: stored.rev })
     }
     const at: At = one => {
       const id = ids[one]
       assert.ok(id, `${name} has no ${one}`)
       return id
     }
-    return { name, accountId, headers, ids, heard, ask, ok, all, put, at }
+    return { name, accountId, headers, ids, heard, ask, ok, all, put, patch, at }
   }
 
-  return { app, direct, platform, runs: work, bot: talk, channels: mail, fresh, send, first: await person('first'), second: await person('second') }
+  return { app, direct, platform, runs: work, computers, bot: talk, channels: mail, records, subagents: parts, fresh, send, person, first: await person('first'), second: await person('second') }
 }
 
 export type Two = Awaited<ReturnType<typeof twoAccounts>>
@@ -132,6 +142,16 @@ function elsewhere(ids: Readonly<Record<string, string>>): Record<string, string
     const moved = id.replace(/_[0-9A-HJKMNP-TV-Z]{26}(?![0-9A-Z])/g, `_${String(n).padStart(26, '0')}`)
     return [name, moved === id ? id.replace(/[a-z0-9]+$/i, last => (/^\d+$/.test(last) ? '9' : 'z').repeat(last.length)) : moved]
   }))
+}
+
+export async function asForNobody(who: Person, id: string, ask: (id: string) => Ask, method = 'GET'): Promise<{ theirs: Answer; none: Answer }> {
+  const nowhere = elsewhere({ id })['id'] ?? ''
+  assert.notEqual(nowhere, id)
+  const hear = async (one: string): Promise<Answer> => {
+    const answer = await who.ask(method, ask(one))
+    return { ...answer, text: settled(answer.text.replaceAll(one, '<asked>')) }
+  }
+  return { theirs: await hear(id), none: await hear(nowhere) }
 }
 
 const wordsOf = ({ status, text, named }: Answer) => `${status} ${named ?? ''} ${text}`
@@ -214,7 +234,7 @@ export async function eachForItsOwn({ first, second, platform }: Two, group: str
   for (const word of words) assert.ok(first.heard.some(answer => wordsOf(answer).includes(word)), `${word} was never heard`)
 }
 
-export async function listening({ app }: Two, who: Person, path: string, act: () => Promise<unknown>, until: string): Promise<string> {
+export async function listening({ app }: Two, who: Person, path: string, act: () => Promise<unknown>, until: string, mayEnd = false): Promise<string> {
   const stop = new AbortController()
   const res = await app.request(`/api${path}`, { headers: who.headers, signal: stop.signal })
   assert.equal(res.status, 200)
@@ -226,12 +246,13 @@ export async function listening({ app }: Two, who: Person, path: string, act: ()
   try {
     const read = async () => {
       const { done, value } = await reader.read()
-      assert.ok(!done, `${path} ended before ${until}: ${said}`)
-      said += decoder.decode(value, { stream: true })
+      assert.ok(!done || mayEnd, `${path} ended before ${until}: ${said}`)
+      if (value) said += decoder.decode(value, { stream: true })
+      return !done
     }
     await read()
     await act()
-    while (!said.includes(until)) await read()
+    while (!said.includes(until) && (await read()));
     return said
   } finally {
     clearTimeout(late)

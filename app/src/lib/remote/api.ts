@@ -1,4 +1,4 @@
-import type { AgentAccount, AiKind, Doc, DeviceSession, ProposedIssue, SlideEdit, SlideEditResult, SourceAnswer, SourcePick } from '../../../../shared/index.ts'
+import type { AgentAccount, AiKind, Doc, DeviceSession, ProposedIssue, SlideEdit, SlideEditResult, SourceAnswer, SourcePick, WaitingAnswer, WaitingText } from '../../../../shared/index.ts'
 
 type QuoteSource = { run?: string; document?: string }
 
@@ -114,6 +114,7 @@ export interface ApiOptions {
   EventSource?: typeof globalThis.EventSource
   XMLHttpRequest?: typeof globalThis.XMLHttpRequest | undefined
   base?: string
+  link?: (url: string) => string
   onSignedOut?: () => void
 }
 
@@ -149,11 +150,15 @@ const errorOf = (body: unknown): { code?: unknown, message?: unknown } | null =>
 
 const STREAM_AGAIN_MS = [2000, 5000, 15_000, 30_000]
 
+type WaitingChoice = Pick<WaitingAnswer, 'state' | 'reason' | 'revision'>
+const seenOnPage = ({ state, reason, revision }: WaitingChoice) => revision ? { state, reason, revision } : {}
+
 export function createApi({
   fetch = (input, init) => globalThis.fetch(input, init),
   XMLHttpRequest = globalThis.XMLHttpRequest,
   EventSource = globalThis.EventSource,
   base = '/api',
+  link = url => url,
   onSignedOut = () => location.replace('/login'),
 }: ApiOptions = {}) {
   let signedOut = false
@@ -270,7 +275,14 @@ export function createApi({
 
   const asking = new Map<string, Promise<Fields>>()
 
-  const filePath = (fileId: string, entry?: string) => (entry === undefined ? '' : `/bot/entries/${segment(entry)}`) + `/files/${segment(fileId)}`
+  type FileSource = string | { documentId: string; version: number }
+
+  function filePath(fileId: string, source?: FileSource) {
+    const path = `/files/${segment(fileId)}`
+    if (source === undefined) return path
+    if (typeof source === 'string') return `/bot/entries/${segment(source)}` + path
+    return `/documents/${segment(source.documentId)}/versions/${segment(source.version)}` + path
+  }
 
   function askText(path: string): Promise<Fields> {
     const joined = asking.get(path)
@@ -294,7 +306,7 @@ export function createApi({
     stream,
     files: {
       upload,
-      downloadUrl: (fileId: string, entry?: string) => base + filePath(fileId, entry),
+      downloadUrl: (fileId: string, source?: FileSource) => link(base + filePath(fileId, source)),
       read: async (fileId: string, options?: ReadOptions) => (await download(`/files/${segment(fileId)}`, options)).blob,
       text,
     },
@@ -312,6 +324,12 @@ export function createApi({
         await request('POST', `/machines/${segment(machineId)}/same`, { json: { earlier, same } })
       },
       setAtOnce: async (machineId: string, atOnce: number) => (await request<{ computer: Fields }>('PUT', `/machines/${segment(machineId)}/at-once`, { json: { atOnce } })).computer,
+      setAudience: async (machineId: string, audience: { kind: 'person' | 'workspace' } | { kind: 'team'; team: string }) => {
+        await request('PUT', `/machines/${segment(machineId)}/audience`, { json: audience })
+      },
+      answerAudience: async (machineId: string, yes: boolean, requestedAt: string) => {
+        await request('POST', `/machines/${segment(machineId)}/audience/answer`, { json: { yes, requestedAt } })
+      },
       setSource: async (machineId: string, sourceId: string, on: boolean) => {
         await request('PUT', `/machines/${segment(machineId)}/sources/${segment(sourceId)}`, { json: { on } })
       },
@@ -335,12 +353,23 @@ export function createApi({
     },
     runs: {
       resolve: (ask: RunsAsk) => request<SourceAnswer>('POST', '/runs/resolve', { json: ask }),
-      start: async (input: RunMessage) => (await request<{ run: Fields }>('POST', '/runs', { json: needsRequestId(input) })).run,
+      start: async (input: RunMessage) => {
+        const { run, waiting } = await request<{ run?: Fields; waiting?: WaitingAnswer }>('POST', '/runs', { json: needsRequestId(input) })
+        return run ?? { waiting }
+      },
+      waiting: {
+        read: (id: string) => request<WaitingText>('GET', `/runs/waiting/${segment(id)}`),
+        send: (id: string, seen: WaitingChoice) => request<WaitingAnswer>('POST', `/runs/waiting/${segment(id)}/send`, { json: seenOnPage(seen) }),
+        now: (id: string, seen: WaitingChoice) => request<WaitingAnswer>('POST', `/runs/waiting/${segment(id)}/now`, { json: seenOnPage(seen) }),
+        remove: (id: string) => request<WaitingText>('POST', `/runs/waiting/${segment(id)}/remove`),
+      },
       get: async (runId: string, options?: ReadOptions) => (await request<{ run: Fields }>('GET', `/runs/${segment(runId)}`, options)).run,
       events: (runId: string, after = 0, { wait, ...options }: ReadOptions & { wait?: boolean | undefined } = {}) => request<Fields>('GET', `/runs/${segment(runId)}/events?after=${Math.max(0, Math.floor(after))}${wait ? '&wait=1' : ''}`, options),
       stop: async (runId: string) => (await request<{ run: Fields }>('POST', `/runs/${segment(runId)}/stop`)).run,
       answer: async (runId: string, input: RunMessage) => (await request<{ run: Fields }>('POST', `/runs/${segment(runId)}/answer`, { json: needsRequestId(input) })).run,
       rerun: async (runId: string, input: WithRequestId) => (await request<{ run: Fields }>('POST', `/runs/${segment(runId)}/rerun`, { json: needsRequestId(input) })).run,
+      move: async (runId: string, pick: SourcePick) => (await request<{ run: Fields }>('POST', `/runs/${segment(runId)}/move`, { json: { pick } })).run,
+      cancelMove: async (runId: string, moveId?: string) => (await request<{ run: Fields }>('POST', `/runs/${segment(runId)}/move/cancel`, { json: { moveId } })).run,
     },
     issues: {
       allowWeb: async (issueId: string, allowed: boolean) => {
@@ -358,7 +387,7 @@ export function createApi({
       answerProposal: async (documentId: string, n: number, proposalId: string, decision: 'accept' | 'decline' | 'reopen', person: string) => (await request<{ proposal: ProposedIssue }>('POST', `/documents/${segment(documentId)}/versions/${segment(n)}/proposals/${segment(proposalId)}`, { json: { decision, person } })).proposal,
       editSlide: (documentId: string, edit: SlideEdit, { requestId, keepalive }: { requestId: string, keepalive?: boolean }) => request<SlideEditResult>('POST', `/documents/${segment(documentId)}/slides/edit`, { json: needsRequestId({ requestId, edit }), keepalive }),
       ask: async (documentId: string, input: WithRequestId) => (await request<{ run: Fields }>('POST', `/documents/${segment(documentId)}/ask`, { json: needsRequestId(input) })).run,
-      exportUrl: (documentId: string) => `${base}/documents/${segment(documentId)}/export`,
+      exportUrl: (documentId: string) => link(`${base}/documents/${segment(documentId)}/export`),
       export: (documentId: string, options?: ReadOptions, query = '') => download(`/documents/${segment(documentId)}/export${query}`, options),
     },
     channels: {

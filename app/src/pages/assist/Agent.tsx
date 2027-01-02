@@ -9,9 +9,11 @@ import { available } from '../../lib/available.ts'
 import { AGENT_IDS, computersOf } from '../../lib/agent/computer.ts'
 import { readyWithoutSignIn, useAccounts } from '../../lib/accounts/accounts.ts'
 import { STATE_LABEL } from '../../lib/agent/agentSession.ts'
+import { useSubagentsHere } from '../../lib/subagents/subagents.ts'
 import { actions } from '../../shell/actions.ts'
 import { AgentList as UntypedAgentList, ComputerList as UntypedComputerList } from '../settings/lists.tsx'
-import { workList } from './workList.ts'
+import { useTitledText } from './kit/RecordText.tsx'
+import { ownSessions, workList } from './workList.ts'
 import { COMPUTER_LINK } from './sessions.ts'
 
 type ComputerRows = { computers: ReturnType<typeof useComputers>; empty?: string }
@@ -46,13 +48,14 @@ function useRecent() {
   const chats = useStore(s => s.runs) ?? NONE
   const issues = useStore(s => s.issues) ?? NONE
   const agentRuns = useStore(s => s.agentRuns) ?? NONE
+  const subagentsHere = useSubagentsHere()
   return useMemo(() => {
-    const list = workList({ sessions, chats, issues, agentRuns, grouping: 'none' })
+    const list = workList({ sessions: ownSessions(sessions), chats, issues, agentRuns, grouping: 'none' })
     const flat: WorkItem[] = []
     const walk = (items: WorkItem[]) => items.forEach(i => { flat.push(i); walk(i.children) })
     walk([...list.groups.flatMap(g => g.items), ...list.loose, ...list.running, ...list.done])
     return flat.sort((a, b) => (b.time ?? '').localeCompare(a.time ?? '')).slice(0, RECENT)
-  }, [sessions, chats, issues, agentRuns])
+  }, [sessions, chats, issues, agentRuns, subagentsHere]) // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 export function Agent() {
@@ -76,6 +79,7 @@ export function Agent() {
   const computers = useComputers()
   const noSignIn = readyWithoutSignIn(useAccounts()).length > 0
   const recent = useRecent()
+  const titled = useTitledText()
   const addComputer = () => actions.addComputer ? actions.addComputer() : navigate(COMPUTER_LINK)
   const more = usePopover<HTMLButtonElement>()
   const star = () => { update({ agentStarred: !starred }); toast(starred ? 'Removed from favorites' : 'Added to favorites') }
@@ -120,7 +124,7 @@ export function Agent() {
         <SettingsSection className="as-section" title="Recent work">
           <SettingsCard flush>
             {recent.length ? recent.map(item => (
-              <SettingsRow key={item.id} size="sm" label={item.title} description={item.subtitle} href={hrefTo('/work/' + item.id)}>
+              <SettingsRow key={item.id} size="sm" label={item.title} description={titled(item.subtitle)} href={hrefTo('/work/' + item.id)}>
                 {stateWord(item)}
               </SettingsRow>
             )) : <SettingsRow size="sm" label="No recent work yet" />}

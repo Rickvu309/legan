@@ -10,7 +10,7 @@ import { readTarget, type Choice, type Facts } from './target.ts'
 const REPO = 'github.com/kestrel/client-portal'
 const held = (more: Partial<MachineRepository> = {}): MachineRepository => ({ key: REPO, name: 'client-portal', defaultBranch: 'main', host: 'github', checks: [{ name: 'Types', command: 'npm run types' }, { name: 'Tests', command: 'npm test' }], ...more })
 const studio = (more: Partial<Computer> = {}): Computer => ({ id: 'm1', name: 'Studio Mac', os: 'macOS 16.2', status: 'online', lastSeenAt: null, runnerVersion: '0.3.0', updateAvailable: false, agents: [], commands: true, proxy: null, repos: [held()], ...more })
-const account = (more: Partial<AgentAccount> = {}): AgentAccount => ({ id: 'a1', machine: 'm1', agent: 'claude', method: 'oauth', plan: null, label: 'l…h', state: 'ready', connectedAt: null, checkedAt: null, expiresAt: null, ...more })
+const account = (more: Partial<AgentAccount> = {}): AgentAccount => ({ id: 'a1', machine: 'm1', agent: 'claude', method: 'claude.ai', plan: null, label: 'l…h', state: 'ready', connectedAt: null, checkedAt: null, expiresAt: null, ...more })
 const CHOSEN: Choice = { machine: 'm1', account: 'a1', model: null }
 const NOTHING: Choice = { machine: null, account: null, model: null }
 

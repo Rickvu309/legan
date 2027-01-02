@@ -7,6 +7,7 @@ import { countRequests } from '../../ops/release/budget.mjs'
 import { heavySlot } from '../../../app/scripts/heavy-slot.mjs'
 import { addressesOf, nameOf, readList } from '../../products.mjs'
 import { createRequestCount } from './public-requests.mjs'
+import { createRunning } from './running.mjs'
 import { cookiesOf, FAMILY_COOKIE, SESSION_COOKIE } from './session.mjs'
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -112,11 +113,11 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
     const log = { calls: [], snapshots: [], errors: [], failed: [], page: [], loads: 0 }
     let documentFrame
     const requests = new Map()
-    const inflight = new Map()
+    const running = createRunning()
     requestCount.watchTab(cdp, target.id)
-    cdp.on('Network.requestWillBeSent', ({ requestId, request, type }) => {
+    cdp.on('Network.requestWillBeSent', ({ requestId, loaderId, request, type }) => {
       if (/^https?:/.test(request.url)) countRequests(request.url)
-      if (type !== 'EventSource' && !/[?&]wait=1(?:&|$)/.test(request.url)) inflight.set(requestId, Date.now())
+      if (type !== 'EventSource' && !/[?&]wait=1(?:&|$)/.test(request.url)) running.sent(requestId, loaderId, Date.now())
       if (/\/api\//.test(request.url) && request.method !== 'GET') requests.set(requestId, `${request.method} ${shortPath(request.url)}`)
     })
     cdp.on('Network.responseReceived', ({ requestId, loaderId, response }) => {
@@ -125,7 +126,7 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
       if (response.status >= 400) log.failed.push(`${response.status} ${shortPath(response.url)}`)
     })
     const settle = ({ requestId }) => {
-      inflight.delete(requestId)
+      running.ended(requestId)
       requests.delete(requestId)
     }
     cdp.on('Network.loadingFinished', settle)
@@ -137,6 +138,7 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
     })
     cdp.on('Page.frameNavigated', ({ frame }) => {
       if (frame.parentId) return
+      running.opened(frame.loaderId)
       documentFrame = { loaderId: frame.loaderId, snapshot: `${frame.securityOrigin}/api/sync/snapshot` }
       log.snapshots.length = 0
       log.page.length = 0
@@ -153,7 +155,7 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
     })
     for (const domain of ['Page', 'Runtime', 'Network', 'DOM', 'Accessibility']) await cdp.send(`${domain}.enable`)
     await cdp.send('Emulation.setDeviceMetricsOverride', viewport)
-    return { id: target.id, cdp, log, inflight }
+    return { id: target.id, cdp, log, running }
   }
   const tabs = new Map([['A', await openTab(first)]])
   let now = tabs.get('A')
@@ -229,7 +231,7 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
     while (Date.now() < end && calm < 4) {
       await sleep(125)
       const at = Date.now()
-      const busy = [...now.inflight.values()].some(started => at - started < 4000)
+      const busy = now.running.isBusy(at, 4000)
       const ready = await js('document.readyState').catch(() => 'loading')
       calm = !busy && ready === 'complete' ? calm + 1 : 0
     }

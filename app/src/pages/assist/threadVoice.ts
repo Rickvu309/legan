@@ -12,15 +12,23 @@ export function threadVoice({ live, line, reasons, answered }: Pick<Now, 'live' 
   let current = answered
   let wanted = line
   let said: string | null = line
-  let waiting: string[] = []
+  let waiting: readonly Reason[] = []
+  let heard: readonly Reason[] = []
+  let stands = there as ReadonlySet<string>
   let keeps = false
   let hold: ReturnType<typeof setTimeout> | undefined
 
+  const isTrue = ({ key }: Reason) => stands.has(key)
+
   const catchUp = () => {
     const changed = wanted !== said
-    const words = [changed ? wanted : '', ...waiting].filter(Boolean)
-    if (words.length) keeps = waiting.length > 0
-    if (words.length || (changed && !keeps)) say(words.join(' '))
+    waiting = waiting.filter(isTrue)
+    const words = [changed ? wanted : '', ...waiting.map(({ text }) => text)].filter(Boolean)
+    if (words.length || (changed && !keeps) || !heard.every(isTrue)) {
+      say(words.join(' '))
+      keeps = waiting.length > 0
+      heard = waiting
+    }
     said = wanted
     waiting = []
   }
@@ -31,12 +39,13 @@ export function threadVoice({ live, line, reasons, answered }: Pick<Now, 'live' 
       const starts = now.live && !watching
       watching = now.live
       wanted = now.line
+      stands = new Set(now.reasons.map(({ key }) => key))
       for (const { key, text } of now.reasons) {
         if (there.has(key)) continue
         there.add(key)
         if (!current || told.has(key)) continue
         told.add(key)
-        waiting.push(text)
+        waiting = [...waiting, { key, text }]
       }
       current ||= now.answered
       if (now.live) {
@@ -50,9 +59,10 @@ export function threadVoice({ live, line, reasons, answered }: Pick<Now, 'live' 
       }
       if (ended) {
         told.add(now.run)
-        say([now.end, wanted, ...waiting].filter(Boolean).join(' '))
+        say([now.end, wanted, ...waiting.map(({ text }) => text)].filter(Boolean).join(' '))
         said = wanted
         keeps = waiting.length > 0
+        heard = waiting
         waiting = []
         hold = setTimeout(() => {
           hold = undefined

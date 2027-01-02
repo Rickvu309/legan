@@ -1,6 +1,7 @@
 import { cutText } from '../../../lib/cutText.ts'
 import type { Quote } from './titledBy.ts'
 
+const LINE_END = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/
 const HEADER = /^> \*\*([^\n]+)\*\*$/
 
 const safeLabel = (label: unknown) => String(label).replace(/\s+/g, ' ').replace(/\*{2,}/g, '*').trim()
@@ -8,7 +9,7 @@ const safeLabel = (label: unknown) => String(label).replace(/\s+/g, ' ').replace
 export function withQuote(quote: Quote | null | undefined, message: string): string {
   if (!quote?.label) return message
   const text = quote.text && quote.text.trim() !== safeLabel(quote.label) ? quote.text : ''
-  const lines = text.split(/\r\n?|\n/).map(line => (line ? '> ' + line : '>'))
+  const lines = text.split(LINE_END).map(line => (line ? '> ' + line : '>'))
   return [`> **${safeLabel(quote.label)}**`, ...(text ? lines : []), '', message].join('\n')
 }
 

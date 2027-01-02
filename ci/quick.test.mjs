@@ -34,6 +34,9 @@ test('edits to several server tests run just those files together, once each', (
   assert.deepEqual(step(run), shared(root, first, direct, platform))
   assert.equal(run.steps.find(s => s.name === 'ci tests').cmd, 'node --test ci/quick.test.mjs')
   assert.equal(step(plan('ci/quick.test.mjs')), undefined)
+  const timed = plan(first, direct, 'server/scripts/seconds.json')
+  assert.deepEqual(step(timed), shared(first, direct))
+  assert.equal(timed.steps.find(s => s.name === 'ci tests').cmd, 'node --test ci/server-parts.test.mjs')
 })
 
 test('editing runner tests alongside a server test keeps both focused on the edited files', () => {
@@ -118,7 +121,7 @@ test('the two parts preserve every planned command, folder and file exactly once
   assert.ok(runner.every(s => s.name.endsWith(' tests')))
   const names = units(runner).map(row => row.at(-1))
   for (const path of tests.filter(path => path.startsWith('runner/test/'))) assert.ok(names.includes(path.slice(7)), path)
-  for (const path of ['channels/real-runner', 'documents/real-runner', 'machines/real-runner', 'runs/real-runner', 'runs/hub-guest-runner', 'runs/hub-heard-runner', 'machines/accounts-runner', 'machines/network-runner', 'factory/proxied-build']) {
+  for (const path of ['channels/real-runner', 'documents/real-runner', 'machines/real-runner', 'runs/real-runner', 'runs/hub-guest-runner', 'runs/hub-heard-runner', 'machines/accounts-runner', 'machines/network-runner', 'machines/hub-requests-runner', 'machines/tailscale-sign-in-runner', 'factory/proxied-build']) {
     assert.ok(names.includes(`src/modules/${path}.test.ts`), path)
   }
   assert.ok(names.includes('src/runnerRefusal.test.ts'))

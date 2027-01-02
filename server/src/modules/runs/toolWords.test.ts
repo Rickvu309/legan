@@ -5,8 +5,8 @@ import { AGENTS } from '../../platform/agents/agentList.ts'
 import { LATEST_RUNNER_VERSION } from '../machines/index.ts'
 import { readRules } from './read.ts'
 import { reportCheckRules } from './reportCheck.ts'
-import { promptOf } from './store.ts'
-import { namedToolsRule, picturesRule, searchRule, toolsNamedFor } from './toolWords.ts'
+import { promptOf, searchOf } from './store.ts'
+import { chatsRule, namedToolsRule, picturesRule, searchRule, toolsNamedFor } from './toolWords.ts'
 
 const RULES = 'If you have the tools whose names start with mcp__legan__airdesign, use them.\nThe deck is open in the tools whose names start with mcp__legan__airdesign.'
 
@@ -76,7 +76,7 @@ test('the Factory’s tools bring the search rule to an agent that searches, whe
   for (const tools of [null, other, deck]) assert.equal(given('grok', tools), CHECKED)
   const read = { repository: 'acme/portal' }
   assert.equal(promptOf({ ...ROW, agent: 'grok', read }, LATEST_RUNNER_VERSION, factory), `${head}\n${CHECK}\n${rule}\n${readRules(read, 'grok')}\n\n---\n\n${ASKED}`)
-  assert.equal(given('codex', factory), CHECKED)
+  assert.equal(given('codex', factory), `${head}\n${CHECK}\n${namedToolsRule(AGENTS.codex, 'read_record')}\n\n---\n\n${ASKED}`)
   assert.equal(given('claude', factory), given('claude', other))
   t.after(() => Object.assign(AGENTS.grok.can, { slideTools: false }))
   Object.assign(AGENTS.grok.can, { slideTools: true })
@@ -86,11 +86,47 @@ test('the Factory’s tools bring the search rule to an agent that searches, whe
 const BOT_RULE = 'You find the tools named here through your tool search. There their names start with legan__, such as legan__find_work. Search for legan__ once with limit set to 20 before you decide that you don’t have them.'
 const bot = { ...other, path: '/api/bot/tools' }
 
-for (const agent of ['claude', 'codex'] as const) test(`the Bot’s words for ${agent} stay the same with either grant`, () => {
+test('the Bot’s words for Claude Code stay the same with either grant', () => {
   for (const allow of [bot.allow, ['mcp__legan__start_work']]) {
     const prompt = 'Find the work.\n\n---\n\n' + BOT_RULE
-    assert.equal(promptOf({ ...ROW, check_rules: null, slides_check: null, agent, prompt }, LATEST_RUNNER_VERSION, { ...bot, allow }), prompt)
+    assert.equal(promptOf({ ...ROW, check_rules: null, slides_check: null, agent: 'claude', prompt }, LATEST_RUNNER_VERSION, { ...bot, allow }), prompt)
   }
+})
+
+test('the sentence that asks for a search is known by itself, and taking it out leaves the text without it', t => {
+  t.after(() => Object.assign(AGENTS.grok.can, { slideTools: false }))
+  const factory = { path: '/tools', token: 'token', allow: ['mcp__legan__suggest_record'] }
+  const plain = { ...ROW, check_rules: null, slides_check: null }
+  for (const agent of ['codex', 'grok'] as const) for (const [tools, prompt] of [[bot, 'Find the work.'], [factory, ROW.prompt]] as const) {
+    const row = { ...plain, agent, prompt }
+    const search = searchOf(row, tools)
+    assert.ok(search, agent)
+    assert.equal(promptOf(row, null, tools).replace(`${search}\n`, ''), promptOf(row, null, null), agent)
+  }
+  Object.assign(AGENTS.grok.can, { slideTools: true })
+  assert.equal(searchOf({ ...plain, agent: 'grok' }, deck), searchRule(AGENTS.grok))
+  for (const tools of [bot, factory, deck]) assert.equal(searchOf({ ...plain, agent: 'claude' }, tools), null)
+  for (const tools of [other, null]) assert.equal(searchOf({ ...plain, agent: 'codex' }, tools), null)
+})
+
+test('an agent that searches is told that it can look into other chats, with the names it knows, and only when it was given the tools', () => {
+  const chats = { path: '/tools', token: 'token', allow: ['mcp__legan__find_chats', 'mcp__legan__read_chat'] }
+  const plain = { ...ROW, check_rules: null, slides_check: null }
+  const [head, ...asked] = ROW.prompt.split('\n\n---\n\n')
+  for (const [agent, prefix] of [['codex', 'mcp__legan_work__'], ['grok', 'legan__']] as const) {
+    const row = { ...plain, agent }
+    const rule = `You can look into the person’s other chats with the tools find_chats and read_chat. You find the tools named here through your tool search. There their names start with ${prefix}, such as ${prefix}find_chats. Search for ${prefix} once before you decide that you don’t have them.`
+    assert.equal(chatsRule(AGENTS[agent]), rule)
+    assert.equal(searchOf(row, chats), rule)
+    assert.equal(promptOf(row, null, chats), [`${head}\n${rule}`, ...asked].join('\n\n---\n\n'))
+    assert.equal(promptOf(row, null, null), ROW.prompt)
+  }
+  assert.equal(promptOf({ ...plain, agent: 'claude' }, null, chats), ROW.prompt)
+})
+
+test('Codex reads the Bot’s search rule with the names it knows', () => {
+  const row = { ...ROW, check_rules: null, slides_check: null, agent: 'codex' as const, prompt: 'Find the work.' }
+  assert.equal(promptOf(row, null, bot), `${BOT_RULE.replaceAll('legan__', 'mcp__legan_work__')}\nFind the work.`)
 })
 
 test('the Bot gives the search rule before the whole conversation, even when a message contains the rule or a separator', () => {

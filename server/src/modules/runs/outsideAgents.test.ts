@@ -2,13 +2,12 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import type { SourceAnswer, SourcePick, WorkKind } from '../../../../shared/index.ts'
-import { AGENT_IDS, AGENTS, can, nameOf } from '../../platform/agents/agentList.ts'
-import { NOT_HELD } from './reach.ts'
+import { AGENT_IDS, AGENTS, nameOf } from '../../platform/agents/agentList.ts'
 import { settingFor } from './setting.ts'
-import { MARK as CLAUDES, SHARED, account, bench } from './testing/router.ts'
+import { MARK as CLAUDES, SHARED, account, bench, NOT_HELD, CLAUDE_ONLY } from './testing/router.ts'
 
 const REPORTED = AGENT_IDS.map(id => ({ id, name: nameOf(id), version: AGENTS[id].oldestBuilder ?? AGENTS[id].oldest }))
-const OTHERS = AGENT_IDS.filter(id => !can(id, 'outsideText')).map(id => ({ agent: id, name: nameOf(id) }))
+const OTHERS = AGENT_IDS.filter(id => id !== 'claude').map(id => ({ agent: id, name: nameOf(id) }))
 const signIn = (agent: (typeof AGENT_IDS)[number]) => account(agent, MARK, { method: AGENTS[agent].planSignIn.method })
 const MARK = 'e'.repeat(64)
 const KINDS = ['chat', 'document', 'message', 'build'] as const satisfies readonly WorkKind[]
@@ -60,7 +59,7 @@ for (const { agent, name } of OTHERS) {
     for (const kind of KINDS) {
       const settings = { agent, models: { ...MODELS, [agent]: 'own-model' } }
       assert.deepEqual(settingFor(kind, settings), { agent, source: null, model: 'own-model' }, kind)
-      assert.deepEqual(settingFor(kind, settings, true), { agent: 'claude', source: null, model: 'opus' }, kind)
+      assert.deepEqual(settingFor(kind, settings, CLAUDE_ONLY), { agent: 'claude', source: null, model: 'opus' }, kind)
     }
   })
 
@@ -115,7 +114,7 @@ for (const { agent, name } of OTHERS) {
     const { run, spec } = await talked({ issueId: 'OWN' })
     await s.report(desk.token, run.id, spec.leaseToken, [{ seq: 1, type: 'question', text: 'Which year?' }])
     const { id } = await s.files.put(s.person.accountId, { name: 'mail.txt', body: new TextEncoder().encode('Theirs'), source: 'channel' })
-    const next = await s.runs.answer(s.person.accountId, run.id, { text: 'It is in the file', inputs: [{ fileId: id, path: 'inputs/mail.txt' }] })
+    const next = await s.runs.answer(s.person.accountId, run.id, { startedBy: s.person.accountId, text: 'It is in the file', inputs: [{ fileId: id, path: 'inputs/mail.txt' }] })
     const ended = await s.run(next.id)
     assert.deepEqual([ended.agent, ended.state, ended.reason], [agent, 'failed', NOT_HELD.reason])
     assert.deepEqual(await claim(), [])
@@ -137,6 +136,17 @@ for (const { agent, name } of OTHERS) {
     await s.finish(desk, run.id, spec!.leaseToken, { type: 'failed', error: 'No more today.', reason: 'plan_limit', limit: { window: 'five_hour' } })
     await send()
     assert.deepEqual(await claim(), [])
+  })
+
+  test(`running work with a text from someone else can’t move to ${name}, and goes on where it is`, async () => {
+    const { s, claim, source, set, begin } = await beside(agent)
+    await set({})
+    const run = await begin({ issueId: 'MAIL' })
+    assert.equal((await claim())[0]?.id, run.id)
+    const { status, body } = await s.post(`/api/runs/${run.id}/move`, { pick: { source } })
+    assert.deepEqual([status, body.error?.code, body.error?.message], [409, NOT_HELD.reason, NOT_HELD.error])
+    const now = await s.run(run.id)
+    assert.deepEqual([now.state, now.stopRequested, now.moving], ['running', false, null])
   })
 
   test(`waiting work of ${name} that was kept without its mode ends with the reason and is never handed out`, async () => {

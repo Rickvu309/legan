@@ -1,8 +1,10 @@
+import { projectsOf } from './access.ts'
 import { randomBytes } from 'node:crypto'
 import { setImmediate as pause } from 'node:timers/promises'
 import { z } from 'zod'
 import { HttpError, newId, takesUpTo, type AccountId, type Tx } from '../../platform/index.ts'
 import type { Block, Criterion, DecideAsk, DecideResult, FactoryKind, FactoryRecordKind, FactorySuggestion, FilesRead, KnownCases, SuggestedChange, SuggestedRecord, SuggestionState } from '../../../../shared/index.ts'
+import type { Reader } from '../workspace/index.ts'
 import { createBlueprintIn } from './blueprints.ts'
 import { outdated, type Checked } from './caseLinks.ts'
 import { applyChange } from './changes.ts'
@@ -254,8 +256,18 @@ type Seen = { found: Draft<(typeof COLLECTION)[FactoryKind]> | null; record: Dec
 
 type Kept = { suggestions: Map<string, FactorySuggestion>; texts: Map<string, Seen> }
 
+const decisionOf = async (tx: Tx, { workspace, person }: Reader, id: string) => {
+  const { rows: [row] } = await tx.query<{ undo: Done; undone_at: Date | null }>(
+    'select undo, undone_at from factory_decisions where account_id = $1 and id = $2 and coalesce(person, account_id) = $3',
+    [workspace, id, person],
+  )
+  if (!row) throw notFound()
+  return row
+}
+
+
 export function createSuggestionLane(factory: Factory): Lane {
-  const { requireAccount, platform, records, store, revisions } = factory
+  const { requireReader, platform, records, store, revisions } = factory
   const now = () => platform.clock.now().toISOString()
 
   const read = async (tx: Tx, accountId: AccountId, id: string): Promise<FactorySuggestion | null> => {
@@ -417,9 +429,11 @@ export function createSuggestionLane(factory: Factory): Lane {
     }
   }
 
-  const decide = async (tx: Tx, accountId: AccountId, decision: 'accept' | 'reject', items: readonly DecideAsk[], id: string): Promise<DecideResult[]> => {
+  const decide = async (tx: Tx, { workspace: accountId, person }: Reader, decision: 'accept' | 'reject', items: readonly DecideAsk[], id: string): Promise<DecideResult[]> => {
     const done: Done = { texts: [], made: [], settled: [] }
     await records.mutate(accountId, ORIGIN, [], { tx })
+    const { rowCount } = await tx.query('select 1 from factory_decisions where account_id = $1 and id = $2', [accountId, id])
+    if (rowCount) throw new HttpError(409, 'decision_exists', 'Another decision already uses this id. Try again.')
     const results = new Map<DecideAsk, Answer[]>()
     const kept: Kept = { suggestions: new Map(), texts: new Map() }
     let left = [...items]
@@ -443,7 +457,7 @@ export function createSuggestionLane(factory: Factory): Lane {
       await writeVersions(factory, tx, accountId, { id: of, kind, before, after, reason: 'suggestion', by: 'legan', session: session ?? null, restoredFrom: null, revision: 'revision' in data ? data.revision : null })
     }
     for (const item of done.made) item.rev = (await store.require(accountId, COLLECTION[item.kind], item.id, tx)).rev
-    if (done.settled.length) await tx.query('insert into factory_decisions (account_id, id, undo, created_at) values ($1, $2, $3, $4)', [accountId, id, JSON.stringify(done), platform.clock.now()])
+    if (done.settled.length) await tx.query('insert into factory_decisions (account_id, id, undo, created_at, person) values ($1, $2, $3, $4, $5)', [accountId, id, JSON.stringify(done), platform.clock.now(), person])
     return items.flatMap(item => results.get(item) ?? []).map(result => ({ decision: id, ...result }))
   }
 
@@ -461,11 +475,45 @@ export function createSuggestionLane(factory: Factory): Lane {
     return false
   }
 
-  const undo = async (tx: Tx, accountId: AccountId, id: string): Promise<void> => {
+
+  const projectsOfSuggestions = async (tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<string[]> => {
+    const waiting = new Set(ids)
+    const seen = new Set<string>()
+    const projects = new Set<string>()
+    for (const candidate of waiting) {
+      seen.add(candidate)
+      const suggestion = await read(tx, accountId, candidate)
+      if (!suggestion) {
+        if (ids.includes(candidate)) throw notFound()
+        continue
+      }
+      const { kind, of, made, record, tests, project } = suggestion
+      if (!project) throw notFound()
+      projects.add(project)
+      const references = [
+        [COLLECTION[kind], of], [COLLECTION[kind], made], [COLLECTION[kind], record?.parent], ['blueprints', record?.blueprint],
+        ...(record?.requirements ?? []).map(id => ['requirements', id]),
+        ...(record?.blockedBy ?? []).map(id => ['workOrders', id]),
+        ...(record?.checks ?? []).map(({ requirement }) => ['requirements', requirement]),
+        ...(tests?.cases ?? []).map(id => ['testCases', id]),
+      ] as const
+      const linked = references.flatMap(([collection, id]) => {
+        if (!id) return []
+        if (isSuggestionId(id)) {
+          if (!seen.has(id)) waiting.add(id)
+          return []
+        }
+        return [[collection!, id] as const]
+      })
+      for (const linkedProject of await projectsOf(records, tx, accountId, { linked })) projects.add(linkedProject)
+    }
+    return [...projects]
+  }
+
+  const undo = async (tx: Tx, reader: Reader, id: string): Promise<void> => {
+    const { workspace: accountId, person } = reader
     await records.mutate(accountId, ORIGIN, [], { tx })
-    const { rows } = await tx.query<{ undo: Done; undone_at: Date | null }>('select undo, undone_at from factory_decisions where account_id = $1 and id = $2', [accountId, id])
-    const [row] = rows
-    if (!row) throw notFound()
+    const row = await decisionOf(tx, reader, id)
     if (row.undone_at) return
     const { texts, made, settled } = row.undo
     for (const { kind, id: of, after } of texts) {
@@ -494,7 +542,7 @@ export function createSuggestionLane(factory: Factory): Lane {
     for (const { kind, id: of, before, after, session } of texts) {
       const { data } = await store.patch(tx, accountId, COLLECTION[kind], of, { title: before.title, body: before.body, ...(kind !== 'blueprint' && { criteria: before.criteria }), updatedAt: now() })
       if (kind === 'requirement' || kind === 'blueprint') {
-        await writeVersions(factory, tx, accountId, { id: of, kind, before: after, after: before, reason: 'undo', by: accountId, session: session ?? null, restoredFrom: null, revision: 'revision' in data ? data.revision : null })
+        await writeVersions(factory, tx, accountId, { id: of, kind, before: after, after: before, reason: 'undo', by: person, session: session ?? null, restoredFrom: null, revision: 'revision' in data ? data.revision : null })
       }
     }
     for (const { kind, id: one } of made) await store.remove(tx, accountId, COLLECTION[kind], one)
@@ -505,18 +553,27 @@ export function createSuggestionLane(factory: Factory): Lane {
   return {
     routes(app) {
       app.post('/factory/suggestions/decide', takesUpTo(MAX_DECIDE_REQUEST), async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const { requestId: request, decision, items } = decideBody.parse(await c.req.json())
         const asked = items.map((item): DecideAsk => ({ suggestion: item.suggestion, ...(item.changes && { changes: item.changes }), ...(item.seen && { seen: item.seen }) }))
-        const results = await store.once(accountId, `suggestions:${request}`, tx => decide(tx, accountId, decision, asked, request))
+        const scope = { resolve: (tx: Tx) => projectsOfSuggestions(tx, accountId, asked.map(item => item.suggestion)) }
+        const id = reader.person === accountId ? request : newId('dec', platform.clock.now().getTime())
+        const results = await store.onceFor(reader, scope, `suggestions:${records.replayKey(reader, request)}`, tx => decide(tx, reader, decision, asked, id))
         return c.json({ results })
       })
 
       app.post('/factory/suggestions/undo', async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const { requestId: request, decision } = undoBody.parse(await c.req.json())
-        await store.once(accountId, `suggestions-undo:${request}`, async tx => {
-          await undo(tx, accountId, decision)
+        const scope = { resolve: async (tx: Tx) => {
+          const { undo: { texts, made, settled } } = await decisionOf(tx, reader, decision)
+          const projects = await projectsOfSuggestions(tx, accountId, settled.map(({ id }) => id))
+          return projectsOf(records, tx, accountId, { projects, linked: [...texts, ...made].map(({ kind, id }) => [COLLECTION[kind], id]) })
+        } }
+        await store.onceFor(reader, scope, `suggestions-undo:${records.replayKey(reader, request)}`, async tx => {
+          await undo(tx, reader, decision)
           return {}
         })
         return c.json({})

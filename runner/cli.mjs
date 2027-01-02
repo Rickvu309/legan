@@ -24,7 +24,7 @@ import { proxySwitch } from './proxy-switch.mjs'
 import { fileLog } from './log.mjs'
 import { errorLine } from './redact.mjs'
 import { pairing, unnamed } from './report.mjs'
-import { installLines, repo } from './repos.mjs'
+import { dropCode, installLines, repo } from './repos.mjs'
 import { leave, restarts, within } from './restart.mjs'
 import { leganHere, linkCommand, usage } from './command.mjs'
 import { renewLauncher } from './launcher.mjs'
@@ -47,7 +47,7 @@ const USAGE = `Usage:
   legan status                                       what is connected and usable here
   legan repo add|remove|list                         the repositories Legan may build in
   legan account list | login | disconnect            the Claude Code and Codex sign-ins here
-  legan proxy on|off|status                          let your other computers use the accounts here
+  legan proxy on|off|status                          let your other computers use the accounts here and get the code of builds
   legan hub on|off|status|add|list|allow|invite      let your other computers, or a teammate, use the keys and local models here
   legan hub join|leave                               use the hub of a teammate, or stop using it
   legan version`
@@ -73,6 +73,7 @@ export async function main(argv, home = legan()) {
   if (command === 'account') return account(home, rest, { commands: commands(), print })
   if (command === 'proxy') return proxyCommand(home, rest, print)
   if (command === 'link') { print(leganHere()); return 0 }
+  if (command === 'drop-code') { await dropCode(home); return 0 }
   if (command === 'uninstaller') { process.stdout.write((await import('./uninstaller.mjs')).uninstaller); return 0 }
   if (command === 'version') { print(VERSION); return 0 }
   print(usage(USAGE))
@@ -170,6 +171,7 @@ async function startEmpty(home, signal) {
   await hubServiceOf(home, store).canTurnOff()
   if (await isStill(store.live() ?? undefined)) print('The hub on this computer is stopping. Open answers have up to 30 seconds to finish.')
   await removeHub(home, { signal })
+  if (hasRepos(home)) await dropCode(home).catch(() => {})
   rmSync(home.repos, { force: true })
   rmSync(home.sourceList, { force: true })
   if (sharing.on()) sharing.turn(false)

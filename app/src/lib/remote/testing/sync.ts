@@ -105,7 +105,7 @@ export function standInSync({ account = { id: 'acct_story', email: 'mai@example.
   globalThis.fetch = async (url: RequestInfo | URL, init: RequestInit = {}) => {
     const path = new URL(String(url), location.origin).pathname
     if (!path.startsWith('/api/')) return real(url, init)
-    if (path === '/api/auth/session') return json(200, { account, workspace })
+    if (path === '/api/auth/session') return json(200, { account, workspace, alone: true })
     if (path === '/api/sync/snapshot') {
       const live = [...rows].filter(([, r]) => !r.deleted).map(([k, r]) => {
         const [collection, ...rest] = k.split('/')

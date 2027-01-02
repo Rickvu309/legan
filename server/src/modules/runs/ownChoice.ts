@@ -1,7 +1,9 @@
 import type { AgentId, SourceAnswer, SourcePick, WorkKind } from '../../../../shared/index.ts'
 import { listed, nameOf } from '../../platform/agents/agentList.ts'
 import type { AccountId, Queryable } from '../../platform/index.ts'
+import { withUsual } from './chosenModel.ts'
 import { closedTo, type Door } from './closedAgent.ts'
+import type { Holds } from '../../platform/holders/holders.ts'
 import { defaultAgent, settingFor } from './setting.ts'
 
 type Person = { accountId: AccountId; person: AccountId; settings: unknown }
@@ -13,6 +15,7 @@ const agentIn = (value: unknown): unknown => (typeof value === 'object' && value
 
 function savedFor(settings: unknown, agent: AgentId): boolean {
   if (agentIn(settings) === agent) return true
+  if (typeof settings === 'object' && settings !== null && 'subagents' in settings && agentIn(settings.subagents) === agent) return true
   const routes = typeof settings === 'object' && settings !== null && 'routes' in settings ? settings.routes : null
   return typeof routes === 'object' && routes !== null && Object.values(routes).some(route => agentIn(route) === agent)
 }
@@ -40,7 +43,7 @@ export async function askedFirst(q: Queryable, who: Asker, answer: SourceAnswer,
   return first ? { chosen: null, waiting: null, refused: { ...first, machine, account } } : answer
 }
 
-type Again = { id: string; sessionId: string; kind: WorkKind; outside: boolean }
+type Again = { id: string; sessionId: string; kind: WorkKind; outside: Holds | null }
 
 async function free(q: Queryable, accountId: AccountId, { id, sessionId }: Again): Promise<boolean> {
   const { rowCount } = await q.query(
@@ -60,5 +63,5 @@ export async function pickedSince(q: Queryable, { accountId, person, settings }:
   if (person !== accountId) return null
   const { agent, source, model } = settingFor(run.kind, settings, run.outside)
   if (!listed(agent)?.byChoice || defaultAgent(settings).agent !== agent || !(await free(q, accountId, run))) return null
-  return source === null ? { agent, model } : { agent, source, model }
+  return { agent, ...(source !== null && { source }), model, ...withUsual(model, false) }
 }

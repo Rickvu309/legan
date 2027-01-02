@@ -59,14 +59,17 @@
     "appTestReads": [
       "{workspaceRoot}/cli/test/stories.test.js",
       "{workspaceRoot}/runner/deliver.mjs",
+      "{workspaceRoot}/runner/tailscale-sign-in.mjs",
       "{workspaceRoot}/server/src/modules/runs/index.ts",
       "{workspaceRoot}/server/src/modules/runs/issueInputs.json",
+      "{workspaceRoot}/server/src/modules/workspace/documentAccess.json",
       "{workspaceRoot}/server/src/modules/runs/states.ts",
       "{workspaceRoot}/server/src/modules/channels/index.ts",
       "{workspaceRoot}/server/src/modules/documents/docxText.ts",
       "{workspaceRoot}/server/src/modules/factory/mark.ts",
       "{workspaceRoot}/server/src/modules/factory/gaps.ts",
       "{workspaceRoot}/server/src/modules/factory/testing/homeCases.json",
+      "{workspaceRoot}/server/src/modules/identity/next.json",
       "{workspaceRoot}/server/src/modules/factory/approval.ts",
       "{workspaceRoot}/server/src/modules/factory/caseLinks.ts",
       "{workspaceRoot}/server/src/modules/factory/changes.ts",
@@ -85,7 +88,9 @@
       "{workspaceRoot}/site/src/kept.js",
       "{workspaceRoot}/site/worker/index.js",
       "{workspaceRoot}/site/worker/addresses.js",
-      "{workspaceRoot}/docs-site/content/**/*"
+      "{workspaceRoot}/docs-site/content/**/*",
+      "{workspaceRoot}/server/src/modules/runs/lineEnds.json",
+      "{workspaceRoot}/server/src/modules/runs/testing/leavingCases.json"
     ]
   },
   "targetDefaults": {

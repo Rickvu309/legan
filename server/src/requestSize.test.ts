@@ -30,6 +30,7 @@ const sync = (mutationId: string, collection: string, id: string, data: unknown)
 assert.equal((await post('/sync/mutations', JSON.stringify(sync('on', 'storeValues', 'settings', { value: { features: { factory: { enabled: true } } } })))).status, 200)
 assert.equal((await post('/sync/mutations', JSON.stringify(sync('project', 'projects', 'portal', { id: 'portal', name: 'Client portal' })))).status, 200)
 assert.equal((await post('/sync/mutations', JSON.stringify(sync('document', 'documents', 'plan', { id: 'plan', title: 'Plan', body: [] })))).status, 200)
+assert.equal((await post('/sync/mutations', JSON.stringify(sync('deck', 'documents', 'deck', { id: 'deck', kind: 'deck', title: 'Deck', slides: [] })))).status, 200)
 
 const server = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' })
 await once(server, 'listening')
@@ -52,6 +53,7 @@ const NAMED: Readonly<Record<string, Limit>> = {
   'POST /api/documents/:id/ask': MESSAGE,
   'POST /api/runs': MESSAGE,
   'POST /api/runs/:id/answer': MESSAGE,
+  'ALL /api/runs/tools': { bytes: 8_000_000, code: 'too_large' },
   'POST /api/factory/work-orders/:id/attempts': MESSAGE,
   'POST /api/factory/work-orders/:id/pins': MESSAGE,
   'POST /api/factory/requirements': RECORD,
@@ -69,6 +71,7 @@ const NAMED: Readonly<Record<string, Limit>> = {
   'POST /api/channels/telegram/hook/:hookId': MESSAGE,
   'ALL /api/bot/tools': { bytes: 64 * 1024, code: 'too_large' },
   'ALL /api/factory/tools': MESSAGE,
+  'ALL /api/subagents/tools': { bytes: 2_000_000, code: 'too_large' },
   'ALL /api/decks/tools': { bytes: 4_000_000, code: 'too_large' },
   'POST /api/bot/search': { bytes: 4096, code: 'invalid_search' },
   'POST /api/needs/page-error': { bytes: 512, code: 'too_large' },
@@ -163,7 +166,7 @@ const made = { requestId: 'request-1', project: 'portal', title: 'Remind clients
 const TAKEN: ReadonlyArray<[route: string, path: string, body: unknown, status: number]> = [
   ['POST /api/sync/mutations', '/sync/mutations', sync('theme', 'storeValues', 'theme', { value: 'dark' }), 200],
   ['POST /api/documents/:id/save', '/documents/plan/save', { requestId: 'save-1', baseRev: 0, title: 'Plan', body: [] }, 200],
-  ['POST /api/documents/:id/slides/edit', '/documents/none/slides/edit', { requestId: 'edit-1', edit: { kind: 'text', node: 'n1', was: 'a', text: 'b' } }, 404],
+  ['POST /api/documents/:id/slides/edit', '/documents/deck/slides/edit', { requestId: 'edit-1', edit: { kind: 'text', node: 'n1', was: 'a', text: 'b' } }, 404],
   ['POST /api/documents/:id/ask', '/documents/none/ask', { requestId: 'ask-1', sessionId: 'session-1', message: 'Make it shorter.' }, 404],
   ['POST /api/runs', '/runs', { requestId: 'run-1', sessionId: 'session-1', message: 'Hello', files: [{ fileId: 'file_00000000000000000000000000' }] }, 404],
   ['POST /api/runs/:id/answer', '/runs/run_00000000000000000000000000/answer', { requestId: 'answer-1', text: 'Yes.' }, 404],
@@ -194,6 +197,7 @@ const TAKEN: ReadonlyArray<[route: string, path: string, body: unknown, status: 
   ['POST /api/runner/grants/open', '/runner/grants/open', { grant, address: 'f'.repeat(45) }, 403],
   ['POST /api/runner/grants/redeem', '/runner/grants/redeem', { grant, session, address: 'f'.repeat(45), signedIn: [lent('claude'), lent('codex')] }, 403],
   ['POST /api/runner/grants/beat', '/runner/grants/beat', { session }, 403],
+  ['POST /api/runner/grants/handover', '/runner/grants/handover', { session }, 403],
   ['POST /api/runner/grants/finish', '/runner/grants/finish', { session }, 204],
   ['POST /api/runner/hub/offer', '/runner/hub/offer', { join: 'j'.repeat(64), hash: 'a'.repeat(64), address: 'fd7a:115c:a1e0::1' }, 404],
   ['POST /api/runner/hub/answer', '/runner/hub/answer', { join: 'j'.repeat(64), refused: 'removed_on_hub' }, 404],

@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Legan · {{task.name}} and {{factory.name}}</title>
-<meta name="description" content="For office work and building software. Your own computer and your own AI do the work. You review the result.">
+<meta name="description" content="Legan turns email threads into client memos and drafts proposals in your firm’s own style.">
 <meta name="theme-color" content="#F7F7F4">
 <meta name="color-scheme" content="light">
 <link rel="canonical" href="https://legan.app/">
-<meta property="og:title" content="Leave the legwork to Legan.">
-<meta property="og:description" content="For office work and building software. Your own computer and your own AI do the work. You review the result.">
+<meta property="og:title" content="An AI associate for your firm.">
+<meta property="og:description" content="Legan turns email threads into client memos and drafts proposals in your firm’s own style.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://legan.app/">
 <meta property="og:image" content="https://legan.app/og.png">
@@ -19,185 +19,74 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="{{font}}" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/canopy.webp" as="image">
+<link rel="preload" href="/Newsreader.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/partners.webp" as="image">
 <style>{{css}}</style>
 <script type="module" src="{{script}}"></script>
-<link rel="expect" href="#{{task.anchor}}" blocking="render">
+<link rel="expect" href="#tour" blocking="render">
 </head>
-<body id="top">
-{{> homeHeader}}
-<main id="main">
-  <section class="field field--hero" aria-labelledby="hero-title">
-    <div class="grove" aria-hidden="true">
-      <div class="canopy"></div>
-    </div>
-    <div class="ring" aria-hidden="true">
-      <div class="rim"><div class="glint"></div></div>
-      <div class="sea">
-        <div class="sea__water">
-          <svg viewBox="0 0 1000 130" preserveAspectRatio="none" focusable="false">
-            <defs>
-              <linearGradient id="pearl" x2="0" y2="1">
-                <stop stop-color="#fcfff5" stop-opacity=".92"/>
-                <stop offset=".34" stop-color="#edf3ea"/>
-                <stop offset=".92" stop-color="#f7f7f4"/>
-              </linearGradient>
-              <linearGradient id="foam" x2="0" y2="1">
-                <stop offset=".8" stop-color="#ffffef"/>
-                <stop offset="1" stop-color="#ffffef" stop-opacity="0"/>
-              </linearGradient>
-              <linearGradient id="crystal" x2=".72" y2="1">
-                <stop stop-color="#f8ffeb"/>
-                <stop offset=".32" stop-color="#bcf0e2" stop-opacity=".75"/>
-                <stop offset=".54" stop-color="white"/>
-                <stop offset=".75" stop-color="#c2dec2" stop-opacity=".78"/>
-                <stop offset="1" stop-color="#fffff1"/>
-              </linearGradient>
-            </defs>
-            <path id="crest" d="M0 130V102C70 92 128 62 205 34 270 11 330 2 392 4c86 3 160 34 250 62 70 22 128 34 206 35 52 1 104 1 152 1v28z"/>
-          </svg>
-          <svg class="swell" viewBox="0 0 1000 130" preserveAspectRatio="none" focusable="false"><use href="#crest"/></svg>
-        </div>
-      </div>
-    </div>
-    <div class="hero__copy">
-      <h1 id="hero-title"><span>Leave the legwork</span> <span>to Legan.</span></h1>
-      <p>Your own computer and your own AI do the work. <span>You review the result.</span></p>
-      <div class="fork">
-        <div class="branches" aria-hidden="true">
-          <svg viewBox="0 0 480 80" preserveAspectRatio="none">
-            <path id="split" d="M0 80C0 24 240 63 240 0C240 63 480 24 480 80"/>
-          </svg>
-        </div>
-        <a href="#{{task.anchor}}" class="button button--light"><span class="button__disc" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M13 3 3 13M3 4v9h9"/></svg></span><span class="label">{{task.doorLines}}</span></a>
-        <a href="#{{factory.anchor}}" class="button button--light"><span class="label">{{factory.doorLines}}</span><span class="button__disc" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3 3 13 13M13 4v9H4"/></svg></span></a>
-      </div>
-    </div>
-  </section>
+<body><main id="main"><section class="hero field" data-photo="partners" data-i="0" aria-labelledby="hero-title">
+<img class="pic" fetchpriority="high" src="/partners.webp" alt="{{alt}}"><div class="glass"></div><div class="shade"></div>
+{{> coverHeader}}
+<div class="opening" aria-live="polite">
+<h1 id="hero-title">{{title}}</h1><p>{{intro}}</p>
+<div class="actions"><button class="btn" data-explore><span>Explore {{task.name}}</span><svg><use href="#ne"/></svg></button><button data-tour>How it works <svg><use href="#down"/></svg></button></div>
+</div>
+<div class="tabs" role="group" aria-label="Legan products">{{tabs}}</div>
+</section>
+<div id="tour"><section id="suite" aria-labelledby="suite-title">
+<div class="heading"><h2 id="suite-title">Legan in practice</h2></div>
+<div class="model" role="group" aria-label="Explore Legan products">{{plates}}</div>
+<div class="list">{{panes}}</div></section></div>
+{{> homeDrafts}}
+<section class="chapter" id="faq" aria-labelledby="faq-title">
+  <div class="questions">
+    <h2 id="faq-title">Before you start</h2>
+    <a class="more" href="mailto:support@legan.app">Contact us <svg><use href="#ne"/></svg></a>
+  </div>
+  <div class="answers">
+    <details><summary>Can I edit the draft?<span class="plus"></span></summary><p>Yes. Keep or undo each change, then export to Word or PowerPoint.</p></details>
+    <details><summary>Can I use my firm’s templates?<span class="plus"></span></summary><p>Yes. Set your fonts, margins and headings once. Ask Legan to use that template for future drafts.</p></details>
+    <details><summary>What do I need to get started?<span class="plus"></span></summary><p>You can explore a memo and a deck right away. To run tasks, connect a Mac or Linux computer with Claude Code or Codex. Email and attachments require Claude Code. On Linux, Grok Build also supports documents and in-app chats.</p><a class="more" href="https://docs.legan.app/get-started/quickstart">Setup guide ↗</a></details>
+    <details><summary>How is AI usage billed?<span class="plus"></span></summary><p>Usage counts toward your own AI plan. {{router.name}} shows usage by account and model.</p></details>
+    {{factoryQuestion}}
+  </div>
+</section>
+<section class="chapter field" id="start" aria-labelledby="start-title">
+  <img loading="lazy" src="/lake.webp" alt="A fisher on the lake in a shaft of sunlight" width="2480" height="1653">
+  <div>
+    <h2 id="start-title">Try Legan</h2>
+    <a class="btn" href="/signup" data-primary rel="noopener">Get started <svg><use href="#ne"/></svg></a>
+  </div>
 
-  <section class="chapter wrap" id="{{task.anchor}}" aria-labelledby="{{task.anchor}}-title" tabindex="-1">
-    <div class="intro">
-      <div>
-        <p class="direction"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 3 3 13M3 4v9h9"/></svg>{{task.door}}</p>
-        <h2 class="display-2" id="{{task.anchor}}-title">Legan {{task.name}} <span>{{task.stage}}</span></h2>
-      </div>
-      <div>
-        <p>{{task.line}}</p>
-        <div class="actions">
-          {{task.open}}
-          <a class="read" href="{{task.read}}">Read about {{task.name}} {{icon:chevronRight}}</a>
-        </div>
-      </div>
-    </div>
-    <div class="stage">
-      {{> homeInbox}}
-      <div class="pass" aria-hidden="true"><span>{{mark}}</span></div>
-      {{> homeDrafts}}
-    </div>
-  </section>
-
-  <section class="chapter wrap" id="{{factory.anchor}}" aria-labelledby="{{factory.anchor}}-title" tabindex="-1">
-    <div class="intro">
-      <div>
-        <p class="direction"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3 13 13M13 4v9H4"/></svg>{{factory.door}}</p>
-        <h2 class="display-2" id="{{factory.anchor}}-title">Legan {{factory.name}} <span>{{factory.stage}}</span></h2>
-      </div>
-      <div>
-        <p>{{factory.line}}</p>
-        <div class="actions">
-          {{factory.open}}
-          <a class="read" href="{{factory.read}}">Read about {{factory.name}} {{icon:chevronRight}}</a>
-        </div>
-      </div>
-    </div>
-    <ol class="steps" role="list">
-      <li><h3>Requirement</h3>Write what the software should do.</li>
-      <li><h3>Blueprint</h3>Approve how it will be built.</li>
-      <li><h3>Work order</h3>An agent builds it on your computer. You decide whether to send a pull request.</li>
-    </ol>
-    <figure>
-      <figcaption class="caption">Approved blueprint <span>Sample</span></figcaption>
-      <button class="blueprint" aria-label="Enlarge sample blueprint" aria-haspopup="dialog">
-        <span class="shot"><img src="{{blueprint}}" loading="lazy" decoding="async" width="2560" height="1600" alt="Approved plan for hourly invoice reminders, with its requirement and linked work orders."></span>
-        <span class="zoom" aria-hidden="true"><svg class="icon" viewBox="0 0 20 20"><circle cx="8" cy="8" r="6"/><path d="M6 8h4M8 6v4m5 5 5 5"/></svg></span>
-      </button>
-      <dialog aria-label="Sample blueprint">
-        <form method="dialog"><button class="button">Close</button></form>
-        <div tabindex="0" role="region" aria-label="Full-size sample"><img src="{{blueprint}}" loading="lazy" decoding="async" width="2560" height="1600" alt="Approved plan for hourly invoice reminders, with its requirement and linked work orders."></div>
-      </dialog>
-    </figure>
-  </section>
-
-  {{> homeSteps}}
-  <section class="private field" aria-labelledby="computer-title">
-    <div class="wrap">
-      <h2 id="computer-title" class="display-2">The agent runs on your own computer.</h2>
-      <div class="connection">
-        <div class="connection__path" aria-hidden="true">
-          <span class="node computer">
-            <span class="resonance"></span>
-            <svg class="icon" viewBox="0 0 40 40"><rect x="6" y="8" width="28" height="19" rx="2.5"/><path d="M3 31h34l-3 2H6zM18 30h4"/></svg>
-          </span>
-          <div class="wire">
-            <svg viewBox="0 0 600 92" preserveAspectRatio="none">
-              <defs>
-                <linearGradient id="filament">
-                  <stop stop-color="#d6ffba"/>
-                  <stop offset=".5" stop-color="#fcffe7"/>
-                  <stop offset="1" stop-color="#bbf9ff"/>
-                </linearGradient>
-                <path id="strand" d="M0 46C130 46 177 4 300 46S470 46 600 46" />
-              </defs>
-              <g fill="none" stroke="url(#filament)" stroke-width=".9">
-                <use href="#strand"/>
-                <use href="#strand" transform="translate(0 92) scale(1 -1)"/>
-                <use href="#strand" transform="translate(0 -46) scale(1 2)" opacity=".48"/>
-                <use href="#strand" transform="translate(0 138) scale(1 -2)" opacity=".48"/>
-                <path d="M0 46Q300 9 600 46M0 46Q300 83 600 46" opacity=".65"/>
-              </g>
-            </svg>
-          </div>
-          <span class="node workspace">
-            <span class="resonance"></span>
-            {{mark}}
-          </span>
-        </div>
-        <div class="connection__labels">
-          <p>Your computer</p>
-          <p>Your workspace</p>
-        </div>
-      </div>
-      <div class="facts">
-        <div>
-          <h3>What you need</h3>
-          <p>Keep a Mac or Linux computer on with Claude Code or Codex signed in. Emails, forwarded messages, attached files, drafting in {{factory.name}} and the newest decks need Claude Code. On Linux, Grok Build can work on documents and on chats in the app.</p>
-        </div>
-        <div>
-          <h3>What Legan stores</h3>
-          <p>Legan’s server keeps your requests, files, documents and drafts.<span data-when="legal"> <a href="/privacy">Privacy</a> says what else it stores.</span> Claude Code, Codex and Grok Build send what they read to Anthropic, OpenAI or xAI under your own account. For Claude Code and Codex, you can set another address.</p>
-        </div>
-      </div>
-      <a class="read" href="https://docs.legan.app/your-computer/what-runs-where">What runs where {{icon:chevronRight}}</a>
-    </div>
-  </section>
-
-  <section class="also wrap" aria-labelledby="also-title">
-    <h2 id="also-title" class="display-2">Also part of Legan</h2>
-    <div>
-      {{also}}
-    </div>
-  </section>
-
-  <section class="closing field field--motion" aria-labelledby="closing-title">
-    <div class="field__streaks" aria-hidden="true"></div>
-    <div class="closing__inner">
-      <div class="branches" aria-hidden="true"><svg viewBox="0 0 480 80" preserveAspectRatio="none"><use href="#split"/></svg></div>
-      <span class="beacon" aria-hidden="true">{{mark:closing__mark}}<span class="orbit"></span></span>
-      <h2 id="closing-title" class="display-2">Start with one piece of work.</h2>
-      <a class="button button--light" href="/signup" data-primary>Get started<span class="button__disc" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 8h12M9 3l5 5-5 5"/></svg></span></a>
-    </div>
-  </section>
+</section>
 </main>
-{{> homeFooter}}
-</body>
-</html>
+{{details}}
+{{> coverFooter}}
+<dialog id="navigation" aria-label="Products">
+{{close}}
+<h2>Products</h2>
+{{menu}}
+<div class="menu-extras"><button data-tour>How it works</button><a href="#work">Documents</a><a href="#faq">FAQ</a><a href="https://docs.legan.app">Docs ↗</a><a href="/login">Log in ↗</a></div>
+</dialog>
+<dialog id="guide" aria-labelledby="together-title">
+{{close}}
+{{> homeSteps}}
+{{also}}
+<p><a href="https://docs.legan.app/your-computer/what-runs-where">What runs where</a></p>
+</dialog>
+<dialog id="credits" aria-label="Credits">
+{{close}}
+<h2>Photography</h2>
+<p>{{task.name}} · <a rel="noopener" target="_blank" href="https://www.pexels.com/photo/two-women-and-man-sitting-at-a-table-in-a-lobby-16585160/">Rodeo Software</a></p>
+<p>{{bot.name}} · <a rel="noopener" target="_blank" href="https://www.pexels.com/photo/man-in-gray-suit-standing-beside-black-car-8425378/">Pavel Danilyuk</a></p>
+<p>{{factory.name}} · <a rel="noopener" target="_blank" href="https://www.pexels.com/photo/employee-in-headphones-working-on-a-computer-6804086/">cottonbro studio</a></p>
+<p>{{router.name}} · <a rel="noopener" target="_blank" href="https://www.pexels.com/photo/lights-in-buildings-at-night-17316539/">Chris Duan</a></p>
+<p>Meeting brief · <a rel="noopener" target="_blank" href="https://www.pexels.com/photo/sunset-sunlight-reflecting-in-windows-15195558/">Carsten Ruthemann</a></p>
+<p>Client memo (CC0) · <a rel="noopener" target="_blank" href="https://unsplash.com/photos/3sR_0NhWMEI">Vincent Guth</a></p>
+<p>Project proposal · <a rel="noopener" target="_blank" href="https://www.pexels.com/photo/man-in-white-long-sleeve-shirt-getting-measurement-of-a-scale-model-with-ruler-6615231/">Tima Miroshnichenko</a></p>
+<p>Lake photograph (CC0) · <a rel="noopener" target="_blank" href="https://unsplash.com/photos/JWGfewJNPr8">Morgan Baudusseau</a></p>
+<h2>Type</h2>
+<p><a href="/fonts/Inter-OFL.txt">Inter</a> · <a href="/fonts/Newsreader-OFL.txt">Newsreader</a></p>
+</dialog>
+</body></html>

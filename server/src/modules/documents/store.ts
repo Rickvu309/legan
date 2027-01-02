@@ -2,10 +2,11 @@ import { randomUUID } from 'node:crypto'
 import type { Doc, ProposedIssue, VersionChecks } from '../../../../shared/index.ts'
 import { HttpError, whole, type AccountId, type Platform, type Queryable, type Row, type Tx } from '../../platform/index.ts'
 import type { DeckFile } from '../decks/index.ts'
-import type { Origin, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
+import type { FilesHandle } from '../files/index.ts'
+import type { Reader, Origin, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import { parseDeck, parseDocumentBody, type DocumentBody, type Problem, type Slide } from './model.ts'
 import { behindThen, type Behind } from './origins.ts'
-import type { Pictures } from './pictures.ts'
+import { checkPictures, type Pictures } from './pictures.ts'
 import { SAVED_GROUP_MS, contentHash, createVersions, strongerMark, type DocumentKind, type DocumentVersion, type VersionContent, type VersionReason, type VersionSummary, type Versions } from './versions.ts'
 
 export const DOCUMENTS_COLLECTION = 'documents'
@@ -29,6 +30,11 @@ export type SaveResult =
   | { status: 'conflict'; rev: number; version: VersionSummary }
 
 export type RestoreResult = { status: 'restored'; rev: number; version: VersionSummary }
+
+function sameDocument<T extends SaveResult | RestoreResult>(answer: T, id: string): T {
+  if (answer.version.document !== id) throw notFound()
+  return answer
+}
 
 export type Commit = { status: 'applied'; rev: number; version: VersionSummary } | { status: 'conflict'; rev: number }
 
@@ -93,12 +99,14 @@ export type Store = {
   remembered<T>(q: Queryable, accountId: AccountId, key: string): Promise<T | null>
   remember(tx: Tx, accountId: AccountId, key: string, response: unknown): Promise<void>
   commit(tx: Tx, accountId: AccountId, doc: DocState, next: VersionContent, how: { seen: DocState | null; origin: Origin; by: string; reason: VersionReason; run?: string | null; restoredFrom?: number | null; title?: string | undefined; kept?: boolean; unchecked?: boolean; checks?: VersionChecks | null; proposals?: ProposedIssue[] | null; outside?: boolean; usedWeb?: boolean | null; behind?: string[] }): Promise<Commit>
-  save(accountId: AccountId, documentId: string, by: string, input: SaveInput): Promise<SaveResult>
-  restore(accountId: AccountId, documentId: string, n: number, by: string, requestId: string, keepTitle?: boolean, rev?: number): Promise<RestoreResult>
-  allowWeb(accountId: AccountId, documentId: string, answer: { requestId: string; allowed: boolean; seen: number }): Promise<void>
+  checkWriter(reader: Reader, id: string): Promise<void>
+  writing<T>(reader: Reader, id: string, work: (tx: Tx) => Promise<T>): Promise<T>
+  save(reader: Reader, documentId: string, input: SaveInput): Promise<SaveResult>
+  restore(reader: Reader, documentId: string, n: number, requestId: string, keepTitle?: boolean, rev?: number): Promise<RestoreResult>
+  allowWeb(reader: Reader, documentId: string, answer: { requestId: string; allowed: boolean; seen: number }): Promise<void>
 }
 
-export function createStore(platform: Platform, records: WorkspaceHandle, wroteOutside: WroteOutside, behind: Behind, pictures: Pictures, designOf: DesignOf): Store {
+export function createStore(platform: Platform, records: WorkspaceHandle, wroteOutside: WroteOutside, behind: Behind, pictures: Pictures, files: FilesHandle, designOf: DesignOf): Store {
   const { db, clock } = platform
   const versions = createVersions(records, () => clock.now())
 
@@ -142,7 +150,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, wroteO
     const latest = await versions.latest(tx, accountId, doc.id)
     const at = clock.now()
     const web = doc.data['web'] as Doc['web']
-    const endsWeb = !!web && (web.by !== how.by || (how.outside === true && (how.reason !== 'saved' || !doc.outside)))
+    const endsWeb = !!web && (!records.allowedWeb({ workspace: accountId, person: how.by as AccountId }, web) || (how.outside === true && (how.reason !== 'saved' || !doc.outside)))
     const [ended] = endsWeb ? await records.mutate(accountId, 'server:documents', [{ mutationId: `documents:${randomUUID()}`, collection: DOCUMENTS_COLLECTION, id: doc.id, op: 'patch', baseRev: doc.rev, data: { web: null } }], { tx }) : []
     const [result] = await records.mutate(accountId, how.origin, [{
       mutationId: `documents:${randomUUID()}`,
@@ -171,21 +179,40 @@ export function createStore(platform: Platform, records: WorkspaceHandle, wroteO
     return { status: 'applied', rev, version: written }
   }
 
-  const save: Store['save'] = async (accountId, documentId, by, input) => {
-    const key = `save:${input.requestId}`
+  const requireWriter = async (tx: Tx, reader: Reader, id: string, phase: 'check' | 'write') => {
+    const role = await records.documentWriter(tx, reader, id, phase)
+    if (!role) throw notFound()
+    if (role === 'Can view') throw new HttpError(403, 'forbidden', 'You can only view this document.')
+  }
+
+  const checkWriter: Store['checkWriter'] = (reader, id) => db.tx(async tx => {
+    await tx.query('set transaction isolation level repeatable read, read only')
+    await requireWriter(tx, reader, id, 'check')
+  })
+
+  const writing: Store['writing'] = (reader, id, work) => locked(reader.workspace, id, async tx => {
+    await requireWriter(tx, reader, id, 'write')
+    return work(tx)
+  })
+
+  const save: Store['save'] = async (reader, documentId, input) => {
+    const { workspace: accountId, person: by } = reader
+    const key = `save:${records.replayKey(reader, input.requestId)}`
     const first = await remembered<SaveResult>(db, accountId, key)
-    if (first) return first
+    if (first) return sameDocument(first, documentId)
     const before = await read(accountId, documentId)
     if (!before) throw notFound()
     const titleOnly = 'design' in before.content && input.body === undefined && input.slides === undefined
     const checked = titleOnly ? { ok: true as const, content: before.content } : contentFor(before.kind, input)
     if (!checked.ok) throw new HttpError(400, 'invalid_content', checked.problems.map(p => p.message).join('; '))
+    if (hasPictures(checked.content)) await db.tx(tx => checkPictures(tx, files, reader, checked.content, before.content))
     const { content, outside } = await pictures.settle(accountId, checked.content, before.content)
-    return locked(accountId, documentId, async tx => {
+    return writing(reader, documentId, async tx => {
       const again = await remembered<SaveResult>(tx, accountId, key)
-      if (again) return again
+      if (again) return sameDocument(again, documentId)
       const doc = await read(accountId, documentId, { tx })
       if (!doc || doc.kind !== before.kind) throw notFound()
+      await checkPictures(tx, files, reader, content, doc.content)
       const title = records.fittedTitle(whole(input.title ?? '').trim(), doc.title).trim() || undefined
       const stale = async (rev: number): Promise<SaveResult> => {
         const from = await versions.latest(tx, accountId, documentId, { applied: true, upTo: input.baseRev })
@@ -203,10 +230,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, wroteO
     })
   }
 
-  const restore: Store['restore'] = async (accountId, documentId, n, by, requestId, keepTitle, rev) => {
-    const key = `restore:${requestId}`
+  const restore: Store['restore'] = async (reader, documentId, n, requestId, keepTitle, rev) => {
+    const { workspace: accountId, person: by } = reader
+    const key = `restore:${records.replayKey(reader, requestId)}`
     const first = await remembered<RestoreResult>(db, accountId, key)
-    if (first) return first
+    if (first) return sameDocument(first, documentId)
     const origin = await versions.origin(db, accountId, documentId, n)
     const written = origin ? (origin.outside ?? (await wroteOutside(accountId, origin.run))) : false
     const made = await behind(accountId, origin?.run ?? null)
@@ -216,9 +244,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, wroteO
     const converting = old?.slides && before && 'design' in before.content ? before : null
     const design = old && converting && (await designOf(accountId, old))
     const { content, outside: shown } = await pictures.settle(accountId, design ? { design } : wanted, wanted)
-    return locked(accountId, documentId, async tx => {
+    return writing(reader, documentId, async tx => {
       const again = await remembered<RestoreResult>(tx, accountId, key)
-      if (again) return again
+      if (again) return sameDocument(again, documentId)
       const doc = await read(accountId, documentId, { tx })
       const chosen = doc && (await versions.one(tx, accountId, documentId, n))
       if (!doc || !chosen || chosen.kind !== doc.kind) throw notFound()
@@ -233,8 +261,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, wroteO
     })
   }
 
-  const allowWeb: Store['allowWeb'] = (accountId, documentId, { requestId, allowed, seen }) =>
-    locked(accountId, documentId, async tx => {
+  const allowWeb: Store['allowWeb'] = (reader, documentId, { requestId, allowed, seen }) =>
+    writing(reader, documentId, async tx => {
+      const { workspace: accountId, person } = reader
       const doc = await read(accountId, documentId, { tx })
       if (!doc) throw notFound()
       if (allowed && !doc.outside) throw new HttpError(409, 'not_outside', 'Legan can already use the web for this document.')
@@ -242,10 +271,12 @@ export function createStore(platform: Platform, records: WorkspaceHandle, wroteO
       if (allowed && (await versions.list(tx, accountId, documentId)).some(version => version.n > seen && version.applied && version.reason !== 'saved')) {
         throw new HttpError(409, 'document_changed', 'This document has newer text. Read it, then allow the web again.')
       }
-      const web = allowed ? { by: accountId, at: clock.now().toISOString() } : null
-      const [result] = await records.mutate(accountId, 'server:documents', [{ mutationId: `documents:web:${requestId}`, collection: DOCUMENTS_COLLECTION, id: documentId, op: 'patch', data: { web } }], { tx })
+      const key = records.replayKey(reader, requestId)
+      const mutationId = person === accountId ? `documents:web:${key}` : `documents:web-person:${key.slice(key.indexOf(':') + 1)}`
+      const web = allowed ? { by: person, at: clock.now().toISOString() } : null
+      const [result] = await records.mutate(accountId, 'server:documents', [{ mutationId, collection: DOCUMENTS_COLLECTION, id: documentId, op: 'patch', data: { web } }], { tx })
       if (result?.status === 'refused') throw new HttpError(409, result.reason, result.message)
     })
 
-  return { versions, read, outside: pictures.outside, locked, remembered, remember, commit, save, restore, allowWeb }
+  return { versions, checkWriter, writing, read, outside: pictures.outside, locked, remembered, remember, commit, save, restore, allowWeb }
 }

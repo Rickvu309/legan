@@ -111,6 +111,8 @@ test('the real runner edits report.md for a document and the result lands in the
   await until(async () => (await handles.machines.list(accountId))?.[0]?.status === 'online', 'the runner to come online')
   await until(async () => !!(await handles.machines.list(accountId))?.[0]?.lookedAt, 'the runner to finish its first look at the computer')
   setPollHold(platform, POLL_HOLD_MS)
+  const ticking = setInterval(() => platform.clock.advance(100), 100)
+  t.after(() => clearInterval(ticking))
 
   const body = [{ type: 'h', level: 1, id: 'b1', text: 'Báo cáo thuê văn phòng' }, { type: 'p', id: 'b2', text: 'Văn phòng ở Hà Nội.' }]
   const put = await app.request('/api/sync/mutations', {
@@ -168,7 +170,7 @@ test('the real runner edits report.md for a document and the result lands in the
   const workHistory = (await (await app.request(`/api/documents/${made}/versions`, { headers: browser.headers })).json()) as { versions: VersionSummary[] }
   assert.deepEqual(workHistory.versions.map(v => [v.n, v.reason, v.run]), [[2, 'agent', again.id], [1, 'agent', typed.id]])
 
-  const checked = await handles.runs.start(accountId, { sessionId: 'ses-check', agent: 'claude', message: 'Viết báo cáo [check]' })
+  const checked = await handles.runs.start(accountId, { startedBy: accountId, sessionId: 'ses-check', agent: 'claude', message: 'Viết báo cáo [check]' })
   await until(async () => ((await handles.runs.events(accountId, checked.id))?.events ?? []).some(e => e['label'] === 'Checking the report against your files' && e.type === 'stepDone'), 'the check to start')
   await new Promise(resolve => setTimeout(resolve, 1500))
   await handles.runs.stop(accountId, checked.id)

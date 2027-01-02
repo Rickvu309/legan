@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
+import { getState, update, type AppState } from '../../lib/store.ts'
 import { placesTag, productOf, readPlaces } from '../../lib/places/places.ts'
-import { getState, update } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
 import { page, pageParameters } from '../StoryPage.tsx'
 
@@ -113,3 +113,96 @@ export const NewIssueTeam = width('The team menu of a new issue keeps the smalle
   const key = within(row).getByText(getState().teams.find(t => t.id === 'mkt')!.key)
   await expect(key.getBoundingClientRect().right, 'the team’s key stays in its row').toBeLessThanOrEqual(row.getBoundingClientRect().right)
 })
+
+const memberships = (count: number) => () => {
+  const workspaces: AppState['workspaces'] = [
+    { id: 'north', name: 'North Studio', initials: 'NS', slug: 'north-studio', role: 'Member', current: true },
+    { id: 'garden', name: 'Garden', initials: 'G', slug: 'garden', role: 'Owner', own: true },
+    { id: 'south', name: 'North Studio', initials: 'NS', slug: 'south-studio', role: 'Admin' },
+    ...['Field', 'Olive', 'Ridge', 'Workshop', 'Valley', 'Juniper', 'Orchard', 'Lake', 'River'].map(name => ({
+      id: name, name, initials: name[0]!, slug: name.toLowerCase(), role: 'Member' as const,
+    })),
+  ]
+  update(s => ({
+    workspace: { ...s.workspace, name: 'North Studio', initials: 'NS', slug: 'north-studio' },
+    workspaces: workspaces.slice(0, count),
+  }))
+}
+
+export const TwoWorkspaces: Story = {
+  ...page('/workspace', { setup: memberships(2) }),
+  play: async ({ canvasElement }) => {
+    const menu = await openMenu(canvasElement, /Workspace menu/)
+    await expect(menu.queryByRole('menuitem', { name: 'Create workspace' })).toBeNull()
+    await userEvent.click(menu.getByRole('menuitem', { name: /^Switch workspace/ }))
+    await expect(await screen.findByRole('menuitemradio', { name: 'North Studio Member' })).toHaveAttribute('aria-checked', 'true')
+    await expect(screen.getByRole('menuitemradio', { name: 'Garden Owner' })).toHaveAttribute('aria-checked', 'false')
+  },
+}
+
+export const ManyWorkspaces: Story = {
+  ...page('/workspace', { setup: memberships(12) }),
+  play: async ({ canvasElement }) => {
+    const menu = await openMenu(canvasElement, /Workspace menu/)
+    await userEvent.click(menu.getByRole('menuitem', { name: /^Switch workspace/ }))
+    await waitFor(() => expect(screen.getByRole('menuitemradio', { name: 'North Studio /south-studio Admin' })).toBeVisible())
+    await expect(screen.getAllByRole('menuitemradio')).toHaveLength(12)
+    await expect(screen.getByRole('menuitemradio', { name: 'North Studio /north-studio Member' })).toHaveTextContent('/north-studio')
+  },
+}
+
+export const SwitchWindow: Story = {
+  ...page('/workspace', { setup: memberships(3) }),
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('button', { name: /Workspace menu/ })
+    await userEvent.keyboard('ow')
+    const dialog = within(await screen.findByRole('dialog', { name: 'Switch workspace' }))
+    const field = dialog.getByRole('combobox', { name: 'Find a workspace' })
+    const list = dialog.getByRole('listbox', { name: 'Workspaces' })
+    const open = dialog.getByRole('button', { name: 'Open workspace' })
+    const active = async (name: RegExp) => {
+      const option = within(list).getByRole('option', { name, selected: true })
+      await expect(field).toHaveFocus()
+      await expect(field).toHaveAttribute('aria-activedescendant', option.id)
+    }
+    await expect(field).toHaveAttribute('aria-controls', list.id)
+    await expect(field).toHaveAttribute('aria-expanded', 'true')
+    await expect(field).toHaveAttribute('aria-autocomplete', 'list')
+    await active(/north-studio/)
+    await userEvent.type(field, 'south')
+    await expect(dialog.getAllByRole('option')).toHaveLength(1)
+    await active(/south-studio/)
+    await userEvent.keyboard('x')
+    await expect(dialog.queryByRole('option')).toBeNull()
+    await expect(field).not.toHaveAttribute('aria-activedescendant')
+    await expect(open).toBeDisabled()
+    await userEvent.clear(field)
+    await userEvent.keyboard('{ArrowDown}')
+    await active(/Garden/)
+    await userEvent.pointer({ keys: '[TouchA]', target: dialog.getByRole('option', { name: /south-studio/ }) })
+    await active(/south-studio/)
+    await userEvent.keyboard('{ArrowUp}')
+    await active(/Garden/)
+    await expect(open).toBeEnabled()
+    await userEvent.tab()
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toHaveFocus()
+  },
+}
+
+export const CreateWorkspace: Story = {
+  ...page('/workspace', { setup: memberships(1) }),
+  play: async ({ canvasElement }) => {
+    const menu = await openMenu(canvasElement, /Workspace menu/)
+    await userEvent.click(menu.getByRole('menuitem', { name: 'Create workspace' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Create workspace' }))
+    await userEvent.type(dialog.getByRole('textbox', { name: 'Workspace name' }), 'Garden Club')
+    const address = dialog.getByRole('textbox', { name: 'Workspace address' })
+    await expect(address).toHaveValue('garden-club')
+    await userEvent.click(address)
+    await expect(await fireEvent.keyDown(address, { key: 'Enter', repeat: true })).toBe(false)
+    await userEvent.clear(address)
+    await userEvent.type(address, '-garden')
+    await userEvent.click(dialog.getByRole('button', { name: 'Create workspace' }))
+    await expect(address).toHaveAttribute('aria-invalid', 'true')
+  },
+}

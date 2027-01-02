@@ -23,6 +23,7 @@ import { useSplitPaste } from './useSplitPaste.ts'
 import { asked, finishForm, keptForm, startForm, worthKeeping, type Draft } from './issueDrafts.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 import type { Doc, NewActivityItem, NewIssueInput, Team } from '../../../../shared/index.ts'
+import { followed } from '../../lib/rights/rights.ts'
 
 type Opts = NonNullable<Parameters<NonNullable<typeof actions.newIssue>>[0]>
 type Mode = NonNullable<Opts['mode']>
@@ -31,7 +32,7 @@ type Opened = Defaults & { team: string }
 type AgentContext = NonNullable<Parameters<NonNullable<typeof actions.askLegan>>[1]>
 type Anchor = ComponentProps<typeof Menu>['anchor']
 type Pop = { kind: string; el: Anchor }
-type ModelPick = { agent: string; model: string | null; chosen?: true }
+type ModelPick = { agent: string; model: string | null; usualModel: false; chosen?: true }
 type MenuItem = Extract<NonNullable<ComponentProps<typeof Menu>['items']>, unknown[]>[number]
 
 const opened = (o: Defaults): o is Opened => !!o.team
@@ -137,19 +138,19 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
     const meId = me()
     insert('issues', {
       id, team: d.team, title: d.title.trim(), description: asked(d), status: d.status, priority: d.priority,
-      assignee: d.assignee, creator: meId, labels: d.labels, project: d.project, ...f, parent: d.parent, subscribed: true, links: d.links, ...(d.outside && { outside: true }), ...(d.importedPrivate && { importedPrivate: true }),
+      assignee: d.assignee, creator: meId, labels: d.labels, project: d.project, ...f, parent: d.parent, ...followed(), links: d.links, ...(d.outside && { outside: true }), ...(d.importedPrivate && { importedPrivate: true }),
       ...(ready.length > 0 && { files: ready }),
     } satisfies NewIssueInput, true)
     for (const sub of d.subs.map(s => s.trim()).filter(Boolean)) {
       const subId = nextIssueId(d.team)
       insert('issues', {
         id: subId, team: d.team, title: sub, description: '', status: 'backlog', priority: 'none',
-        assignee: null, creator: meId, labels: [], project: d.project, ...dueFields(null), parent: id, subscribed: true, ...(d.importedPrivate && { importedPrivate: true }),
+        assignee: null, creator: meId, labels: [], project: d.project, ...dueFields(null), parent: id, ...followed(), ...(d.importedPrivate && { importedPrivate: true }),
       } satisfies NewIssueInput, true)
-      update(s => ({ activity: { ...s.activity, [subId]: [{ id: uid('act'), kind: 'event', who: meId, text: 'created the issue', ...stamp() } satisfies NewActivityItem] } }))
+      update(s => ({ activity: { ...s.activity, [subId]: [{ id: uid('act'), issue: subId, kind: 'event', who: meId, text: 'created the issue', ...stamp() } satisfies NewActivityItem] } }))
     }
-    const feed: NewActivityItem[] = [{ id: uid('act'), kind: 'event', who: meId, text: 'created the issue', ...stamp() }]
-    attached.forEach(n => feed.push({ id: uid('act'), kind: 'event', who: meId, text: `attached ${n}`, ...stamp() }))
+    const feed: NewActivityItem[] = [{ id: uid('act'), issue: id, kind: 'event', who: meId, text: 'created the issue', ...stamp() }]
+    attached.forEach(n => feed.push({ id: uid('act'), issue: id, kind: 'event', who: meId, text: `attached ${n}`, ...stamp() }))
     update(s => ({ activity: { ...s.activity, [id]: feed } }))
     if (work) {
       if (!actions.startWork?.({ issue: id, ...work, toolDraft: JSON.stringify(office.draft) })) toast('Legan doesn’t have access here')
@@ -478,7 +479,7 @@ function NewIssue({ opts, chosen, close }: { opts: Opened; chosen: Opts; close: 
                 {mode === 'action' && (
                   <>
                     {connectable && <button className="ni-drop" onClick={e => open('conn', e)}><Icon name="connection" />{selectedConnection?.name || 'No connection'}<Icon name="isCCaret" /></button>}
-                    {ModelChip && <ModelChip pick={chosenModel} about={about} onPick={(agent: string, model: string | null, mark: Pick<ModelPick, 'chosen'>) => setChosenModel({ agent, model, ...mark })} />}
+                    {ModelChip && <ModelChip pick={chosenModel} about={about} onPick={(agent: string, model: string | null, mark: Pick<ModelPick, 'chosen'>) => setChosenModel({ agent, model, usualModel: false, ...mark })} />}
                   </>
                 )}
                 <button className="ni-drop" onClick={e => open('cproject', e)}>

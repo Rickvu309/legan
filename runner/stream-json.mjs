@@ -3,6 +3,7 @@ import { firstPart } from './cut.mjs'
 import { claudeLimits } from './limits.mjs'
 import { hiding, redact } from './redact.mjs'
 import { claudeTokens } from './tokens.mjs'
+import { toolsOffIn } from './tools.mjs'
 
 const WRITING = { Write: 'Writing', Edit: 'Editing', MultiEdit: 'Editing', NotebookEdit: 'Editing' }
 const WRITTEN = { Write: 'content', Edit: 'new_string', NotebookEdit: 'new_source' }
@@ -82,7 +83,7 @@ export function createStreamParser({ cwd, now = Date.now, streams = [], secrets 
     if (message.type === 'stream_event') return early(message.event, message.parent_tool_use_id ?? '')
     if (message.type === 'rate_limit_event') return [{ type: 'limits', ...claudeLimits(message.rate_limit_info) }]
     if (message.type === 'system') {
-      return message.subtype === 'init' ? [{ type: 'started', sessionId: message.session_id, model: message.model }] : []
+      return message.subtype === 'init' ? [{ type: 'started', sessionId: message.session_id, model: message.model, ...(toolsOffIn(message.mcp_servers) && { toolsOff: toolsOffIn(message.mcp_servers) }) }] : []
     }
     if (message.type === 'assistant' && message.message?.model !== '<synthetic>') {
       const parent = message.parent_tool_use_id ?? ''
@@ -167,8 +168,9 @@ export function stepLabels({ file, short }) {
 }
 
 const GONE_HERE = /^(?:Error: )?Session does not exist locally\b/m
+const OTHER_PROVIDER = /^(?:Error: )?thread\/resume: thread\/resume failed: (?:This chat uses model provider |failed to load configuration: Cannot change this thread.s model provider )/m
 export const conversationGone = (sessionId, text) => !!sessionId
-  && (GONE_HERE.test(text) || [`No conversation found with session ID: ${sessionId}`, `no rollout found for thread id ${sessionId}`, `No session found with ID: ${sessionId}`].some(words => text.includes(words)))
+  && (GONE_HERE.test(text) || OTHER_PROVIDER.test(text) || [`No conversation found with session ID: ${sessionId}`, `no rollout found for thread id ${sessionId}`, `No session found with ID: ${sessionId}`].some(words => text.includes(words)))
 
 export function taskPaths(cwd, secrets) {
   const folder = cwd.endsWith(sep) ? cwd.slice(0, -1) : cwd

@@ -9,7 +9,7 @@ import { appsOf, compareSides, compareText, driveSteps, liveTarget, localTarget,
 import { head, readState, repo } from './core/runs.mjs'
 import { resolveRef } from './core/source.mjs'
 import { proof, stackDown, stackUp } from './core/stack-control.mjs'
-import { forAgent, needsTwoAddresses, parseSteps, readSteps, stepHelp, stepsFile } from './core/steps.mjs'
+import { forAgent, parseSteps, readSteps, stackNeeds, stepHelp, stepsFile } from './core/steps.mjs'
 
 export const summary = 'drive the real screens with short steps found by role and name, alone or on the base and this change side by side'
 
@@ -122,7 +122,7 @@ export async function run(argv, io) {
     if (!comparing) {
       const target = { ...(values.site ? liveTarget({ site: values.site, cookieFile: values['cookie-file'], slug: values.slug, apps: appsOf(values.app), newEmail: values['new-email'] }) : localTarget(runId, { fresh: values.fresh })), agent, model: values.model ?? null, askCode: () => askCode() }
       const dir = newDriveDir(target.root)
-      const { passed, results, requests } = await driveSteps(target, steps, { dir, timeout, say })
+      const { passed, results, requests } = await driveSteps(target, steps, { dir, timeout, say, open: io.open })
       if (!target.live) proof(runId, `- ${dir.split('/').at(-1)}: ${passed ? 'passed' : 'failed'} (${tally(results)}/${steps.length} steps), ${dir}`)
       if (values.json) io.out(JSON.stringify({ ok: passed, dir, steps: results, requests }))
       else io.out(`${passed ? 'passed' : 'failed'}: ${join(dir, 'steps.json')}`)
@@ -143,6 +143,8 @@ export function shotPairs(before, after, beforeDir, afterDir) {
   })
 }
 
+export const baseStack = (ref, steps, up = stackUp) => up({ ref, ...stackNeeds(steps) })
+
 async function compare({ runId, steps, values, timeout, say, io }) {
   const after = localTarget(runId, { fresh: true, keepAccount: false })
   if (after.commit && after.commit !== head()) say(`note: run ${runId} serves ${after.commit} and HEAD is ${head()}; the after side is ${after.commit}`)
@@ -152,7 +154,7 @@ async function compare({ runId, steps, values, timeout, say, io }) {
   try {
     if (!baseRun) {
       say(`starting a stack from ${values.base ?? 'origin/main'} (${ref.slice(0, 7)}); a first build takes a few minutes`)
-      started = await stackUp({ ref, twoAddresses: needsTwoAddresses(steps) })
+      started = await baseStack(ref, steps)
       baseRun = started.run
       say(`base run ${baseRun} is up at ${started.site}`)
     }

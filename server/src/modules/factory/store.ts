@@ -1,9 +1,16 @@
 import type { Context } from 'hono'
 import { HttpError, newId, whole, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import type { DataOf } from '../../../../shared/index.ts'
-import type { MutationResult, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
+import type { MutationResult, Reader, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
+import { earlierScope, notFound, projectsOf, requireFactory, type Scope } from './access.ts'
 import { recordId } from './content.ts'
 import { createSwitch, requireOn } from './switch.ts'
+
+export function issueLink(value: unknown) {
+  if (!value || typeof value !== 'object') return value
+  const { repository, number, url, readAt } = value as Record<string, unknown>
+  return { repository, number, url, readAt }
+}
 
 export type DraftKind = 'requirement' | 'blueprint' | 'workOrder' | 'testCase' | 'testRun' | 'feedback' | 'theme'
 export type DraftCollection = 'requirements' | 'blueprints' | 'workOrders' | 'testCases' | 'testRuns' | 'feedback' | 'feedbackThemes'
@@ -30,12 +37,17 @@ export type NewDraft<C extends DraftCollection> = Omit<DataOf<C>, OwnFields>
 
 export type Put = { collection: string; id: string; data: Record<string, unknown> }
 
+type OnceOptions = { whileOff?: boolean }
+type Checked = { reader: Reader; scope: Scope }
+
 export type FactoryStore = {
+  forAction<T>(reader: Reader, scope: Scope, read: (tx: Tx) => Promise<T>): Promise<T>
+  onceFor<T>(reader: Reader, scope: Scope, key: string, make: (tx: Tx) => Promise<T>, options?: OnceOptions): Promise<T>
   lock(tx: Tx, accountId: AccountId): Promise<void>
-  once<T>(accountId: AccountId, key: string, make: (tx: Tx) => Promise<T>, options?: { whileOff?: boolean }): Promise<T>
+  once<T>(accountId: AccountId, key: string, make: (tx: Tx) => Promise<T>, options?: OnceOptions): Promise<T>
   hasProject(tx: Tx, accountId: AccountId, project: string): Promise<boolean>
   requireProject(tx: Tx, accountId: AccountId, project: string): Promise<void>
-  create<K extends DraftKind>(tx: Tx, accountId: AccountId, kind: K, data: NewDraft<CollectionOf<K>>): Promise<Draft<CollectionOf<K>>>
+  create<K extends DraftKind>(tx: Tx, accountId: AccountId, kind: K, data: NewDraft<CollectionOf<K>>, reader?: Reader): Promise<Draft<CollectionOf<K>>>
   read<C extends ReadCollection>(accountId: AccountId, collection: C, id: string, tx?: Tx): Promise<Draft<C> | null>
   require<C extends DraftCollection>(accountId: AccountId, collection: C, id: string, tx?: Tx): Promise<Draft<C>>
   patch<C extends DraftCollection>(tx: Tx, accountId: AccountId, collection: C, id: string, data: Partial<DataOf<C>>, also?: readonly Put[]): Promise<Draft<C>>
@@ -45,7 +57,7 @@ export type FactoryStore = {
 
 export const ORIGIN = 'server:factory'
 
-export const notFound = (): HttpError => new HttpError(404, 'not_found', 'Nothing is here.')
+export { notFound }
 
 export function idIn(c: Context): string {
   const id = recordId.safeParse(c.req.param('id'))
@@ -56,8 +68,8 @@ export function idIn(c: Context): string {
 const live = <C extends ReadCollection>(record: WorkspaceRecord<C> | null): Draft<C> | null =>
   record?.data && !record.deleted ? { id: record.id, rev: record.rev, data: record.data } : null
 
-const remembered = async <T>(q: Queryable, accountId: AccountId, key: string): Promise<{ response: T } | null> =>
-  (await q.query<{ response: T }>('select response from factory_requests where account_id = $1 and key = $2', [accountId, key])).rows[0] ?? null
+const remembered = async <T>(q: Queryable, accountId: AccountId, key: string): Promise<{ response: T; projects: string[] | null } | null> =>
+  (await q.query<{ response: T; projects: string[] | null }>('select response, projects from factory_requests where account_id = $1 and key = $2', [accountId, key])).rows[0] ?? null
 
 export const within = (store: Pick<FactoryStore, 'read'>) => async <C extends DraftCollection>(tx: Tx, accountId: AccountId, collection: C, project: string, ids: readonly (string | null | undefined)[], what: string): Promise<Draft<C>[]> => {
   const found: Draft<C>[] = []
@@ -87,23 +99,57 @@ export function createStore(platform: Platform, records: WorkspaceHandle): Facto
     return changes.map((change, i) => written(change.collection, results[i])).at(-1) as WorkspaceRecord<C>
   }
 
+  async function requireAttempt(tx: Tx, reader: Reader, id: string, settled: boolean) {
+    const attempt = await records.get(reader.workspace, 'workAttempts', id, { tx })
+    if (!attempt?.data || attempt.deleted || !await records.mayUseFactory(tx, reader, [attempt.data.project], { order: attempt.data.order, settled })) throw notFound()
+  }
+
+  async function once<T>(accountId: AccountId, key: string, make: (tx: Tx) => Promise<T>, { whileOff = false }: OnceOptions = {}, checked?: Checked): Promise<T> {
+    const authorize = async (tx: Tx, first: Awaited<ReturnType<typeof remembered<T>>>) => {
+      if (checked?.scope.liveAttempt) await requireAttempt(tx, checked.reader, checked.scope.liveAttempt, true)
+      if (!checked || await records.isAlone(tx, checked.reader)) return null
+      const projects = await projectsOf(records, tx, accountId, checked.scope)
+      const prior = first?.projects ?? (first ? await projectsOf(records, tx, accountId, earlierScope(key, first.response)) : [])
+      await requireFactory(records, tx, checked.reader, [...projects, ...prior])
+      if (first) await checked.scope.replay?.(tx, first.response)
+      return projects
+    }
+    if (!checked) {
+      const first = await remembered<T>(db, accountId, key)
+      if (first) return first.response
+    }
+    return db.tx(async tx => {
+      await store.lock(tx, accountId)
+      const first = await remembered<T>(tx, accountId, key)
+      if (!first && !whileOff) await requireOn(off, tx, accountId)
+      const projects = await authorize(tx, first)
+      if (first) return first.response
+      const response = whole(await make(tx))
+      if (checked && projects) await requireFactory(records, tx, checked.reader, projects, { settled: true })
+      await tx.query('insert into factory_requests (account_id, key, response, created_at, projects) values ($1, $2, $3, $4, $5)', [accountId, key, JSON.stringify(response, (name, value: unknown) => name === 'githubIssue' ? issueLink(value) : value), clock.now(), projects])
+      return response
+    })
+  }
+
   const store: FactoryStore = {
     async lock(tx, accountId) {
       await tx.query(`select pg_advisory_xact_lock(hashtextextended('factory:' || $1, 0))`, [accountId])
     },
 
-    async once(accountId, key, make, { whileOff = false } = {}) {
-      const first = await remembered<Awaited<ReturnType<typeof make>>>(db, accountId, key)
-      if (first) return first.response
+    forAction(reader, scope, read) {
       return db.tx(async tx => {
-        await store.lock(tx, accountId)
-        const again = await remembered<Awaited<ReturnType<typeof make>>>(tx, accountId, key)
-        if (again) return again.response
-        if (!whileOff) await requireOn(off, tx, accountId)
-        const response = whole(await make(tx))
-        await tx.query('insert into factory_requests (account_id, key, response, created_at) values ($1, $2, $3, $4)', [accountId, key, JSON.stringify(response), clock.now()])
-        return response
+        if (scope.liveAttempt) await requireAttempt(tx, reader, scope.liveAttempt, false)
+        if (!await records.isAlone(tx, reader)) await requireFactory(records, tx, reader, await projectsOf(records, tx, reader.workspace, scope))
+        return read(tx)
       })
+    },
+
+    onceFor(reader, scope, key, make, options) {
+      return once(reader.workspace, key, make, options, { reader, scope })
+    },
+
+    once(accountId, key, make, options) {
+      return once(accountId, key, make, options)
     },
 
     async hasProject(tx, accountId, project) {
@@ -115,7 +161,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle): Facto
       if (!(await store.hasProject(tx, accountId, project))) throw new HttpError(404, 'project_not_found', 'This project was deleted or never existed.')
     },
 
-    async create(tx, accountId, kind, data) {
+    async create(tx, accountId, kind, data, reader) {
       const { collection, prefix, key } = KINDS[kind]
       await store.requireProject(tx, accountId, data.project)
       const { rows } = await tx.query<{ n: number }>(
@@ -126,6 +172,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle): Facto
       const now = clock.now()
       const id = newId(prefix, now.getTime())
       const at = now.toISOString()
+      if (reader && !await records.mayLinkFiles(tx, reader, collection, id, data as Record<string, unknown>)) throw notFound()
       const record = await write(tx, accountId, collection, id, 'put', { ...data, id, key: `${key}-${rows[0]?.n ?? 1}`, createdAt: at, updatedAt: at } as unknown as DataOf<CollectionOf<typeof kind>>)
       return { id, rev: record.rev, data: record.data } as unknown as Draft<CollectionOf<typeof kind>>
     },

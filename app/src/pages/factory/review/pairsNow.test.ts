@@ -32,7 +32,9 @@ test('the review counts the open results that fit and names the ones that confli
 test('a result alone in its repository says nothing about others', () => {
   assert.equal(shown(facts([orderOf(7)])), null)
   assert.equal(shown(facts([orderOf(7), orderOf(8)], { attempts: { 8: { repository: 'github.com/kestrel/other' } } })), null)
-  assert.equal(shown(facts([orderOf(7), orderOf(8, [], { stage: 'canceled' }), orderOf(9, [], { stage: 'changes_requested' })])), null)
+  assert.equal(shown(facts([orderOf(7), orderOf(8, [], { stage: 'canceled' }), orderOf(9, [], { stage: 'failed' })])), null)
+  assert.equal(shown(facts([orderOf(7), orderOf(9, [], { stage: 'changes_requested' })])), null)
+  assert.deepEqual(shown(facts([orderOf(7), orderOf(9, [], { stage: 'changes_requested', latestDelivery: 'd9' })], { deliveries: [pulled(9, 'open')] })), { fits: 0, conflicts: [], left: ['Not compared with WO-9 yet.'] })
   assert.equal(shown(facts([orderOf(7), orderOf(8, [], { stage: 'delivered', acceptedAttempt: 'a8', latestDelivery: 'd8' })], { deliveries: [pulled(8, 'merged')] })), null)
 })
 
@@ -57,6 +59,8 @@ test('results that can’t be compared are grouped by the reason', () => {
   assert.deepEqual(wait('runner_outdated'), ['Not compared with WO-8 and WO-9 yet. Legan on Studio is too old. It updates itself when it is idle.'])
   assert.deepEqual(left(orderOf(7, [], {}, { wait: 'runner_outdated' }), {}, { status: 'online', notTaken: { version: '9.0.0', why: 'needs_command' }, updateCommand: 'update' }), ['Not compared with WO-8 and WO-9 yet. Legan on Studio is too old. The computer’s page shows the command for the update.'])
   assert.deepEqual(wait('machine_revoked'), ['Can’t compare with WO-8 and WO-9. Studio was removed.'])
+  assert.deepEqual(wait('shared_compare'), ['Can’t compare with WO-8 and WO-9. A shared computer doesn’t compare results.'])
+  assert.deepEqual(left(orderOf(7, [pair(8, { answer: 'unknown', why: 'gone' })], {}, { wait: 'shared_compare' })), ['Can’t compare with WO-8 and WO-9. A shared computer doesn’t compare results.'])
   assert.deepEqual(wait('failed'), ['Can’t compare with WO-8 and WO-9. Comparing failed.'])
   assert.deepEqual(left(orderOf(7), {}, { status: 'offline' }), ['Not compared with WO-8 and WO-9 yet. Studio is offline.'])
   assert.deepEqual(left(orderOf(7), {}, { status: 'online', pausedAt: AT }), ['Not compared with WO-8 and WO-9 yet. Legan compares when you resume Studio.'])
@@ -102,4 +106,21 @@ test('the list names a conflict with the default branch first, then counts the o
 test('the list is silent about a conflict with the default branch that a merge made old', () => {
   const old = { main: main({ answer: 'no', files: ['a.ts'] }), old: { since: AT, merged: 'o9' } }
   assert.equal(words(facts([orderOf(7, [], {}, old), orderOf(8)])), null)
+})
+
+test('a word that this page does not know ends the comparison with a sentence, and never reads as still to come', () => {
+  const left = (own: WorkOrder) => shown(facts([own, orderOf(8)]))?.left
+  for (const wait of ['not_by_itself', 'a_later_word', 'constructor']) assert.match(left(orderOf(7, [], {}, { wait: wait as FitsWait }))?.join() ?? '', /^Can’t compare with WO-8( any more\.$|\. \S)/, wait)
+  for (const why of ['a_later_word', 'constructor']) {
+    assert.deepEqual(left(orderOf(7, [pair(8, { answer: 'unknown', why })])), ['Legan doesn’t know whether this conflicts with WO-8. Git gave no clear answer.'], why)
+  }
+  for (const wait of ['branch_moved', 'not_fetched'] as const) assert.deepEqual(left(orderOf(7, [], {}, { wait })), ['Not compared with WO-8 yet.'], wait)
+})
+
+test('a build that can’t be compared again promises no new comparison and never says that somebody left', () => {
+  const gone = { wait: 'not_by_itself' as FitsWait }
+  const left = (own: object, ...others: object[]) => shown(facts([orderOf(7, [], {}, own), ...others.map((one, i) => orderOf(8 + i, [], {}, one))]))?.left
+  assert.deepEqual(left(gone, {}), ['Can’t compare with WO-8 any more.'])
+  assert.deepEqual(left({}, gone), ['Can’t compare with WO-8 any more.'])
+  assert.deepEqual(left({}, gone, gone, {}), ['Can’t compare with WO-8 and WO-9 any more.', 'Not compared with WO-10 yet.'])
 })

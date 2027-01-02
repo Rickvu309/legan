@@ -1,10 +1,10 @@
-import { cut, type AccountId, type FileId, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
+import { cut, parseId, type AccountId, type Db, type FileId, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import type { ActivityItem, Doc, Issue, Project } from '../../../../shared/index.ts'
 import type { DecksHandle } from '../decks/index.ts'
 import type { DocumentsHandle } from '../documents/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
-import type { WorkspaceHandle } from '../workspace/index.ts'
+import type { Reader as FileReader, WorkspaceHandle } from '../workspace/index.ts'
 import { closedParts, hiddenAmong, type Written } from './hidden.ts'
 import { createLinkIndex, LINK_FIELDS, madeAt, readableDocuments, workLine, type Links } from './links.ts'
 import { mark } from './marks.ts'
@@ -24,13 +24,13 @@ export type Shown = { text: string; outside: boolean; ownOnly?: boolean; usedWeb
 
 export type Reader = {
   find(accountId: AccountId, words: string): Promise<Shown>
-  read(accountId: AccountId, id: string, ask: { file: string | null; from: number }): Promise<Shown | null>
+  read(reader: FileReader, id: string, ask: { file: string | null; from: number }): Promise<Shown | null>
   named(tx: Queryable, accountId: AccountId, text: string): Promise<string[]>
   readonly unknownOrigin: string
   closedParts<W extends Written>(accountId: AccountId, written: readonly W[]): Promise<(one: W, id: string) => boolean>
 }
 
-export type ReaderDeps = { db: Queryable; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments' | 'closedRefs' | 'unknownOrigin' | 'oldLinks' | 'madeAgainAt'>; documents: Pick<DocumentsHandle, 'markdown' | 'unjudged' | 'usedWeb' | 'markedProposal'>; decks: Pick<DecksHandle, 'outline'>; files: Pick<FilesHandle, 'text' | 'limits'>; work: Pick<RunsHandle, 'cleanSessions' | 'closedRuns' | 'givenTo' | 'latest' | 'newestOn' | 'usedWeb'> }
+export type ReaderDeps = { db: Pick<Db, 'query' | 'tx'>; records: Pick<WorkspaceHandle, 'projectSource' | 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments' | 'closedRefs' | 'unknownOrigin' | 'oldLinks' | 'madeAgainAt'>; documents: Pick<DocumentsHandle, 'markdown' | 'unjudged' | 'usedWeb' | 'markedProposal'>; decks: Pick<DecksHandle, 'outline'>; files: Pick<FilesHandle, 'text' | 'limits' | 'openIn'>; work: Pick<RunsHandle, 'cleanSessions' | 'closedRuns' | 'givenTo' | 'latest' | 'newestOn' | 'usedWeb'> }
 
 type Row = { id: string; what: string; state: string; title: string; at: string; outside: boolean; sample: boolean; links?: Links; given?: string[] }
 type Named = { id: string; name: string }
@@ -45,11 +45,11 @@ const fileLines = (files: readonly Named[]): string => files.map(file => `File $
 
 const text = (parts: readonly (string | null | undefined | false)[]): string => parts.filter(Boolean).join('\n\n')
 
-function openProject(project: Project, marked: boolean): Opened {
+function openProject(project: Project, source: string, marked: boolean): Opened {
   const attached = filesOf(project.files)
   const listed = project.files ?? []
   return {
-    given: [project.id],
+    given: [source],
     outside: listed.some(file => file.text || file.excerpt?.length) || marked,
     files: attached,
     hasAttached: attached.length > 0,
@@ -58,6 +58,7 @@ function openProject(project: Project, marked: boolean): Opened {
 }
 
 export function createReader({ db, records, documents, decks, files, work }: ReaderDeps): Reader {
+  const openFiles = (reader: FileReader, ids: string[]) => ids.length ? db.tx(tx => files.openIn(tx, reader, ids as FileId[])) : new Set<FileId>()
   const isOutside = (record: object): boolean => records.isOutside(record as Record<string, unknown>)
   const own = async <T>(accountId: AccountId, collection: string, options: { ids?: string[]; fields?: string[]; issue?: string; tx?: Tx } = {}): Promise<(T & { id: string })[]> =>
     (await records.list(accountId, collection, options)).flatMap(({ id, data }) => (data ? [{ ...(data as T), id }] : []))
@@ -82,7 +83,8 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
     return { run: run.id, text: `${NEWEST} ${endedText(run)}`, outside: reasonOf(run) !== '', given: [...about.issues, ...about.documents, ...given] }
   }
 
-  async function openIssue(accountId: AccountId, issue: Issue): Promise<Opened> {
+  async function openIssue(reader: FileReader, issue: Issue): Promise<Opened> {
+    const accountId = reader.workspace
     const placed = (await own<ActivityItem>(accountId, 'activity', { issue: issue.id, fields: ['issue', 'kind', 'who', 'at', 'document', 'run'] })).filter(entry => entry.issue === issue.id && entry.kind === 'comment')
     const hidden = await hiddenAmong(records, accountId, [issue.document ?? [], placed.flatMap(entry => entry.document ?? [])].flat())
     const [old, closed, end] = await Promise.all([
@@ -95,16 +97,20 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
     const readable = placed.filter(entry => !unread.has(entry.id) && !(entry.document && hidden.has(entry.document)) && (entry.who !== LEGAN || isMadeFromOpen(entry))).map(entry => entry.id)
     const comments = readable.length ? (await own<ActivityItem>(accountId, 'activity', { ids: readable })).toSorted((a, b) => (a.at ?? '').localeCompare(b.at ?? '')).map(comment => (isMadeFromOpen(comment) ? comment : { ...comment, replies: comment.replies?.filter(({ who }) => who !== LEGAN) })) : []
     const shown = comments.slice(-COMMENTS)
-    const attached = [...filesOf(issue.files), ...shown.flatMap(comment => [comment, ...(comment.replies ?? [])]).flatMap(said => filesOf(said.attach))]
+    const listed = [...filesOf(issue.files), ...shown.flatMap(comment => [comment, ...(comment.replies ?? [])]).flatMap(said => filesOf(said.attach))]
     const made = shown.filter(comment => comment.who === LEGAN && isMadeFromOpen(comment) && comment.attach?.length)
     const clean = await work.cleanSessions(accountId, made.flatMap(comment => comment.session ?? []))
-    const results = made.flatMap(comment => (comment.session && clean.has(comment.session) ? filesOf(comment.attach) : []))
     const document = issue.document && !hidden.has(issue.document) ? [issue.document] : []
     const ran = shown.flatMap(comment => (isMadeFromOpen(comment) ? comment.run ?? [] : []))
+    const given = [issue.id, ...document, ...shown.flatMap(comment => comment.document ?? []), ...(ran.length ? await work.givenTo(accountId, ran) : []), ...(end?.given ?? [])]
+    const allowed = await openFiles(reader, listed.map(file => file.id))
+    const isOpen = (file: Named) => allowed.has(file.id as FileId)
+    const attached = listed.filter(isOpen)
+    const results = made.flatMap(comment => (comment.session && clean.has(comment.session) ? filesOf(comment.attach).filter(isOpen) : []))
     return {
       description: !!issue.description?.trim(),
       runs: [...new Set([...ran, ...(end?.run ? [end.run] : [])])],
-      given: [issue.id, ...document, ...shown.flatMap(comment => comment.document ?? []), ...(ran.length ? await work.givenTo(accountId, ran) : []), ...(end?.given ?? [])],
+      given,
       outside: isOutside(issue) || comments.some(isOutside) || end?.outside === true,
       files: attached,
       hasAttached: attached.length > results.length,
@@ -121,13 +127,18 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
     }
   }
 
-  async function open(accountId: AccountId, id: string): Promise<Opened | null> {
+  async function open(reader: FileReader, id: string): Promise<Opened | null> {
+    const accountId = reader.workspace
     const [issue] = await issuesOf(accountId, { ids: [id] })
-    if (issue) return openIssue(accountId, issue)
+    if (issue) return openIssue(reader, issue)
     const [found] = await ownDocuments(accountId, [id])
     if (found) return { document: found.doc.id, given: [found.doc.id], files: [], hasAttached: false, outside: found.outside, text: text([`${found.doc.id} | ${found.doc.sample ? 'sample document' : 'document'}\n${found.doc.title}`, await wordsOfDocument(accountId, found.doc)]) }
     const [project] = await own<Project>(accountId, 'projects', { ids: [id] })
-    return project ? openProject(project, isOutside(project)) : null
+    if (!project) return null
+    const listed = (project.files ?? []).map(file => ({ file, fileId: file.fileId ?? parseId('file', file.id) }))
+    const allowed = await openFiles(reader, listed.flatMap(({ fileId }) => fileId ?? []))
+    const visible = listed.flatMap(({ file, fileId }) => (fileId === null || allowed.has(fileId as FileId) ? [file] : []))
+    return openProject({ ...project, files: visible }, records.projectSource(project.id), isOutside(project))
   }
 
   return {
@@ -155,14 +166,14 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
       return { text: `${onlySamples ? `Nothing of the person’s own has all these words in its title or id. ${MAY_BE} Only samples have them. ` : ''}${found.length > ROWS ? `${found.length} found. These are the first ${ROWS}, newest first.` : `${found.length} found, newest first.`}${shown.some(row => row.sample) ? ` ${SAMPLES}` : ''}\n${mark('the person’s work', lines.join('\n'))}`, outside: shown.some(row => row.outside), given: [...new Set(shown.flatMap(row => [row.id, ...(row.given ?? [])]))] }
     },
 
-    async read(accountId, id, { file, from }) {
-      const opened = await open(accountId, id)
+    async read(reader, id, { file, from }) {
+      const opened = await open(reader, id)
       if (!opened) return null
       let { text: words, outside } = opened
       let isDamaged = false
       if (file !== null) {
-        const read = opened.files.some(one => one.id === file) ? await files.text(accountId, file as FileId, { until: AbortSignal.timeout(files.limits.answerMs) }) : null
-        if (!read) return null
+        const read = opened.files.some(one => one.id === file) ? await files.text(reader.workspace, file as FileId, { until: AbortSignal.timeout(files.limits.answerMs) }) : null
+        if (!read || !(await openFiles(reader, [file])).has(file as FileId)) return null
         const waits = read.reading ? 'Legan is still reading this file. Open it again in a moment.' : 'Legan could not read this file right now. It will try again.'
         const none = read.status === 'waiting' ? waits : 'No text could be read from this file.'
         words = read.lines.map(line => line.text).join('\n') || none
@@ -173,9 +184,9 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
       const part = cut(words.slice(from), PART_CHARS)
       const next = from + part.length
       const usedWeb = opened.document
-        ? (await documents.usedWeb(accountId, [opened.document])).get(opened.document) === true
-        : (file === null && opened.description && await documents.markedProposal(accountId, id)) ||
-          (!!opened.runs?.length && [...(await work.usedWeb(accountId, opened.runs as RunId[])).values()].includes(true))
+        ? (await documents.usedWeb(reader.workspace, [opened.document])).get(opened.document) === true
+        : (file === null && opened.description && await documents.markedProposal(reader.workspace, id)) ||
+          (!!opened.runs?.length && [...(await work.usedWeb(reader.workspace, opened.runs as RunId[])).values()].includes(true))
       return { text: [isDamaged && '[A part of this file could not be read, so this text is not complete.]', mark(`${id}${file === null ? '' : ` ${file}`}`, part), next < words.length && `[Cut here, after ${next} of ${words.length} characters. Ask again with from ${next} for more.]`].filter(Boolean).join('\n'), outside, usedWeb, ownOnly: !outside && !opened.hasAttached, given: opened.given, ...(opened.document && { opened: [opened.document] }) }
     },
 

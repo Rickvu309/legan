@@ -25,8 +25,9 @@ export type { LockKind, LocksTaken } from './locks.ts'
 export { fixedClock, type FixedClock } from '../clock.ts'
 export { memoryMail, type MemoryMail } from '../mail.ts'
 export { inThisOrder, untilWaiting } from './holding.ts'
+export { deadlocksIn, meetAtWrite } from './meeting.ts'
 export { assertLinearWork } from './work.ts'
-export { countAccount, emptyRows, eraseAccount, keptTables, ownsAddress, type EraseOptions } from '../erase.ts'
+export { countAccount, emptyRows, eraseAccount, keptTables, ownsAddress, rehearseAccount, type EraseOptions } from '../erase.ts'
 
 export const TEST_SITE_ORIGIN = 'https://legan.test'
 export const TEST_TASK_ORIGIN = 'https://task.legan.test'
@@ -197,11 +198,13 @@ async function createDatabase(admin: pg.Pool, database: string, template?: strin
   }
 }
 
+const historyGuard = readFileSync(new URL('./historyGuard.sql', import.meta.url), 'utf8')
+
 const MIGRATION_FILE = /^\d{3}_[a-z0-9_]+\.sql$/
 
 function migrationFingerprint(modules: readonly Module[]): string | null {
   const names = new Set(['platform'])
-  const parts: string[] = []
+  const parts: string[] = [historyGuard]
   for (const mod of modules) {
     if (names.has(mod.name)) return null
     names.add(mod.name)
@@ -222,6 +225,7 @@ async function fillTemplate(s: Server, name: string, modules: readonly Module[])
   const db = createDb(new Secret(s.url(name)), log, { max: 2, connectMs: TEST_CONNECT_MS })
   try {
     await migrate(db, modules)
+    await db.query(historyGuard)
   } finally {
     await db.close()
   }
@@ -289,7 +293,7 @@ const PLAIN_KEY = /^(?:[\w.:-]|<legan\.[0-9a-f]{32}@in\.legan\.app>)+$/
 
 const checkKey = (topic: string, key: string) => assert.match(key, PLAIN_KEY, `A key of ${topic} is made of something else than ids, numbers and days`)
 
-export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; every?: Platform['every']; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; officeOrigin?: string; addresses?: Pick<Config, 'taskOrigin' | 'apps' | 'ownOrigins'>; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']>; bot?: Partial<Config['bot']>; router?: boolean; runnerHost?: Config['runnerHost']; grokBuild?: 'open'; ownSourcesFor?: Partial<Config['ownSourcesFor']>; hub?: Partial<Config['hub']>; mcp?: Partial<Config['mcp']>; subagents?: Partial<Pick<Config['subagents'], 'mode' | 'accounts'>>; limitHold?: ReadonlySet<string> }
+export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; every?: Platform['every']; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; officeOrigin?: string; addresses?: Pick<Config, 'taskOrigin' | 'apps' | 'ownOrigins'>; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']>; bot?: Partial<Config['bot']>; router?: boolean; messagesNow?: boolean; runnerHost?: Config['runnerHost']; grokBuild?: 'open'; codexOutside?: 'open'; ownSourcesFor?: Partial<Config['ownSourcesFor']>; hub?: Partial<Config['hub']>; mcp?: Partial<Config['mcp']>; subagents?: Partial<Pick<Config['subagents'], 'mode' | 'accounts'>>; limitHold?: ReadonlySet<string> }
 
 async function openPlatform(options: TestPlatformOptions, template?: string): Promise<TestPlatform> {
   open++
@@ -327,6 +331,8 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     apps,
     ownOrigins: [TEST_SITE_ORIGIN, ...Object.values(apps)],
     ...options.addresses,
+    invitesOpenFor: new Set(),
+    factoryMembersFor: new Set(),
     factoryBuilders: builders,
     factoryLimitHold: options.limitHold ?? new Set(),
     windowsTries,
@@ -348,9 +354,11 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
       ...options.channels,
     },
     router: options.router ?? true,
+    messagesNow: options.messagesNow ?? false,
     runnerHost: options.runnerHost ?? null,
     bot: { thread: 'off', accounts: new Set(), notices: true, ...options.bot },
     openAgents: options.grokBuild === 'open' ? async () => () => true : loadConfig({ DATABASE_URL: 'unused', SITE_ORIGIN: TEST_SITE_ORIGIN }).openAgents,
+    outsideTextFor: options.codexOutside === 'open' ? () => () => true : loadConfig({ DATABASE_URL: 'unused', SITE_ORIGIN: TEST_SITE_ORIGIN }).outsideTextFor,
     ownSourcesFor: { mode: 'on', accounts: new Set(), ...options.ownSourcesFor },
     decks: { on: true, working: 2, awake: 8, memoryMb: 700, togetherMb: 1_940, ...options.decks },
     hub: { mode: 'off', accounts: new Set(), ...options.hub },
@@ -364,6 +372,15 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
   const logs: Array<Record<string, unknown>> = []
   const log = createLog({ level: 'debug', now: clock.now, write: line => void logs.push(JSON.parse(line) as Record<string, unknown>) })
   const { db, sideBySide } = watchTransactions(createDb(config.databaseUrl, log, { connectMs: TEST_CONNECT_MS }))
+  const transaction = db.tx
+  db.tx = (work, limits) => {
+    if (limits?.work !== 'migrations') return transaction(work, limits)
+    return transaction(async tx => {
+      const result = await work(tx)
+      await tx.query(historyGuard)
+      return result
+    }, limits)
+  }
   const real = createOutbox({ db, clock, log })
   const outbox: typeof real = {
     ...real,

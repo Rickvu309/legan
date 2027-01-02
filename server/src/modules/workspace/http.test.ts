@@ -6,31 +6,25 @@ import { serve } from '@hono/node-server'
 import { createApp, migrate, Secret, type AccountId, type Module } from '../../platform/index.ts'
 import { testPlatform, TEST_SITE_ORIGIN, TEST_TASK_ORIGIN } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
+import { membersFor } from '../identity/testing/members.ts'
 import { changeStream } from './stream.ts'
 import { workspace, type Change, type MutationResult, type WorkspaceHandle } from './index.ts'
 
 async function boot(database?: string) {
   const platform = await testPlatform(database ? { database } : {})
   if (!database) await migrate(platform.db, [identity, workspace])
-  const members = new Map<AccountId, AccountId>()
   const probe: { ws?: WorkspaceHandle } = {}
   const probeModule: Module = {
     name: 'probe',
     migrations: new URL('./migrations/', import.meta.url),
     start(_platform, use) {
       probe.ws = use(workspace)
-      const auth = use(identity)
-      const read = auth.requireReader
-      auth.requireReader = async c => {
-        const who = await read(c)
-        return { ...who, workspace: members.get(who.person) ?? who.workspace }
-      }
       return {}
     },
   }
   const app = createApp([identity, workspace, probeModule], platform)
   if (!probe.ws) throw new Error('no handle')
-  return { app, platform, ws: probe.ws, members }
+  return { app, platform, ws: probe.ws }
 }
 
 const main = await boot()
@@ -89,7 +83,7 @@ function reader(body: ReadableStream<Uint8Array>) {
 
 const json = (headers: Record<string, string>, body: unknown) => ({ method: 'POST', headers, body: JSON.stringify(body) })
 let n = 0
-const put = (collection: string, id: string, data: Record<string, unknown>) => ({ mutationId: `h-${++n}-${Date.now()}`, collection, id, op: 'put', data })
+const put = (collection: string, id: string, data: Record<string, unknown>) => ({ mutationId: `h-${++n}-${Date.now()}`, collection, id, op: 'put' as const, data })
 
 async function send(headers: Record<string, string>, mutations: unknown[]): Promise<MutationResult[]> {
   const res = await app.request('/api/sync/mutations', json(headers, { mutations }))
@@ -173,15 +167,13 @@ test('the stream replays from the cursor, then follows, with the right headers a
 test('a stream asks for the reader’s newest number until it is ready', async () => {
   const a = await testSignIn(app, platform)
   const reads: boolean[] = []
-  const stream = reader(changeStream({
-    subscribe: main.ws.subscribe,
-    async changesSince(...args) {
-      const page = await main.ws.changesSince(...args)
-      assert.equal(page.resync, false)
-      reads.push(page.visibleSeq !== undefined)
-      return page
-    },
-  }, a.accountId, 0, { shutdown: platform.shutdown }, platform.log, a.accountId))
+  const stream = reader(changeStream(main.ws.subscribe, a.accountId, 0, { shutdown: platform.shutdown }, platform.log, async (cursor, visibleSeq) => {
+    assert.ok(typeof cursor === 'number')
+    const page = await main.ws.changesSince(a.accountId, cursor, { person: a.accountId, visibleSeq })
+    assert.equal(page.resync, false)
+    reads.push(page.visibleSeq !== undefined)
+    return page
+  }))
   try {
     await stream.until(() => stream.events.some(e => e.event === 'ready'))
     assert.deepEqual(reads, [true])
@@ -568,12 +560,47 @@ test('a server without a signing key answers every snapshot request with a new s
   assert.equal(response.headers.get('etag'), null)
 })
 
-for (const collection of ['computers', 'agentAccounts', 'aiSources', 'hubs', 'hubUses']) {
+type SignedIn = Awaited<ReturnType<typeof testSignIn>>
+let several = false
+
+async function together(a: SignedIn, b: SignedIn) {
+  const people = membersFor(platform.db, a.accountId)
+  if (!several) await people.allowSeveral()
+  several = true
+  assert.equal((await app.request('/api/auth/workspace', json(a.headers, { name: 'Studio ' + ++n }))).status, 201)
+  await people.join(b.accountId, 'Member')
+  Object.assign(b.headers, { 'x-legan-workspace': a.accountId })
+  return people
+}
+
+async function sharedPage(who: SignedIn, server = main, tag = '*') {
+  const response = await server.app.request('/api/sync/snapshot', { headers: { ...who.headers, 'if-none-match': tag } })
+  assert.equal(response.status, 200)
+  assert.equal(response.headers.get('etag'), null)
+  const body = await response.json() as { seq: string; records: { id: string }[] }
+  assert.equal(typeof body.seq, 'string')
+  return body
+}
+
+async function replay(who: SignedIn, position: string, server = main) {
+  const response = await server.app.request('/api/sync/stream?after=' + position, { headers: who.headers })
+  assert.equal(response.status, 200)
+  const stream = reader(response.body!)
+  try {
+    await stream.until(() => stream.events.some(e => e.event === 'ready' || e.event === 'resync'))
+    return stream.events.filter(e => !e.comment && e.event !== 'message')
+  } finally {
+    await stream.cancel()
+  }
+}
+
+for (const collection of ['computers', 'agentAccounts', 'aiSources', 'hubs', 'hubUses', 'hubPlans']) {
   test(`each person sees their own changes to ${collection} through deletion`, async t => {
     const a = await testSignIn(app, platform)
     const b = await testSignIn(app, platform)
-    main.members.set(b.accountId, a.accountId)
+    await together(a, b)
     platform.config.edgeSecret = new Secret('test-key')
+    const cursors = [await sharedPage(a), await sharedPage(b)]
     t.after(() => { platform.config.edgeSecret = null })
     main.ws.policy(collection, { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
     const write = async (id: string, person: AccountId, op: 'put' | 'delete' = 'put') => {
@@ -581,36 +608,25 @@ for (const collection of ['computers', 'agentAccounts', 'aiSources', 'hubs', 'hu
       assert.ok(result?.status === 'applied')
       return result.seq
     }
-    const load = (who: typeof a, tag = '', query = '') => app.request('/api/sync/snapshot' + query, { headers: { ...who.headers, 'if-none-match': tag } })
-    const list = async (who: typeof a, ids: string[], seq: number) => {
-      const response = await load(who)
-      const body = await response.json() as { seq: number; records: { id: string }[] }
-      assert.deepEqual([body.records.map(r => r.id), body.seq], [ids, seq])
-      const tag = response.headers.get('etag')
-      assert.ok(tag && !tag.includes(who.accountId))
-      return tag
-    }
-    const first = await write('first', a.accountId)
-    const tag = await list(a, ['first'], first)
-    const next = await write('second', b.accountId)
-    const other = await list(b, ['second'], next)
-    assert.equal((await load(a, tag)).status, 304)
-    assert.equal((await load(a, `W/"${first}"`)).status, 304)
-    assert.equal((await load(b, tag)).status, 200)
-    assert.equal((await load(b, '*')).status, 200)
-    assert.equal((await load(b, '', '?after=' + next)).status, 200)
-    const last = await write('first', a.accountId, 'delete')
-    assert.equal((await load(b, other)).status, 304)
-    await list(a, [], last)
-    const end = await write('second', b.accountId, 'delete')
-    for (const [who, ids, seq] of [[a, [first, last], last], [b, [next, end], end]] as const) {
-      const stream = reader((await app.request('/api/sync/stream?after=0', { headers: who.headers })).body!)
-      try {
-        await stream.until(() => stream.events.some(e => e.event === 'ready'))
-        assert.deepEqual(stream.changes().map(c => c.seq), ids)
-        assert.equal(stream.events.find(e => e.event === 'ready')?.data, JSON.stringify({ seq }))
-      } finally {
-        await stream.cancel()
+    await write('first', a.accountId)
+    const tag = await sharedPage(a)
+    assert.deepEqual(tag.records.map(r => r.id), ['first'])
+    await write('second', b.accountId)
+    assert.deepEqual((await sharedPage(b, main, tag.seq)).records.map(r => r.id), ['second'])
+    assert.deepEqual((await sharedPage(a)).records.map(r => r.id), ['first'])
+    await write('first', a.accountId, 'delete')
+    assert.deepEqual((await sharedPage(a)).records, [])
+    assert.deepEqual((await sharedPage(b)).records.map(r => r.id), ['second'])
+    await write('second', b.accountId, 'delete')
+    for (const [who, id, cursor] of [[a, 'first', cursors[0]!], [b, 'second', cursors[1]!]] as const) {
+      const events = await replay(who, cursor.seq)
+      assert.deepEqual(events.map(e => e.event), ['change', 'change', 'ready'])
+      const changes = events.slice(0, 2).map(e => JSON.parse(e.data!))
+      assert.deepEqual(changes.map(c => [c.id, c.deleted]), [[id, false], [id, true]])
+      for (const event of events) {
+        const { seq } = JSON.parse(event.data!)
+        assert.equal(typeof seq, 'string')
+        if (event.event === 'change') assert.equal(event.id, seq)
       }
     }
   })
@@ -619,39 +635,63 @@ for (const collection of ['computers', 'agentAccounts', 'aiSources', 'hubs', 'hu
 test('a computer record belongs to the workspace owner by default', async () => {
   const a = await testSignIn(app, platform)
   const b = await testSignIn(app, platform)
-  main.members.set(b.accountId, a.accountId)
+  await together(a, b)
   await platform.db.query("insert into workspace_records (account_id, collection, id, data, rev) values ($1, 'computers', 'old', '{}', 1)", [a.accountId])
   await platform.db.query("insert into workspace_changes (account_id, collection, id, op, data, rev, origin, mutation_id, created_at) values ($1, 'computers', 'old', 'put', '{}', 1, 'server:machines', 'machines:old', now())", [a.accountId])
   for (const who of [a, b]) {
     const response = await app.request('/api/sync/snapshot', { headers: who.headers })
     const snapshot = await response.json() as { records: unknown[]; seq: number }
     assert.equal(snapshot.records.length, who === a ? 1 : 0)
-    assert.equal(snapshot.seq > 0, who === a)
+    assert.equal(typeof snapshot.seq, 'string')
   }
 })
 
-test('two people at the same revision each have their own snapshot validator', async t => {
+test('a shared cursor works on another server and after a restart with the same secret', async t => {
   const a = await testSignIn(app, platform)
   const b = await testSignIn(app, platform)
-  main.members.set(b.accountId, a.accountId)
+  await together(a, b)
   platform.config.edgeSecret = new Secret('test-key')
   t.after(() => { platform.config.edgeSecret = null })
-  await send(a.headers, [put('projects', 'shared', { name: 'Shared' })])
-  const load = (who: typeof a, tag = '', query = '') => app.request('/api/sync/snapshot' + query, { headers: { ...who.headers, 'if-none-match': tag } })
-  const first = await load(a)
-  const second = await load(b)
-  const { seq } = await first.json() as { seq: number }
-  assert.equal((await second.json() as { seq: number }).seq, seq)
-  const one = first.headers.get('etag')
-  const two = second.headers.get('etag')
-  assert.ok(one && two && one !== two)
-  assert.equal((await load(a, two)).status, 200)
-  assert.equal((await load(b, one)).status, 200)
-  assert.equal((await load(b, two)).status, 304)
-  assert.equal((await load(b, `W/"${seq}"`)).status, 200)
-  for (const value of ['broken', String(seq), String(seq + 1)]) assert.equal((await load(b, '', '?after=' + value)).status, 200)
-  platform.config.edgeSecret = new Secret('another-key')
-  assert.equal((await load(b, two)).status, 200)
+  const { seq } = await sharedPage(b)
+  await send(a.headers, [put('issues', 'shared', { title: 'Shared', team: null })])
+  for (const key of ['test-key', 'test-key', 'changed-key']) {
+    const other = await boot(platform.database)
+    try {
+      other.platform.config.edgeSecret = new Secret(key)
+      const events = await replay(b, seq, other)
+      assert.deepEqual(events.map(event => event.event), key === 'test-key' ? ['change', 'ready'] : ['resync'])
+      if (key === 'test-key') {
+        assert.equal(JSON.parse(events[0]!.data!).id, 'shared')
+        assert.deepEqual((await replay(b, events[0]!.id!)).map(event => event.event), ['ready'])
+      }
+    } finally {
+      await other.platform.close()
+    }
+  }
+})
+
+const resync = async (who: SignedIn, cursor: string) => assert.deepEqual((await replay(who, cursor)).map(event => event.event), ['resync'])
+
+test('a cursor belongs to one reader, role, revision and membership', async () => {
+  const a = await testSignIn(app, platform)
+  const b = await testSignIn(app, platform)
+  const alone = await (await app.request('/api/sync/snapshot', { headers: a.headers })).json() as { seq: number }
+  assert.equal(typeof alone.seq, 'number')
+  const people = await together(a, b)
+  await resync(a, String(alone.seq))
+  const { seq } = await sharedPage(b)
+  await resync(a, seq)
+  for (const value of ['0', 'NaN', 'fresh', (seq[0] === 'A' ? 'B' : 'A') + seq.slice(1)]) await resync(b, value)
+  await people.setRole(b.accountId, 'Admin')
+  await resync(b, seq)
+  const admin = await sharedPage(b)
+  await main.ws.mutate(a.accountId, 'browser', [put('teams', 'north', { access: 'open', members: [] })])
+  await main.ws.mutate(a.accountId, 'browser', [put('teams', 'north', { access: 'invite', members: [] })])
+  await resync(b, admin.seq)
+  await people.leave(b.accountId)
+  await sharedPage(a)
+  assert.equal((await app.request('/api/sync/stream?after=' + admin.seq, { headers: b.headers })).status, 404)
+  assert.equal((await app.request('/api/sync/snapshot', { headers: b.headers })).status, 404)
 })
 
 for (const name of ['runs', 'channels', 'factory', 'machines', 'workspace', 'documents']) test(`a change from a page leaves server ids to ${name}`, async () => {

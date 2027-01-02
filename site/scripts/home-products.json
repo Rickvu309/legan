@@ -1,0 +1,50 @@
+{
+  "task": {
+    "label": "AI associate",
+    "title": "An AI associate<br>for your firm.",
+    "intro": "Legan turns email threads into client memos and drafts proposals in your firm’s own style.",
+    "icon": "<rect x=\"5\" y=\"3\" width=\"14\" height=\"18\" rx=\"2\"/><path d=\"M9 8h6M9 12h6M9 16h3\"/>",
+    "details": "Forward a client thread and ask for a one-page memo. Legan sends back a Word draft with the agreements, open questions and next steps. Compare revisions before you send it to your client.",
+    "path": "product/documents-and-decks",
+    "example": "Turn your analysis into clear advice for clients.",
+    "photo": "partners",
+    "layer": "writing",
+    "alt": "Silhouette of a business meeting in an Amsterdam office with cityscape view."
+  },
+  "bot": {
+    "label": "AI coworker across channels",
+    "title": "An AI coworker,<br>one message away.",
+    "intro": "Send a request by email or Telegram. Legan asks for any missing details and returns the work in the same thread.",
+    "icon": "<path d=\"M21 11c0 5-4 8-9 8-1.4 0-2.7-.2-4-.8L3 20l1.2-4.5A7.5 7.5 0 0 1 3 11c0-4.5 4-8 9-8s9 3.5 9 8Z\"/><path d=\"M8 10h8m-8 3h5\"/>",
+    "details": "Forward a message with a note about what you need. If two dates conflict, Legan can ask which one is right. Reply in the same thread. The draft comes back there and stays in your Legan workspace.",
+    "path": "channels/telegram",
+    "example": "Send a request. Get the result in the same thread.",
+    "photo": "mobile",
+    "layer": "chat",
+    "alt": "Professional man in a gray suit using his phone next to a luxury car."
+  },
+  "factory": {
+    "label": "AI product builder",
+    "title": "From brief to<br>working software.",
+    "intro": "Describe your product and approve the plan. AI agents build and test the software, then send you the code for review.",
+    "icon": "<path d=\"m12 2 10 5.5L12 13 2 7.5 12 2ZM2 12l10 5.5L22 12M2 16.5 12 22l10-5.5\"/>",
+    "details": "Describe how a feature should work. Approve a blueprint and assign the build to an agent on your computer. Inspect the changes and test results before opening a pull request.",
+    "path": "software-factory",
+    "example": "Take a feature from brief to code review.",
+    "photo": "developer",
+    "layer": "build",
+    "alt": "IT professional working on a computer in a modern office setting, focused on coding and tasks."
+  },
+  "router": {
+    "label": "AI subscriptions & compute",
+    "title": "Your firm’s AI,<br>under your control.",
+    "intro": "Choose which AI accounts and computers handle each kind of work. Track usage across your firm’s subscriptions.",
+    "icon": "<rect x=\"8.5\" y=\"2\" width=\"7\" height=\"6\" rx=\"1.25\"/><path d=\"M12 8v4m-7 4v-4h14v4\"/><rect x=\"2\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\"/><rect x=\"16\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\"/>",
+    "details": "Choose which account handles documents, messages or builds. See which computers can take work, pause a machine and check token usage by account and model. Subscriptions are billed by your AI provider.",
+    "path": "your-computer/claude-code-and-codex",
+    "example": "Track usage across the AI plans your firm pays for.",
+    "photo": "towers",
+    "layer": "usage",
+    "alt": "Skyscrapers with glowing windows create a vibrant nighttime cityscape."
+  }
+}

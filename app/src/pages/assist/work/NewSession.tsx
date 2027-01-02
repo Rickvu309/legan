@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type RefObject } from 'react'
 import type { AgentId } from '../../../../../shared/index.ts'
-import { Button, Composer, Icon, Inline, Menu, Panel, ResourceLink, StatusIcon, Tooltip, WorkSpinner, toast, useCut, usePopover } from '../../../design-system/index.ts'
-import { hrefTo, navigate } from '../../../lib/router.ts'
+import { Button, Composer, Icon, IconButton, LeganLogo, Menu, Panel, ResourceLink, StatusIcon, Tooltip, WorkSpinner, toast, useCut, usePopover } from '../../../design-system/index.ts'
+import { navigate, useRoute } from '../../../lib/router.ts'
+import { officeHome } from '../officeHome.ts'
 import { holdComposer } from './newChat.ts'
 import { update, useStore } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
@@ -9,24 +10,26 @@ import { newRun, patchRun } from '../runs.ts'
 import { MODELS } from '../data.ts'
 import { agentIssue, canAssign } from '../access.ts'
 import { useSources } from '../Sources.tsx'
+import { useMentions } from '../Mentions.tsx'
+import { useChatMentions } from '../otherChats.ts'
 import { WorkFiles } from '../workFiles.tsx'
 import { useKeptUploads } from '../keptUploads.ts'
-import { extrasOf, keepExtras, pickedSources, useKeptExtras } from '../keptExtras.ts'
+import { extrasOf, fromLegan, keepExtras, pickedSources, putDraft, useKeptExtras } from '../keptExtras.ts'
 import { COMPUTER_LINK, canStartWork, hostedRuns, sessionOfIssue, setSessionModel, startWork } from '../sessions.ts'
 import { moveToReply, useReplySending } from '../replies.ts'
 import { chosenModel, chooseAccount, moveAccount, moveWork, onListed, pickFor, pickWorkModel, runModel, sentModel, touched } from '../runModel.ts'
 import { isLive, latestRun } from '../../../lib/agent/agentSession.ts'
 import { waitingOf } from '../../../lib/waiting/waiting.ts'
 import { useDraft } from '../drafts.ts'
-import { placeFor, saidOnPage, sendReason, standInWords, unreadyAgent } from './sendReason.ts'
+import { sendReason, standInWords, unreadyAgent } from './sendReason.ts'
 import { useFileDrop } from '../fileDrop.ts'
-import { AGENTS, modelName, modelOf, modelShortName, modelsOf } from '../../../lib/agent/computer.ts'
-import { AccountLine } from '../AccountLine.tsx'
+import { AGENTS, isSharedComputer, modelName, modelOf, modelShortName, modelsOf } from '../../../lib/agent/computer.ts'
 import { useStandIn, useWorkPick, useWorkTarget } from '../workTarget.ts'
-import { OutsidePlace, useOutsideChoice } from '../outsideChoice.tsx'
+import { useOutsideChoice } from '../outsideChoice.tsx'
 import { startPick, type Touched } from '../pick.ts'
-import { computerSaid } from '../computerWords.ts'
-import { HomeHeading, HomeShelf } from './HomeShelf.tsx'
+import { SHARED_RUNS_BUILDS, computerSaid } from '../computerWords.ts'
+import { BeforeSending } from './BeforeSending.tsx'
+import { HomeHeading, HomeShelf, OFFICE_CARDS } from './HomeShelf.tsx'
 import { DockChip, ModelChip } from './ModelChip.tsx'
 import './home.css'
 
@@ -44,6 +47,8 @@ type ComputerProps = {
   onPick: (machine: string) => void
   onAdd: () => void
   chipRef?: RefObject<HTMLElement | null>
+  idle?: string
+  idleMark?: 'dashed'
 }
 
 export let sendOrigin: { x: number; y: number; at: number } | null = null
@@ -114,7 +119,7 @@ function useTabFold(chip: RefObject<HTMLElement | null>, on: boolean, tabs: numb
   return on && folded
 }
 
-function ComputerChip({ chosen, computers, synced, checking, onPick, onAdd, chipRef }: ComputerProps) {
+function ComputerChip({ chosen, computers, synced, checking, onPick, onAdd, chipRef, idle = 'Add computer', idleMark }: ComputerProps) {
   const menu = usePopover()
   const chip = useRef<HTMLElement>(null)
   const folded = useFolds(chip, !chosen)
@@ -128,26 +133,33 @@ function ComputerChip({ chosen, computers, synced, checking, onPick, onAdd, chip
   const state = !chosen ? null : checking ? 'checking' : offline ? 'offline' : null
   const pick = (c: Target['list'][number]) => { if (synced) onPick(c.id) }
   const said = chosen ? computerSaid(chosen, computers) : ''
-  const tip = chosen ? (cut ? said : '') : folded ? 'Add computer' : ''
+  const tip = chosen ? (cut ? said : '') : folded ? idle : ''
   const className = chosen ? 'as-computer' : 'as-computer is-add' + (folded ? ' is-folded' : '')
-  const label = chosen ? `Computer: ${said}${state ? `, ${state}` : ''}` : folded ? 'Add computer' : undefined
+  const label = chosen ? `Computer: ${said}${state ? `, ${state}` : ''}` : folded ? idle : undefined
   return <>
     <Tooltip label={tip}>
-      <Button ref={setRef} kind="ghost" size="sm" icon={chosen ? 'computer' : 'server'} className={className} aria-label={label}
+      <Button ref={setRef} kind="ghost" size="sm" icon={chosen ? 'computer' : idleMark === 'dashed' ? undefined : 'server'} className={className} aria-label={label}
         aria-haspopup={chosen ? 'menu' : undefined} aria-expanded={chosen ? menu.open : undefined} onClick={chosen ? menu.toggle : onAdd}>
         {chosen ? <>
           <span ref={nameRef} className="as-computer-name">{said}</span>
           {state && <span className="as-computer-dot" data-state={state} aria-hidden="true" />}
-        </> : <span className="as-computer-label">Add computer</span>}
+        </> : <>
+          {idleMark === 'dashed' && <span className="office-dashed" aria-hidden="true" />}
+          <span className="as-computer-label">{idle}</span>
+          {idleMark === 'dashed' && <Icon name="chevronDown" className="as-model-caret" />}
+        </>}
       </Button>
     </Tooltip>
     {chosen && menu.open && (
       <Menu anchor={menu.anchor} onClose={menu.close} label="Computer" align="start" width={240}
         items={[
-          ...computers.map(c => ({
+          ...computers.filter(c => !isSharedComputer(c)).map(c => ({
             id: c.id, label: c.name, icon: 'computer', radio: true, checked: c.id === chosen.id,
             trail: c.status === 'online' ? undefined : 'Offline', onSelect: () => pick(c),
           })),
+          ...(computers.some(isSharedComputer) ? [{ header: SHARED_RUNS_BUILDS }, ...computers.filter(isSharedComputer).map(c => ({
+            id: c.id, label: c.name, icon: 'computer', trail: 'Shared', disabled: true,
+          }))] : []),
           { separator: true },
           { id: 'add', label: 'Add computer…', icon: 'computerAdd', onSelect: onAdd },
         ]} />
@@ -165,6 +177,24 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   const agentSessions = useStore(s => s.agentSessions)
   const chats = useStore(s => s.runs)
   const agentRuns = useStore(s => s.agentRuns)
+  const [showExamples, setShowExamples] = useState(true)
+  const chatMenu = usePopover<HTMLButtonElement>()
+  const historyMenu = usePopover<HTMLButtonElement>()
+  const recentChats = useMemo(() => {
+    const seen = new Set<string>()
+    const items: { id: string; label: string }[] = []
+    for (const item of agentSessions) {
+      if (!item.title || seen.has(item.id) || items.length >= 8) continue
+      seen.add(item.id)
+      items.push({ id: item.id, label: item.title })
+    }
+    for (const item of chats) {
+      if (!item.title || seen.has(item.id) || items.length >= 8) continue
+      seen.add(item.id)
+      items.push({ id: item.id, label: item.title })
+    }
+    return items
+  }, [agentSessions, chats])
   const workspace = useMemo(
     () => ({ settings, people, session, teams, projects: allProjects, issues, agentSessions, runs: chats }),
     [settings, people, session, teams, allProjects, issues, agentSessions, chats],
@@ -199,6 +229,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   const issue = found && agentIssue(workspace, found) ? found : null
   const uploads = useKeptUploads('work')
   const wrap = useRef<HTMLDivElement>(null)
+  const field = useRef<HTMLTextAreaElement>(null)
   const zone = useRef<HTMLDivElement>(null)
   const computerChip = useRef<HTMLElement>(null)
   const modelSlot = useRef<HTMLSpanElement>(null)
@@ -240,6 +271,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   const startsBare = !!issue && (remote || code)
   const existing = startsBare ? sessionOfIssue(workspace, issue.id) : null
   const sending = useReplySending(existing)
+  const mention = useMentions(field, text, setText, useChatMentions(existing?.id))
   const busy = !!existing && (sending || isLive(latestRun(existing)))
   const waiting = busy ? waitingOf(latestRun(existing), agentRuns) : null
   const workProject = issue ? issue.project ?? null : project
@@ -290,13 +322,13 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   const blocked = !!reason?.blocked
   const standsIn = (remote || code) && !blocked && here.known && (own || !here.chooses) && !selected && !existing && agentIds.includes(runsWith) ? standInWords(runsWith, usualAgent, here) : null
   const { outside, listed } = useOutsideChoice(reason?.action === 'outside' ? refused?.reason : null)
-  const said = outside ? null : saidOnPage(reason, { busy, files: uploads.files })
   const chooseAgent = () => modelSlot.current?.querySelector('button')?.click()
+  const chooseThis = (pick: Touched & { source: string }) => {
+    setSelected(chooseAccount(pick, stored?.machine, agentsOn, listed, accounts))
+    focusText()
+  }
   const settle = () => {
-    if (outside) {
-      if (!outside.account) return navigate(COMPUTER_LINK)
-      return outside.choose(pick => { setSelected(chooseAccount(pick, stored?.machine, agentsOn, listed, accounts)); focusText() })
-    }
+    if (outside) return outside.account ? outside.choose(chooseThis) : navigate(COMPUTER_LINK)
     return reason?.action === 'choose' ? computerChip.current?.click() : reason?.action === 'agent' ? chooseAgent() : reason?.action === 'computers' ? navigate(COMPUTER_LINK) : addComputer()
   }
 
@@ -345,7 +377,8 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   }
 
   const start = (prompt: string) => {
-    setText(prompt)
+    fromLegan(prompt)
+    putDraft('work', prompt)
     requestAnimationFrame(() => {
       const input = wrap.current?.querySelector<HTMLTextAreaElement>('.composer-input')
       input?.focus()
@@ -387,11 +420,75 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
       onCreated={() => setIssueRound(n => n + 1)} />
   )
 
+  const beforeSending = (
+    <BeforeSending outside={outside} listed={listed} uses={remote || code ? uses : null} waiting={waits} reason={reason} busy={busy} files={uploads.files} standsIn={standsIn}
+      agent={selected?.agent ?? runsWith} selected={selected} onOutside={settle} onAccount={chooseThis} onAgent={chooseAgent} />
+  )
+
+  const route = useRoute()
+  const welcome = !issue && !writing && officeHome(route.query)
+  const placed = synced ? chosen : null
+  const chatItems = recentChats.length
+    ? recentChats.map(item => ({ id: item.id, label: item.label, icon: 'asChat', onSelect: () => navigate('/work/' + item.id) }))
+    : [{ id: 'none', label: 'No other chats', disabled: true }]
+  if (welcome) return (
+    <div className="office-work">
+      <Panel title={<>
+        <Button ref={chatMenu.ref} kind="ghost" className="office-chat" aria-haspopup="menu" aria-expanded={chatMenu.open} onClick={chatMenu.toggle}>
+          New chat
+          <Icon name="chevronDown" />
+        </Button>
+        {chatMenu.open && <Menu anchor={chatMenu.anchor} onClose={chatMenu.close} label="Chats" items={chatItems} />}
+      </>} bodyClassName="office-body" bodyRef={zone}>
+        <div className="office-col" ref={wrap} data-drop={dropping || undefined}>
+          <h1 className="sr-only">Welcome to Legan</h1>
+          <div className="office-mark" aria-hidden="true"><LeganLogo size={380} color="currentColor" /></div>
+          <Composer className="as-hero-composer" label="Message Legan" inputRef={field} assist={mention} rows={1} value={text} onChange={setText} onSubmit={send}
+            attachments={attachments} submitReason={reason?.text}
+            placeholder="What would you like to work on or ask about?"
+            enterSends submitting={blocked && !reason.action}
+            backgroundLabel={reason?.action ? undefined : 'Start without opening'}
+            submitLabel="Start chat"
+            footerLeft={<>
+              <ComputerChip chosen={placed} computers={computers} synced={synced} checking={checking} onPick={runOn} onAdd={addComputer} chipRef={computerChip} idle="No computer" idleMark="dashed" />
+              <span ref={modelSlot} className="as-model-slot" style={{ minWidth }}>{modelChip}</span>
+              {chosenProject && projectChip}
+            </>}
+            footerRight={tools} />
+          {beforeSending}
+          {!placed && <div className="office-acts"><Button kind="secondary" icon="code" onClick={addComputer}>Set up a computer</Button></div>}
+          {!text && showExamples && (
+            <section className="office-examples" aria-labelledby="office-examples-heading">
+              <div className="office-examples-head">
+                <h2 id="office-examples-heading">Get started with some examples</h2>
+                <IconButton icon="close" label="Dismiss examples" size="sm" onClick={() => setShowExamples(false)} />
+              </div>
+              <div className="office-cards">
+                {OFFICE_CARDS.map(card => (
+                  <Button key={card.title} kind="ghost" className="office-card" onClick={() => start(card.prompt)}>
+                    <Icon name={card.icon} />
+                    <span className="office-card-title">{card.title}</span>
+                    <span className="office-card-text">{card.text}</span>
+                  </Button>
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
+      </Panel>
+      <footer className="office-footer">
+        <Button kind="ghost" size="sm" icon="agent" onClick={() => actions.askLegan?.()}>Agent</Button>
+        <IconButton ref={historyMenu.ref} icon="clock" label="History" aria-haspopup="menu" aria-expanded={historyMenu.open} onClick={historyMenu.toggle} />
+        {historyMenu.open && <Menu anchor={historyMenu.anchor} onClose={historyMenu.close} label="History" items={chatItems} />}
+      </footer>
+    </div>
+  )
+
   return (
     <Panel bodyClassName="as-hero" bodyRef={zone}>
       <div className="as-hero-col" ref={wrap} data-drop={dropping || undefined}>
         <HomeHeading />
-        <Composer className="as-hero-composer" label="Message Legan" rows={1} modes={modes} mode={mode} onModeChange={pickMode} modesIconOnly={tabsFolded} modeTools={modeTools} value={text} onChange={setText} onSubmit={send}
+        <Composer className="as-hero-composer" label="Message Legan" inputRef={field} assist={mention} rows={1} modes={modes} mode={mode} onModeChange={pickMode} modesIconOnly={tabsFolded} modeTools={modeTools} value={text} onChange={setText} onSubmit={send}
           card={issueCard || undefined} attachments={attachments} submitReason={reason?.text}
           placeholder={busy ? `Draft a follow-up for ${issue!.id}` : existing ? `Continue ${issue!.id} (optional instructions)`
               : startsBare ? `Add instructions for ${issue!.id} (optional)`
@@ -401,18 +498,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
           submitLabel={busy ? 'Open chat' : existing ? 'Continue chat' : code ? 'Start coding' : 'Start chat'}
           footerLeft={<><span ref={modelSlot} className="as-model-slot" style={{ minWidth }}>{modelChip}</span>{projectChip}</>}
           footerRight={tools} />
-        {!writing && outside && <Inline wrap padding={2}>
-          <span>{outside.help ?? reason?.text}</span>
-          {outside.account ? <Button kind="primary" size="sm" onClick={settle}>{outside.chooseLabel}</Button> : <a href={hrefTo(COMPUTER_LINK)}>{outside.label}</a>}
-          <OutsidePlace place={outside.place} />
-        </Inline>}
-        {!writing && standsIn && <Inline wrap padding={2}><span role="status">{standsIn}</span></Inline>}
-        {!writing && said && <Inline wrap padding={2}>
-          <span>{said}</span>
-          {reason?.agents && <Button size="sm" onClick={chooseAgent}>Choose another agent</Button>}
-        </Inline>}
-        {!writing && selected && !outside && <OutsidePlace place={placeFor(listed.find(one => one.source === selected.source), listed)} />}
-        {(remote || code) && !writing && <AccountLine uses={uses} className="as-hero-uses" />}
+        {!writing && beforeSending}
         {!writing && !text && !issue && <HomeShelf onStart={start} />}
       </div>
     </Panel>

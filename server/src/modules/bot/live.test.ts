@@ -100,14 +100,28 @@ test('a page of one account opens no stream under another session', async t => {
 test('the state says if the conversation is on and what an answer waits for', async t => {
   const s = await chat(t)
   const state = async () => (await s.app.request('/api/bot/state', { headers: s.headers })).json()
-  assert.deepEqual(await state(), { account: s.accountId, on: true, until: 'a computer with Claude Code is connected in Router', answering: null })
+  assert.deepEqual(await state(), { account: s.accountId, on: true, until: 'a computer with Claude Code is connected in Router', answering: null, linesUp: true })
   const office = await s.computer('Office Mac', undefined, '1.0.0')
-  assert.deepEqual(await state(), { account: s.accountId, on: true, until: null, answering: null })
+  assert.deepEqual(await state(), { account: s.accountId, on: true, until: null, answering: null, linesUp: true })
   s.at(60 * 60_000)
-  assert.deepEqual(await state(), { account: s.accountId, on: true, until: 'Office Mac is on', answering: null })
+  assert.deepEqual(await state(), { account: s.accountId, on: true, until: 'Office Mac is on', answering: null, linesUp: true })
   await office.beat()
   const off = await chat(t, { bot: { thread: 'off' } })
-  assert.deepEqual(await (await off.app.request('/api/bot/state', { headers: off.headers })).json(), { account: off.accountId, on: false, until: null, answering: null })
+  assert.deepEqual(await (await off.app.request('/api/bot/state', { headers: off.headers })).json(), { account: off.accountId, on: false, until: null, answering: null, linesUp: true })
+})
+
+test('the state says that a workspace has sub-agents only where they and Router are on', async t => {
+  const s = await chat(t)
+  const { config } = s.platform
+  const told = async () => ((await (await s.app.request('/api/bot/state', { headers: s.headers })).json()) as { subagents?: boolean }).subagents
+  assert.equal(await told(), undefined)
+  config.subagents = { ...config.subagents, on: id => id === s.accountId }
+  const before = config.router
+  t.after(() => { config.router = before })
+  config.router = true
+  assert.equal(await told(), true)
+  config.router = false
+  assert.equal(await told(), undefined)
 })
 
 test('an open page hears a line of Legan without the ids of documents', async t => {

@@ -7,6 +7,7 @@ import { diffWords } from './docDiff.ts'
 import { nextNumber, numericColumns } from './docxText.ts'
 import './editorIcons.ts'
 import './Editor.css'
+import { useDesignView } from './DesignView.tsx'
 import { canOpen, linkedName } from './documentState.ts'
 import { RunText } from './HistoryParts.tsx'
 import { openLink } from './links.ts'
@@ -137,14 +138,15 @@ function LinkText({ block, state, mark, aside }: Drawn & { block: Extract<Block,
 }
 
 function CodeText({ block, state, mark, aside }: Drawn & { block: Extract<Block, { type: 'code' }> }) {
+  const { label, preview } = useDesignView(block.text)
   const runs: Run[] = [{ text: block.text }]
   return (
     <div className="ed-code ed-node" {...mark}>
-      <div className="ed-code-bar"><span className="ed-code-lang">Plaintext</span></div>
-      <div className="ed-code-body">
+      <div className="ed-code-bar">{label}</div>
+      {preview ?? <div className="ed-code-body">
         <div className="ed-code-gutter" aria-hidden="true">{block.text.split('\n').map((_, i) => <div key={i}>{i + 1}</div>)}</div>
         <div className="ws-b wx-code"><Words state={state} before={runs} after={runs} /></div>
-      </div>
+      </div>}
       {aside}
     </div>
   )

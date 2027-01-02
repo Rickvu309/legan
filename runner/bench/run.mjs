@@ -54,13 +54,13 @@ function csv(bytes) {
 
 const extraInputs = (count, mb) => Array.from({ length: count }, (_, i) => ({ path: `inputs/data-${i + 1}.csv`, bytes: csv(Math.round(mb * 1024 * 1024)) }))
 
-export async function benchOnce({ runnerDir, timelineName = 'document', speed = 1, inputs = 3, inputMb = 1, keep = false }) {
+export async function benchOnce({ runnerDir, timelineName = 'document', speed = 1, inputs = 3, inputMb = 1, keep = false, tools = null }) {
   const timelineFile = existsSync(timelineName) ? resolve(timelineName) : timelinePath(timelineName)
   const timeline = readTimeline(timelineFile)
   const scratch = mkdtempSync(join(tmpdir(), 'legan-bench-'))
   const home = join(scratch, 'home')
   const agentLog = join(scratch, 'agent.json')
-  const backend = await benchBackend()
+  const backend = await benchBackend({ tools })
   let child
   try {
     const { legan } = await import(pathToFileURL(join(runnerDir, 'home.mjs')).href)
@@ -90,6 +90,7 @@ export async function benchOnce({ runnerDir, timelineName = 'document', speed = 
     child.send({ type: 'report' })
     const { writes, marks, cpu: end, logs } = await report
     const start = marks.queue
+    if (!existsSync(agentLog)) throw new Error(`The agent never started: ${backend.events(run.id).at(-1)?.error ?? run.status}`)
     const agent = JSON.parse(readFileSync(agentLog, 'utf8'))
     const result = score({
       runnerStartAt, queuedAt: run.queuedAt, claimAt: run.claimAt, requests: backend.requests, events: backend.events(run.id), eventLines, endLine: eventLines.end,
@@ -122,7 +123,7 @@ export async function bench({ sides, runs, ...options }, progress = () => {}) {
   const results = Object.fromEntries(names.map(n => [n, []]))
   for (let i = 0; i < runs; i++) {
     for (const name of i % 2 ? names.toReversed() : names) {
-      const result = await (options.stack ? e2eRun : benchOnce)({ ...options, runnerDir: sides[name] })
+      const result = await (options.once ?? (options.stack ? e2eRun : benchOnce))({ ...options, runnerDir: sides[name] })
       results[name].push(result)
       progress(name, i, result)
     }
@@ -144,23 +145,30 @@ if (import.meta.main) {
       json: { type: 'boolean', default: false },
       keep: { type: 'boolean', default: false },
       e2e: { type: 'boolean', default: false },
+      tools: { type: 'string' },
+      subagents: { type: 'boolean', default: false },
     },
   })
+  if (values.tools && (values.e2e || !['up', 'refuses', 'silent'].includes(values.tools))) throw new Error('Give --tools up, --tools refuses or --tools silent, and not with --e2e.')
+  if (values.subagents && (values.e2e || values.tools)) throw new Error('Give --subagents without --e2e and --tools. It starts a server and two computers of its own.')
   const paired = values.before || values.after
   if (paired && !(values.before && values.after)) throw new Error('Give both --before <runner dir> and --after <runner dir>.')
   const sides = paired ? { before: resolve(values.before), after: resolve(values.after) } : { runner: resolve(values.runner) }
   const runs = Number(values.runs ?? (paired ? 5 : 1))
-  const options = { sides, runs, timelineName: values.timeline, speed: Number(values.speed), inputs: Number(values.inputs), inputMb: Number(values['input-mb'] ?? (values.e2e ? 0.5 : 1)), keep: values.keep }
+  const options = { sides, runs, timelineName: values.timeline, speed: Number(values.speed), inputs: Number(values.inputs), inputMb: Number(values['input-mb'] ?? (values.e2e ? 0.5 : 1)), keep: values.keep, tools: values.tools ?? null }
   const stack = values.e2e ? openStack(await stackUp()) : null
   if (stack) { await stack.ready(); options.stack = stack }
-  const rows = stack ? E2E_ROWS : ROWS
+  const team = values.subagents ? await import('./team.mjs') : null
+  if (team) Object.assign(options, { once: team.teamOnce, team: await team.openTeam() })
+  const rows = team ? team.TEAM_ROWS : stack ? E2E_ROWS : ROWS
   const load = loadavg()[0].toFixed(1)
-  const results = await bench(options, (name, i, r) => process.stderr.write(`run ${i + 1}/${runs} ${name}: ${r.status}, first step ${Math.round(r.firstStep ?? r.screenFirstStep ?? -1)} ms, done ${Math.round(r.sendToDone ?? r.screenDone ?? -1)} ms\n`))
+  const progress = (name, i, r) => process.stderr.write(team ? `run ${i + 1}/${runs} ${name}: started after ${r.firstStart} to ${r.lastStart} ms, went on after ${r.wakes} ms\n` : `run ${i + 1}/${runs} ${name}: ${r.status}, first step ${Math.round(r.firstStep ?? r.screenFirstStep ?? -1)} ms, done ${Math.round(r.sendToDone ?? r.screenDone ?? -1)} ms\n`)
+  const results = await bench(options, progress).finally(() => options.team?.close())
   const summary = Object.fromEntries(Object.entries(results).map(([n, r]) => [n, summarize(r, rows)]))
-  const meta = { mode: stack ? `e2e ${stack.site}` : 'fake backend', timeline: values.timeline, speed: options.speed, runs, inputs: `${options.inputs} × ${options.inputMb} MB`, loadAtStart: Number(load), node: process.version, sides }
+  const meta = { mode: team ? 'one chat with three sub-agents on two computers' : stack ? `e2e ${stack.site}` : 'fake backend', ...(!team && { timeline: values.timeline, speed: options.speed, inputs: `${options.inputs} × ${options.inputMb} MB` }), runs, loadAtStart: Number(load), node: process.version, sides }
   if (values.json) console.log(JSON.stringify({ meta, summary, runs: results }, null, 2))
   else {
-    console.log(`timeline ${meta.timeline} at ${meta.speed}x, ${runs} run(s) per side${paired ? ' alternating' : ''}, inputs ${meta.inputs}, load ${load}`)
+    console.log(team ? `${meta.mode}, ${runs} run(s) per side${paired ? ' alternating' : ''}, load ${load}` : `timeline ${meta.timeline} at ${meta.speed}x, ${runs} run(s) per side${paired ? ' alternating' : ''}, inputs ${meta.inputs}, load ${load}${values.tools ? `, tools of Legan: ${values.tools}` : ''}`)
     console.log(table(summary, rows))
   }
   stack?.close()

@@ -3,8 +3,9 @@ import type { ActivityItem, Issue, IssueFilter, IssueListPrefs, Team } from '../
 import { reviewIndex } from '../../lib/issueFields.ts'
 import { applyFilters, byDueDate, dueBounds, dueBucket, isClosed, type ReviewIndex } from './issueFilters.ts'
 import { STATUSES, PRIORITIES, formatDate } from '../../design-system/index.ts'
-import { update, useStore, type AppState } from '../../lib/store.ts'
+import { getState, update, useStore, type AppState } from '../../lib/store.ts'
 import { isSubscribed, setStatus, setPriority, setAssignee, setProject } from '../issue/lib.ts'
+import { may } from '../../lib/rights/rights.ts'
 
 type Prefs = Omit<IssueListPrefs, 'completed'> & { completed: IssueListPrefs['completed'] | boolean }
 type PrefsChange = Partial<Prefs> | ((cur: Prefs) => Partial<Prefs>)
@@ -30,7 +31,6 @@ type Compare = (a: Issue, b: Issue) => number
 type TreeRow = { issue: Issue; depth: number; last: boolean; parentTitle: string | undefined }
 type Setter = (ids: readonly string[], value: string | null) => void
 
-export const ME = 'mv'
 export { applyFilters, dueBounds, dueBucket, isClosed }
 
 export const GROUPINGS = [
@@ -329,12 +329,16 @@ export function activityGroups(list: readonly Issue[], latest: ReadonlyMap<strin
   return [...groups.values()].map(g => ({ ...g, count: g.items.length }))
 }
 
+export const shownTabs = <T extends { id: string }>(tabs: readonly T[], state = getState()): T[] =>
+  tabs.filter(tab => tab.id !== 'subscribed' || may('subscriptions', 'change', state))
+
 export function myIssuesFor(tab: string, issues: Issue[]): Issue[] {
+  const { me } = getState().session
   switch (tab) {
-    case 'created': return issues.filter(i => i.creator === ME)
-    case 'subscribed': return issues.filter(i => isSubscribed(i, ME))
-    case 'activity': return issues.filter(i => i.assignee === ME || i.creator === ME || isSubscribed(i, ME))
-    default: return issues.filter(i => i.assignee === ME)
+    case 'created': return issues.filter(i => i.creator === me)
+    case 'subscribed': return issues.filter(i => isSubscribed(i, me))
+    case 'activity': return issues.filter(i => i.assignee === me || i.creator === me || isSubscribed(i, me))
+    default: return issues.filter(i => i.assignee === me)
   }
 }
 export function teamIssuesFor(tab: string, issues: Issue[], teamId: string | null | undefined): Issue[] {

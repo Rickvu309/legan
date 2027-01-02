@@ -5,7 +5,10 @@ export async function secondIn({ platform: { db } }: { platform: Pick<Platform, 
   const { tx, query } = db
   const inside = new AsyncLocalStorage<true>()
   const second: string[] = []
-  db.tx = (run => tx.call(db, inner => inside.run(true, () => run(inner)))) as typeof db.tx
+  db.tx = ((run, limits) => {
+    if (inside.getStore()) second.push('a second transaction')
+    return tx.call(db, inner => inside.run(true, () => run(inner)), limits)
+  }) as typeof db.tx
   db.query = ((sql: string, params?: unknown[]) => {
     if (inside.getStore()) second.push(sql)
     return query.call(db, sql, params)

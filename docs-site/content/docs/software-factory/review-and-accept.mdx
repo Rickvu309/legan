@@ -20,6 +20,10 @@ On the work order, select **Review attempt 1**.
 | **Built from** | The blueprint and requirement revisions, the repository and the branch |
 | The changed files | The lines that were added or removed. If they are too large to send, the review says how many files it shows and where the rest is. On a narrow screen, select **Files** |
 
+## See what is new in a later attempt
+
+If a build went on from the code of an earlier attempt, you still see everything it changes in the default branch, because that is what you accept. Files that changed since that attempt say **New changes**, and **New since attempt 1** shows only those changes. If neither is there, the later attempt changed nothing more, or its computer no longer had the code of the earlier one. An older Legan on that computer doesn't show them either. Update it, and the next build does.
+
 ## Read what the agent says
 
 Everything under **Says the agent** is the agent's own words, and Legan hasn't checked them. They prove nothing by themselves, never count as passed, and never fill in your mark. The results that Legan measured stand under **Tests and checks**.
@@ -93,11 +97,18 @@ You can press until you decide. If you accept or ask for changes while the check
 <Step title="Select Request changes">
 Say what should change. The pull request shows it too, and on a public repository anyone can read it. The agent also gets the criteria you marked **Not met** or **Unclear**, and each check that didn't pass with the end of its log. You don't need to copy them.
 </Step>
+<Step title="Choose GitHub feedback if the pull request is open">
+Select **Read GitHub comments and failed checks**. The computer that delivered the work uses your GitHub sign-in. No agent starts. If a check or comment is missing, or someone added a commit, select **Read GitHub again**. This clears your choices.
+
+Read the text before you tick anything. It can include private information or instructions from strangers. The agent gets only the items you choose, quoted as evidence after your own note. You can leave the note blank if you choose an item. Legan deletes unchosen items when you read again or after a day, whichever comes first. It keeps a copy of the items you choose with your review, so edits on GitHub won't change it. It leaves these items out of the pull request.
+</Step>
 <Step title="Add more if it helps">
 **Keep a lesson** saves a short rule for later work orders in this project. **Change the requirement or blueprint** suggests new text for one of them. Legan keeps what you type in the review, also when you close the editor or reload the page. Say why it should change, and select **Add to the review** when the text is ready. Neither takes effect until you confirm it on the work order with **Keep** or **Accept change**. After **Accept change**, the work order still builds from the old revision. Approve the blueprint there, then select **Use it in WO-12**, with the key of your work order.
 </Step>
 <Step title="Select Request changes again">
 The work order shows **Changes requested**. Select **Build attempt 2** when you are ready.
+
+Under **GitHub items for this attempt**, tick each item as you check the work. These ticks last while the review is open. They don't affect acceptance or resolve anything on GitHub. If the instructions fill up, Legan takes the newest review first, comments before checks, and shows how many items it left out. The items go with retries until you accept the attempt.
 </Step>
 </Steps>
 
@@ -105,7 +116,7 @@ The work order shows **Changes requested**. Select **Build attempt 2** when you 
 
 Select **Accept**. If anything isn't proved, such as a check that didn't pass or a criterion you didn't judge, Legan lists it and asks once more. You can say why that's fine, then select **Accept anyway**. The list and your reason stay with the attempt.
 
-The work order now shows **Accepted, not delivered**. On the work order, each criterion shows how you judged it. Until you deliver it, you can still open the review and select **Request changes**.
+The work order now shows **Accepted, not delivered**. On the work order, each criterion shows how you judged it. Until you deliver it, you can still open the review and select **Request changes**. After it is delivered, **Request changes** is there while the pull request is open. Accepting again is not.
 
 You can review the newest attempt that finished. Earlier ones stay readable. If you built again and every later attempt failed, was stopped or lost contact, the work order offers the finished one beside **Build again**. Open it and select **Decide again** to accept it after all. If a later attempt lost contact, Legan says that accepting stops it.
 

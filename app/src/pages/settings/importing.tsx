@@ -3,6 +3,7 @@ import type { ImportField, Team } from '../../../../shared/index.ts'
 import { useStore, update, getState, type AppState } from '../../lib/store.ts'
 import { availableTeam } from '../../lib/teamState.ts'
 import { available } from '../../lib/available.ts'
+import { may } from '../../lib/rights/rights.ts'
 import { stamped, whenText } from '../../lib/when.ts'
 import { readImport } from '../../lib/importText/importText.ts'
 import { readCsv, guessAll, mapRows, importedIssues, needsOwner } from './importRows.ts'
@@ -24,7 +25,7 @@ type ImportDraft = NonNullable<AppState['importDraft']>
 
 function sampleDraft(source = 'CSV file'): ImportDraft {
   const { people, teams } = getState()
-  const email = people.find(p => p.id === 'ln')?.email || me().email
+  const email = people.find(p => p.id === 'ln')?.email || me().email || ''
   const team = teams.find(t => availableTeam(t) && t.id === 'cl') ?? teams.find(availableTeam)
   const miss = new Map(MISSING)
   const rows = Array.from({ length: 212 }, (_, i) => {
@@ -37,7 +38,7 @@ function sampleDraft(source = 'CSV file'): ImportDraft {
 export function ImportWorker() {
   const job = useStore(s => s.importJob)
   useEffect(() => {
-    if (job?.status !== 'running') return
+    if (job?.status !== 'running' || !may('importJob')) return
     const timer = setTimeout(() => {
       const state = getState()
       if (state.importJob !== job) return

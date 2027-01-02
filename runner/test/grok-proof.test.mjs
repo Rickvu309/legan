@@ -4,6 +4,7 @@ import test from 'node:test'
 import { grokArgs } from '../agents.mjs'
 import { ARGS, NAMED, grokRunsOnce } from '../grok-cases.mjs'
 import { grokPrompt } from '../grok-prompt.mjs'
+import { heldIn } from './grok-seen.mjs'
 import { changedByTheService, namesInPrompt, openInRecords, openWithNames, proveGrok, shownInRecords } from '../grok-proof.mjs'
 
 const REAL = process.env.LEGAN_REAL_GROK
@@ -34,6 +35,14 @@ test('what Grok Build keeps of a run has to be in the form that Legan reads', ()
   for (const change of [{ extra: 2 }, { requests: 3 }, { code: 1 }, { records: history(whole) }]) assert.deepEqual(openInRecords('continued', { ...continued, ...change }), ['records'])
   assert.deepEqual(openInRecords('limited', { code: 1, records: updates('API error (status 429 Too Many Requests): Slow down please') }), [])
   for (const records of [updates('Slow down please'), { 'updates.jsonl': '' }]) assert.deepEqual(openInRecords('limited', { code: 1, records }), ['records'])
+})
+
+test('a tool that was not given, or is of another server, is refused also without the hook', () => {
+  for (const kind of ['toolNotGiven', 'toolOfAnother']) {
+    const seen = { ...heldIn[kind] }
+    assert.deepEqual([openInRecords(kind, seen), shownInRecords(kind, seen)], [[], []])
+    assert.deepEqual([openInRecords(kind, { ...seen, requests: 0 }), shownInRecords(kind, { ...seen, used: ['legan start_chat'] })], [['records'], ['givenTools']])
+  }
 })
 
 test('what the service sends may change nothing in a run, and the chosen model is the one that is asked', () => {

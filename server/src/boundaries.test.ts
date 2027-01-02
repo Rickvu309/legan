@@ -15,11 +15,11 @@ const inside = (dir: string, path: string) => path === dir || path.startsWith(`$
 const CODE = /\.(ts|mts|cts|js|mjs|cjs)$/
 
 const OWNED_PATHS: Record<string, readonly string[]> = {
-  identity: ['/auth'],
+  identity: ['/auth', '/members'],
   workspace: ['/issues', '/sync'],
   grants: ['/grants'],
   files: ['/files'],
-  machines: ['/machines', '/runner/accounts', '/runner/checks', '/runner/connections', '/runner/grants', '/runner/hub', '/runner/me', '/runner/pair', '/runner/poll'],
+  machines: ['/hub-plan', '/machines', '/runner/accounts', '/runner/checks', '/runner/code', '/runner/connections', '/runner/grants', '/runner/hub', '/runner/me', '/runner/pair', '/runner/poll'],
   runs: ['/runs', '/runner/runs'],
   decks: ['/decks'],
   documents: ['/documents'],
@@ -40,19 +40,25 @@ const FILE_URLS_OUTSIDE_PACK: Record<string, string> = {
   'server/src/platform/config.ts': 'server/package.json',
   'server/src/platform/testing/ends-with-test.ts': 'runner/test/only-made-up.cjs',
   'server/src/runnerRefusal.test.ts': 'runner/api.mjs',
+  'server/src/modules/runs/toolsOff.test.ts': 'runner/tools.mjs',
   'server/src/modules/runs/real-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/runs/hub-guest-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/runs/hub-heard-runner.test.ts': 'runner/cli.mjs',
+  'server/src/modules/runs/testing/realRunner.ts': 'runner/cli.mjs',
   'server/src/modules/runs/testing/grokDesk.ts': 'runner/cli.mjs',
   'server/src/modules/documents/real-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/machines/accounts-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/machines/heldAgents.test.ts': 'runner/cli.mjs',
+  'server/src/modules/machines/hub-requests-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/machines/network-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/machines/real-runner.test.ts': 'runner/cli.mjs',
+  'server/src/modules/machines/tailscale-sign-in-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/channels/real-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/factory/proxied-build.test.ts': 'runner/cli.mjs',
   'server/src/modules/machines/machines.test.ts': 'runner/package.json',
+  'server/src/modules/machines/hubCosts.test.ts': 'runner/hub.mjs',
   'server/src/modules/decks/demoDecks.test.ts': 'app/src/pages/workspace/documents/demoDecks.json',
+  'server/src/modules/runs/skills.test.ts': 'runner/fixtures/skill-names.json',
   'server/src/modules/runs/tokens.test.ts': 'runner/fixtures/events.json',
   'server/src/modules/runs/work.test.ts': 'runner/fixtures/short-results.json',
 }
@@ -207,7 +213,7 @@ test('module start() performs no I/O', () => {
   assert.doesNotThrow(() => startModules(modules, noIoPlatform))
 })
 
-const CONTEXT_ALLOWED = new Set(['identity:connection', 'identity:requireAccount', 'identity:requireReader', 'machines:requireMachine'])
+const CONTEXT_ALLOWED = new Set(['identity:confirmedLately', 'identity:connection', 'identity:requireAccount', 'identity:requireReader', 'machines:requireMachine'])
 
 function handleContextViolations(modName: string, fileLabel: string, text: string): string[] {
   const handleMatch = /export type \w+Handle\s*=\s*\{([\s\S]*?)^\}/m.exec(text)

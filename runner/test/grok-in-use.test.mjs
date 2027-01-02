@@ -14,7 +14,7 @@ import { grokNamed } from '../grok-mark.mjs'
 import { legan } from '../home.mjs'
 import { clearAllBut, dropUse, takeUse } from '../in-use.mjs'
 import { fakeGrok, named } from './fake-grok.mjs'
-import { alive, eventually, sleep, withEnv } from './harness.mjs'
+import { alive, eventually, sleep, wholeLines, withEnv } from './harness.mjs'
 
 const UNIX = { skip: process.platform === 'win32' && 'Legan doesn’t offer Grok Build on Windows' }
 const at = name => JSON.stringify(new URL(`../${name}`, import.meta.url).href)
@@ -31,7 +31,7 @@ function place(t, planned = {}) {
   mkdirSync(join(dir, 'sign-in'))
   writeFileSync(signIn, '{}')
   withEnv(t, { GROK_AUTH_PATH: signIn })
-  const calls = () => existsSync(grok.calls) ? readFileSync(grok.calls, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []
+  const calls = () => wholeLines(grok.calls).map(line => JSON.parse(line))
   const models = () => calls().filter(({ args }) => args[0] === 'models')
   const asks = () => calls().filter(({ args }) => args[0] === 'agent')
   const { folder } = grokUse()
@@ -265,7 +265,7 @@ test('a check that waits for its turn when the runner stops never starts, and th
 await new Promise(ok => setTimeout(ok, 700))
 const began = performance.now()
 await grokSettled()
-console.log(performance.now() - began < 2500)
+console.log(String(performance.now() - began < 2500))
 await new Promise(ok => setTimeout(ok, 1500))
 process.exit()`)
   await eventually(() => runner.said(), 'the stop')
@@ -396,7 +396,7 @@ process.exit()`)
   assert.equal(g.models().filter(({ ended }) => !ended).length, 1)
   const quick = g.runner(`const began = performance.now()
 await grokSettled()
-console.log(performance.now() - began < 200)`)
+console.log(String(performance.now() - began < 200))`)
   await quick.over
   assert.equal(quick.said(), 'true')
   writeFileSync(join(g.dir, 'holds'), '')

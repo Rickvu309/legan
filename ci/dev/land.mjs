@@ -6,7 +6,8 @@ import { checkedRun } from '../checked.mjs'
 import { failingLines } from '../failing-lines.mjs'
 import { noteOfLog } from '../not-yours.mjs'
 import { checkTitle } from '../title.mjs'
-import { newerOverlapping } from './land/overlap.mjs'
+import { mergedRelease, runnerChange } from '../runner-release.mjs'
+import { changed, newerOverlapping } from './land/overlap.mjs'
 import { pullReader } from './land/pull.mjs'
 import { againAfter, conditionalReader, limitGuard, limitOf, pacer, splitResponse } from './poll.mjs'
 
@@ -117,12 +118,13 @@ const NOT_MERGEABLE = {
   DIRTY: 'the merge commit cannot be cleanly created',
 }
 
-const squash = async (gh, hub, number, head) => {
+const squash = async (gh, hub, number, head, release) => {
   const waits = gh.waits()
   const why = NOT_MERGEABLE[(await hub.pull(number))?.mergeStateStatus]
   if (gh.waits() !== waits) return { limited: true }
   if (why) return { ok: false, stderr: `Pull request #${number} is not mergeable: ${why}.` }
-  return gh.once('api', '-X', 'PUT', `repos/{owner}/{repo}/pulls/${number}/merge`, '-f', `sha=${head}`, '-f', 'merge_method=squash', '--silent')
+  release?.refresh()
+  return gh.once('api', '-X', 'PUT', `repos/{owner}/{repo}/pulls/${number}/merge`, '-f', `sha=${head}`, '-f', 'merge_method=squash', ...(release ? ['--jq', '.sha'] : ['--silent']))
 }
 
 async function land(values, io) {
@@ -201,17 +203,17 @@ async function land(values, io) {
     io.out('merge   turned GitHub auto-merge off: land merges only after CI is green and, at most once, after updating for a newer main commit that touches the same files')
   }
   if (values['no-wait']) return { code: 0, line: `${pull ? 'Updated' : 'Opened'} ${target.url}. Follow it to the merge in the background: node ci/dev.mjs land --follow` }
-  return follow(io, { git, gh, hub }, target.number, checked)
+  return follow(io, { root, git, gh, hub }, target.number, checked)
 }
 
 async function followOnly(values, io) {
-  const { git, gh, hub } = tools(io)
+  const { root, git, gh, hub } = tools(io)
   const target = values.pr ?? branchOf(git)
   const pull = await hub.find(target)
   if (!pull) throw new Stop(1, `No pull request for ${target}. Open one: node ci/dev.mjs land --no-wait`)
   if (!SHA.test(pull.headRefOid ?? '')) throw new Stop(1, `GitHub gave no head commit for #${pull.number}, so land has none to trust and does not merge it. Run node ci/dev.mjs land --follow --pr ${pull.number} again.`)
   io.out(`pr      following #${pull.number}: ${pull.url}`)
-  return follow(io, { git, gh, hub }, pull.number, pull.headRefOid)
+  return follow(io, { root, git, gh, hub }, pull.number, pull.headRefOid)
 }
 
 const stackedLine = pull => `#${pull.number} is stacked on ${pull.baseRefName}, not main, so land does not merge it: that would squash it into ${pull.baseRefName}. Land ${pull.baseRefName} first, then point #${pull.number} at main with gh api -X PATCH "repos/{owner}/{repo}/pulls/${pull.number}" -f base=main and land again.`
@@ -227,7 +229,7 @@ export async function queueOn(gh, base) {
   return rules.some(rule => rule.type === 'merge_queue')
 }
 
-const QUEUE_STATE = 'query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { state mergeQueueEntry { state position enqueuedAt } timelineItems(last: 1, itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT]) { nodes { ... on RemovedFromMergeQueueEvent { createdAt reason } } } } } }'
+const QUEUE_STATE = 'query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { state mergeCommit { oid } mergeQueueEntry { state position enqueuedAt } timelineItems(last: 1, itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT]) { nodes { ... on RemovedFromMergeQueueEvent { createdAt reason } } } } } }'
 const ENQUEUE = 'mutation($id: ID!, $head: GitObjectID) { enqueuePullRequest(input: { pullRequestId: $id, expectedHeadOid: $head }) { mergeQueueEntry { state position enqueuedAt } } }'
 const QUEUE_WORDS = {
   QUEUED: 'waiting for its turn',
@@ -241,7 +243,7 @@ const queueState = async (gh, number) => {
   const r = await gh('api', 'graphql', '-F', `number=${number}`, '-F', 'owner={owner}', '-F', 'name={repo}', '-f', `query=${QUEUE_STATE}`)
   if (!r.ok) throw new Stop(2, `Could not read the merge queue: ${firstLine(r.stderr)}`)
   const pull = JSON.parse(r.stdout).data.repository.pullRequest
-  return { state: pull.state, entry: pull.mergeQueueEntry, removed: pull.timelineItems.nodes[0] ?? null }
+  return { state: pull.state, sha: pull.mergeCommit?.oid, entry: pull.mergeQueueEntry, removed: pull.timelineItems.nodes[0] ?? null }
 }
 
 const took = (from, to) => {
@@ -258,13 +260,14 @@ export async function groupFailures(gh, base, number) {
   return { run, failures: await failuresOf(gh, red) }
 }
 
-async function queued(io, gh, pull, head, { waits }) {
+async function queued(io, gh, pull, head, { waits, release }) {
   const { number } = pull
   const base = pull.baseRefName
   let state = await queueState(gh, number)
   let since = state.entry?.enqueuedAt
   if (state.state === 'OPEN' && !state.entry) {
     if (gh.waits() !== waits) return { again: true }
+    release?.refresh()
     const r = await gh.once('api', 'graphql', '-f', `id=${pull.id}`, '-f', `head=${head}`, '-f', `query=${ENQUEUE}`)
     if (r.limited) return { again: true }
     if (!r.ok) throw new Stop(1, `GitHub would not queue #${number}: ${firstLine(r.stderr)}. Run node ci/dev.mjs land --follow again.`)
@@ -277,7 +280,10 @@ async function queued(io, gh, pull, head, { waits }) {
   let missing = 0
   let merging = 0
   for (;;) {
-    if (state.state === 'MERGED') return { code: 0, line: `Merged #${number} through the merge queue, ${took(Date.parse(since), Date.now())} after it was queued.` }
+    if (state.state === 'MERGED') {
+      release?.verify(state.sha)
+      return { code: 0, line: `Merged #${number} through the merge queue, ${took(Date.parse(since), Date.now())} after it was queued.` }
+    }
     if (state.state === 'CLOSED') return { code: 1, line: `#${number} was closed without merging.` }
     if (state.entry) {
       missing = 0
@@ -336,7 +342,33 @@ async function untilVerdict(hub, head, known, wait) {
   await wait()
 }
 
-async function follow(io, { git, gh, hub }, number, first) {
+function releaseGuard(git, cwd, check) {
+  if (!check) return null
+  const compare = main => {
+    const problem = check(main)
+    if (problem) throw new Stop(1, problem)
+  }
+  return {
+    compare,
+    refresh() {
+      const fetched = git('fetch', '-q', 'origin', '+refs/heads/main:refs/remotes/origin/main')
+      if (!fetched.ok) throw new Stop(2, `Cannot verify the latest runner on main: ${firstLine(fetched.stderr)}`)
+      const main = git('rev-parse', 'refs/remotes/origin/main').stdout.trim()
+      if (!SHA.test(main)) throw new Stop(2, 'Cannot read origin/main to verify the runner release.')
+      compare(main)
+    },
+    verify(sha) {
+      if (!SHA.test(sha ?? '') || !git('fetch', '-q', 'origin', sha).ok) throw new Stop(2, `MERGED but could not verify runner release ${sha ?? ''}. Fetch main and compare the squash commit with its first parent immediately.`)
+      try {
+        mergedRelease(cwd, sha)
+      } catch (error) {
+        throw new Stop(1, `MERGED! ${error.message}`)
+      }
+    },
+  }
+}
+
+async function follow(io, { root, git, gh, hub }, number, first) {
   const wait = pacer({ knob: io.env.LEGAN_LAND_POLL_MS, ...io.pace })
   const read = (...args) => git(...args).stdout.trim()
   let refreshes = 0
@@ -356,6 +388,20 @@ async function follow(io, { git, gh, hub }, number, first) {
   const knob = io.env.LEGAN_LAND_POLL_MS
   const mainPause = pacer({ near: MAIN_POLL_MS, late: MAIN_POLL_MS, knob, ...io.pace })
   const mainLimit = Number(io.env.LEGAN_LAND_MAIN_WAIT_MS ?? MAIN_WAIT_MS)
+  let pendingRelease = null
+  const review = head => {
+    const required = (...args) => {
+      const result = git(...args)
+      if (!result.ok) throw new Stop(2, `Cannot read the branch changes: ${firstLine(result.stderr)}`)
+      return result.stdout.trim()
+    }
+    const main = required('rev-parse', 'refs/remotes/origin/main')
+    const base = required('merge-base', main, head)
+    const ours = changed(required, base, head)
+    const release = releaseGuard(git, root, runnerChange(root, base, head, ours))
+    release?.compare(main)
+    return { main, base, ours, release }
+  }
   let trusted = first
   let asked = null
   const ownUpdate = head => {
@@ -369,10 +415,12 @@ async function follow(io, { git, gh, hub }, number, first) {
     const waits = gh.waits()
     const pull = await hub.pull(number)
     if (!pull) throw new Stop(1, `GitHub has no pull request #${number}.`)
-    if (pull.state === 'MERGED') return { code: 0, line: `Merged #${number}.` }
+    if (pull.state === 'MERGED') {
+      pendingRelease?.verify(pull.mergeSha)
+      return { code: 0, line: `Merged #${number}.` }
+    }
     if (pull.state === 'CLOSED') return { code: 1, line: `#${number} was closed without merging.` }
     if (pull.baseRefName !== 'main') return { code: 1, line: stackedLine(pull) }
-    if (pull.mergeStateStatus === 'DIRTY') return { code: 1, line: `It conflicts with ${pull.baseRefName}. Run git fetch origin && git rebase origin/${pull.baseRefName}, resolve, then git push --force-with-lease and land again.` }
     queue ??= await queueOn(gh, pull.baseRefName)
     const fetched = git('fetch', '-q', 'origin', `+refs/heads/main:refs/remotes/origin/main`, `+refs/heads/${pull.headRefName}:refs/remotes/origin/${pull.headRefName}`)
     if (!fetched.ok) {
@@ -401,6 +449,10 @@ async function follow(io, { git, gh, hub }, number, first) {
       await wait()
       continue
     }
+    if (pull.mergeStateStatus === 'DIRTY') {
+      review(head)
+      return { code: 1, line: `It conflicts with ${pull.baseRefName}. Run git fetch origin && git rebase origin/${pull.baseRefName}, resolve, then git push --force-with-lease and land again.` }
+    }
     const checks = checksOf(await hub.checks(head))
     if (checks.some(c => c.state === 'fail')) {
       if (Date.now() < rerunUntil) {
@@ -418,6 +470,7 @@ async function follow(io, { git, gh, hub }, number, first) {
           return { code: 1, line: `main stayed red for ${Math.round(mainLimit / 60000)} min. The failure is not this change's: run node ci/dev.mjs land again once main is green.` }
         }
         if (gh.waits() !== waits) continue
+        review(head).release?.refresh()
         asked = trusted
         const updated = await gh.once('api', '-X', 'PUT', `repos/{owner}/{repo}/pulls/${number}/update-branch`, '-f', `expected_head_sha=${head}`, '--silent')
         if (updated.limited) continue
@@ -451,12 +504,13 @@ async function follow(io, { git, gh, hub }, number, first) {
     }
     const queueNow = queue || await queueOn(gh, pull.baseRefName)
     if (gh.waits() !== waits) continue
+    const { main, base, ours, release } = review(head)
     if (!queueNow && refreshes < MAX_REFRESHES) {
-      const main = read('rev-parse', 'refs/remotes/origin/main')
-      const newer = newerOverlapping(read, { base: read('merge-base', main, head), main, head, cwd: io.cwd, env: io.env })
+      const newer = newerOverlapping(read, { base, main, head, ours, cwd: io.cwd, env: io.env })
       if (newer.length) {
         const [first] = newer
         io.out(`update  CI is green on ${head.slice(0, 7)}, and main gained ${first.sha.slice(0, 7)} ${first.subject}${newer.length > 1 ? ` and ${newer.length - 1} more` : ''}, which overlaps because ${first.reason}; updating the branch once so CI tests the merged result (${refreshes + 1}/${MAX_REFRESHES})`)
+        release?.refresh()
         asked = trusted
         const updated = await gh.once('api', '-X', 'PUT', `repos/{owner}/{repo}/pulls/${number}/update-branch`, '-f', `expected_head_sha=${head}`, '--silent')
         if (updated.limited) continue
@@ -467,14 +521,16 @@ async function follow(io, { git, gh, hub }, number, first) {
         continue
       }
     }
+    pendingRelease = release
     if (queueNow) {
-      const result = await queued(io, gh, pull, head, { waits })
+      const result = await queued(io, gh, pull, head, { waits, release })
       if (!result.again) return result
       continue
     }
-    const merged = await squash(gh, hub, number, head)
+    const merged = await squash(gh, hub, number, head, release)
     if (merged.limited) continue
     if (merged.ok) {
+      release?.verify(merged.stdout.trim())
       io.out(`merge   squashed ${head.slice(0, 7)}: green, ${refreshes ? 'after its one update onto main; land does not update again for later commits' : 'and no newer commit on main changes or imports its files'}`)
       return { code: 0, line: `Merged #${number}.` }
     }

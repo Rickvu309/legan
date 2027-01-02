@@ -5,6 +5,7 @@ import { z } from 'zod'
 import type { AgentAccount, AgentAccountState, AgentId, DetectedAccount, WorkFailure } from '../../../../shared/index.ts'
 import { AGENT_IDS, AGENTS, isAgent, listed, nameOf } from '../../platform/agents/agentList.ts'
 import { HttpError, newId, parseId, type AccountId, type Env, type Id, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
+import { credentialKind, type CredentialKind } from './credential.ts'
 import type { RunSpec } from './index.ts'
 import { freshness, OFFLINE_AFTER_MS } from './freshness.ts'
 import { ADDRESS_FROM, isBehind } from './install.ts'
@@ -14,21 +15,28 @@ import { reportedTime } from './reported-time.ts'
 import { addressSchema, CUSTOM_ADDRESS, OWN_PROVIDER, markSchema, PLAN_SIGN_INS, sharedBy, sourceKey, holds, type SignInFacts } from './sources.ts'
 import { ownComputer } from './store.ts'
 import { notOwnAccount, whoseSchema, type Whose } from './whose.ts'
+import { privatePersonSql } from './management.ts'
 
 const COLLECTION = 'agentAccounts'
 const ENDED_TOPIC = 'machines.account.ended'
 
 type SignInId = Id<'agac'>
-type Detected = DetectedAccount & { agent: AgentId; whose?: Whose }
+type Detected = DetectedAccount & { agent: AgentId; whose?: Whose; unreported?: true }
 type SignIn = Pick<DetectedAccount, 'agent' | 'method' | 'fingerprint' | 'mark' | 'address'>
 type Choice = 'on' | 'off' | 'asks'
 
 export type Unnamed = NonNullable<SignInFacts['unnamed']>
-export type AccountNow = { machine: MachineId; owner: AccountId; agent: Detected['agent']; state: AgentAccountState; refusal: WorkFailure | null; unnamed?: Unnamed; lostName?: true; expiresAt: string | null } & Pick<SignIn, 'method' | 'fingerprint'>
-export type SignInNow = SignInFacts & { machine: MachineId; agent: Detected['agent']; expects: RunSpec['signIn'] }
+export type AccountNow = { machine: MachineId; owner: AccountId; agent: Detected['agent']; state: AgentAccountState; refusal: WorkFailure | null; unnamed?: Unnamed; lostName?: true; expiresAt: string | null; plan: boolean | null; credential?: CredentialKind } & Pick<SignIn, 'method' | 'fingerprint'>
+export type SignInNow = SignInFacts & { machine: MachineId; agent: Detected['agent']; expects: RunSpec['signIn']; elsewhere: string | null }
 
 export const UNREAD = 'unread'
 export const API_KEY = 'api_key'
+
+function currentCredential({ audience, agent, connected, detected }: Row): { credential?: CredentialKind } {
+  if (audience === 'person') return {}
+  const credential = connected && credentialKind(agent, { method: connected.method }) === 'personal' ? 'personal' : credentialKind(agent, detected)
+  return { credential }
+}
 
 const LABELS: Record<string, string> = {
   ...Object.fromEntries(AGENT_IDS.map(id => [AGENTS[id].planSignIn.method, AGENTS[id].planSignIn.label])),
@@ -84,7 +92,7 @@ function reportedAccounts(agents: readonly ComputerAgent[], accounts: readonly D
     const named = listed(agent)?.needsFingerprint
     if (!program) return was?.method === UNREAD ? [was] : was && named ? [unread] : []
     if (program.problem === 'signed_out') return []
-    if (was && (program.problem || !named)) return [was]
+    if (was && (program.problem || !named)) return [credentialKind(agent, was) === 'key' ? { ...was, unreported: true } : was]
     return program.problem ? [] : [unread]
   })
   return [...accounts, ...unreported]
@@ -117,6 +125,9 @@ const expectsOf = (facts: SignIn): RunSpec['signIn'] => {
   const { method, fingerprint, mark = null, address } = facts
   return { method, fingerprint, mark, ...(address !== undefined && { address: customHost(facts) }) }
 }
+
+const elsewhereOf = ({ detected, connected }: Pick<Row, 'detected' | 'connected'>): string | null =>
+  (detected?.address === undefined ? connected : detected)?.address?.host ?? null
 
 const addressTells = ({ agent, fingerprint }: SignIn) => !fingerprint && listed(agent)?.addressTells === true
 const saysLess = (now: SignIn, before: SignIn) =>
@@ -176,11 +187,12 @@ type Row = {
   shown_rev: number
   last_seen_at: Date | null
   owner: AccountId
+  audience: 'person' | 'team' | 'workspace'
 }
 type LockedRow = Row & { was_offline: boolean }
 type Shown = Omit<AgentAccount, 'id'>
 
-const FIELDS = `a.id, a.account_id, a.machine_id, a.agent, a.choice, a.held, a.version, a.detected, a.connected, a.connected_at, a.checked_at, a.shown, a.shown_rev, c.last_seen_at, coalesce(c.owner_id, c.account_id) as owner
+const FIELDS = `a.id, a.account_id, a.machine_id, a.agent, a.choice, a.held, a.version, a.detected, a.connected, a.connected_at, a.checked_at, a.shown, a.shown_rev, c.last_seen_at, ${privatePersonSql('c')} as owner, c.audience
   from machines_accounts a join machines_computers c on c.id = a.machine_id and c.revoked_at is null`
 
 const unclear = ({ choice, detected }: Row): Unnamed | null => (choice === 'off' || !detected || !isUnclear(detected) ? null : detected.method === API_KEY ? 'key' : detected.whose ?? 'account')
@@ -200,7 +212,7 @@ const stopsOnlyBuilds = (state: AgentAccountState | 'unnamed', detected: Pick<De
 const missing = () => new HttpError(404, 'not_found', 'Nothing is here.')
 
 async function lockMachine(tx: Tx, accountId: AccountId, machineId: MachineId) {
-  const { rows } = await tx.query<{ last_seen_at: Date | null }>('select last_seen_at from machines_computers where account_id = $1 and id = $2 and revoked_at is null for update', [accountId, machineId])
+  const { rows } = await tx.query<{ last_seen_at: Date | null }>('select last_seen_at from machines_computers where account_id = $1 and id = $2 and revoked_at is null for no key update', [accountId, machineId])
   return rows[0] ?? null
 }
 
@@ -212,7 +224,7 @@ const machineIdOf = (c: Context<Env>) => {
   return machineId
 }
 
-export function createAccounts({ platform, records, requireAccount, requireMachine }: PartContext) {
+export function createAccounts({ platform, records, requireReader, requireMachine }: PartContext) {
   const { db, clock, log } = platform
 
   const online = (row: Row) => freshness(row.last_seen_at, clock.now()).status === 'online'
@@ -316,7 +328,13 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
 
   const part: Part = {
     async reported(tx, machine: MachineRef, report) {
-      if (!report.accounts) return
+      if (!report.accounts) {
+        if (machine.audience && machine.audience !== 'person') {
+          await tx.query(`update machines_accounts set detected = detected || '{"unreported":true}'::jsonb
+            where machine_id = $1 and detected is not null and not (detected ? 'unreported')`, [machine.machineId])
+        }
+        return
+      }
       const now = clock.now()
       const { rows: before } = await tx.query<Pick<Row, 'agent' | 'detected'>>('select agent, detected from machines_accounts where machine_id = $1', [machine.machineId])
       const found = reportedAccounts(report.agents, report.accounts.map(account => withoutUnreadAddress(account, report.version ?? null)), new Map(before.map(row => [row.agent, row.detected]))).filter(({ agent }) => report.open(agent))
@@ -383,16 +401,16 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
     },
     routes(app) {
       app.post('/machines/:id/accounts', async c => {
-        const accountId = await requireAccount(c)
+        const { workspace: accountId, person } = await requireReader(c)
         const [asked, wanted] = [machineIdOf(c), connectBody.parse(await c.req.json())]
-        const machineId = await ownComputer(db, accountId, accountId, asked)
+        const machineId = await ownComputer(db, accountId, person, asked)
         if (!machineId) throw missing()
         return c.json({ account: await connect(accountId, machineId, wanted) })
       })
       app.delete('/machines/:id/accounts/:accountId', async c => {
-        const accountId = await requireAccount(c)
+        const { workspace: accountId, person } = await requireReader(c)
         const id = c.req.param('accountId')
-        const machineId = await ownComputer(db, accountId, accountId, c.req.param('id'))
+        const machineId = await ownComputer(db, accountId, person, c.req.param('id'))
         if (!machineId || !(await disconnect(accountId, machineId, row => row.id === id))) throw missing()
         return c.body(null, 204)
       })
@@ -425,7 +443,7 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
       const { rows } = await q.query<Row>(`select ${FIELDS} where a.account_id = $1 and ($2::text is null or a.machine_id = $2) order by a.id`, [owner, machineId])
       return rows.flatMap(row => {
         const facts = row.connected ?? row.detected
-        return facts ? [{ id: row.id, machine: row.machine_id, agent: row.agent, version: row.version, mark: facts.mark, label: facts.label, on: row.choice === 'on', expects: expectsOf(facts), refusal: refusalOf(row), unnamed: unclear(row), ...(lostName(row) && { lostName: true as const }), buildRefusal: buildRefusalOf(row) ?? (facts.method === OWN_PROVIDER ? 'account_signed_out' : null) }] : []
+        return facts ? [{ id: row.id, machine: row.machine_id, agent: row.agent, version: row.version, mark: facts.mark, label: facts.label, ...currentCredential(row), on: row.choice === 'on', expects: expectsOf(facts), elsewhere: elsewhereOf(row), refusal: refusalOf(row), unnamed: unclear(row), ...(lostName(row) && { lostName: true as const }), buildRefusal: buildRefusalOf(row) ?? (facts.method === OWN_PROVIDER ? 'account_signed_out' : null) }] : []
       })
     },
     async now(tx: Tx, owner: AccountId, id: string, source?: string | null): Promise<AccountNow | null> {
@@ -435,7 +453,7 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
       if (!row || !facts) return null
       const [state, unnamed] = [stateOf(row), unclear(row)]
       const changed = source && !holds({ id, version: row.version, mark: facts.mark, agent: row.agent }, source)
-      return { machine: row.machine_id, owner: row.owner, agent: row.agent, method: facts.method, fingerprint: facts.fingerprint, state: changed ? 'changed' : state, refusal: changed ? 'account_changed' : buildRefusalOf(row), expiresAt: row.detected?.expiresAt ?? null, ...(unnamed && { unnamed }), ...(lostName(row) && { lostName: true }) }
+      return { machine: row.machine_id, owner: row.owner, agent: row.agent, method: facts.method, ...currentCredential(row), plan: facts.method === UNREAD ? null : PLAN_SIGN_INS.has(facts.method), fingerprint: facts.fingerprint, state: changed ? 'changed' : state, refusal: changed ? 'account_changed' : buildRefusalOf(row), expiresAt: row.detected?.expiresAt ?? null, ...(unnamed && { unnamed }), ...(lostName(row) && { lostName: true }) }
     },
   }
 }

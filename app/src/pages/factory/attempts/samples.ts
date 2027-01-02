@@ -24,7 +24,7 @@ const computer = (id: string, name: string, os: string): Computer => ({
   id, name, os, status: 'online', lastSeenAt: at(2), runnerVersion: '0.3.0', updateAvailable: false, repos: [{ key: REPOSITORY, name: 'client-portal', defaultBranch: 'main', host: 'github', checks: [] }],
   proxy: { address: '192.0.2.10:4460', name: null }, agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }],
 })
-const account = (id: string, machine: string): AgentAccount => ({ id, machine, agent: 'claude', method: 'subscription', plan: 'Max', label: 'l…h@kestrel.example', state: 'ready', connectedAt: at(0), checkedAt: null, expiresAt: null })
+const account = (id: string, machine: string): AgentAccount => ({ id, machine, agent: 'claude', method: 'claude.ai', plan: 'Max', label: 'l…h@kestrel.example', state: 'ready', connectedAt: at(0), checkedAt: null, expiresAt: null })
 
 export const TARGET: WorkAttempt['target'] = { machine: 'studio', machineName: 'Studio Mac', account: 'a-studio', accountLabel: 'l…h@kestrel.example', accountMachine: 'studio', accountMachineName: 'Studio Mac', agent: 'claude', model: null }
 export const THERE: WorkAttempt['target'] = { ...TARGET, account: 'a-desk', accountMachine: 'desk', accountMachineName: 'Workstation' }
@@ -56,13 +56,13 @@ export const review = (n: number, decision: WorkReview['decision'], more: Partia
 
 const ENDED: Partial<Record<RunState, SessionActivity['type']>> = { done: 'response', failed: 'error', stopped: 'response', lost: 'error', waiting_input: 'elicitation' }
 
-export type Steps = { said?: string; steps?: readonly string[]; end?: string; claimed?: string | null; run?: Partial<AgentRun> }
+export type Steps = { said?: string; steps?: readonly string[]; detail?: string; end?: string; claimed?: string | null; run?: Partial<AgentRun> }
 
 const DEFAULT_STEPS = ['Read server/jobs/schedule.ts', 'Searched for “invoice status”', 'Wrote server/jobs/invoiceReminders.ts', 'Ran npm test']
 
-function told({ n, run: id, state, startedAt, endedAt, target }: WorkAttempt, { said = 'I’ll read how jobs are scheduled, then add the reminder job and its table.', steps = DEFAULT_STEPS, end, claimed = startedAt, run = {} }: Steps = {}): { run: AgentRun; activities: SessionActivity[] } {
+function told({ n, run: id, state, startedAt, endedAt, target }: WorkAttempt, { said = 'I’ll read how jobs are scheduled, then add the reminder job and its table.', steps = DEFAULT_STEPS, detail = '', end, claimed = startedAt, run = {} }: Steps = {}): { run: AgentRun; activities: SessionActivity[] } {
   const step = (label: string, i: number): SessionActivity => ({
-    id: `${id}:s${i}`, runId: id, at: startedAt, type: 'action', action: { tool: label.split(' ')[0]!, label, detail: '', state: state === 'running' && i === steps.length - 1 ? 'active' : 'done' },
+    id: `${id}:s${i}`, runId: id, at: startedAt, type: 'action', action: { tool: label.split(' ')[0]!, label, detail: i === steps.length - 1 ? detail : '', state: state === 'running' && i === steps.length - 1 ? 'active' : 'done' },
   })
   const last = ENDED[state]
   return {

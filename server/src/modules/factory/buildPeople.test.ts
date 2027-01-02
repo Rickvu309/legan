@@ -5,6 +5,7 @@ import type { RunSpec } from '../machines/index.ts'
 import { markRun, runsByStarter } from '../runs/testing/chosen.ts'
 import { createOrderPresses } from './presses.ts'
 import { evidence, REPO, setupBuilds } from './testing/builds.ts'
+import { factoryMember } from './testing/twoPeople.ts'
 import { BODY, CRITERIA } from './testing/bench.ts'
 
 type Bench = Awaited<ReturnType<typeof setupBuilds>>
@@ -32,7 +33,7 @@ const again = async (legacy: boolean, routing: boolean) => {
 async function people(router: boolean) {
   const s = await setupBuilds({}, { router })
   const { accountId } = s.person
-  const person = newId('acct')
+  const person = await factoryMember(s)
   const laptop = await s.computer(s.person, 'Laptop', undefined, person)
   const { starts, store, platform } = s.parts
   const pick = { source: `${laptop.account}/1`, machine: laptop.machineId, model: 'haiku' }
@@ -68,7 +69,7 @@ for (const router of [true, false]) {
     const s = await people(router)
     const first = (await s.press('first')).body.attempt
     const run = await claim(s.desk)
-    await s.desk.report(run, [{ seq: 1, type: 'question', text: 'First private question?' }])
+    await s.desk.asks(run, 'First private question?')
     await s.settle(s.runs.stop(s.accountId, run.id))
     const second = await s.build('Second private answer')
     assert.notEqual(second.session, first.session)
@@ -91,10 +92,10 @@ for (const router of [true, false]) {
     const s = await people(router)
     await s.press('first')
     const run = await claim(s.desk)
-    await s.desk.report(run, [{ seq: 1, type: 'question', text: 'First private question?' }])
-    await assert.rejects(s.runs.answer(s.accountId, run.id, { text: 'Only A', sources: ['private-document'] }), { code: 'build_takes_no_sources' })
-    await assert.rejects(s.runs.answer(s.accountId, run.id, { text: 'Only A', inputs: [{ fileId: newId('file'), path: 'private-file' }] }), { code: 'build_takes_no_files' })
-    await s.settle(s.runs.answer(s.accountId, run.id, { text: 'First private answer' }))
+    await s.desk.asks(run, 'First private question?')
+    await assert.rejects(s.runs.answer(s.accountId, run.id, { startedBy: s.accountId, text: 'Only A', sources: ['private-document'] }), { code: 'build_takes_no_sources' })
+    await assert.rejects(s.runs.answer(s.accountId, run.id, { startedBy: s.accountId, text: 'Only A', inputs: [{ fileId: newId('file'), path: 'private-file' }] }), { code: 'build_takes_no_files' })
+    await s.settle(s.runs.answer(s.accountId, run.id, { startedBy: s.accountId, text: 'First private answer' }))
     await s.desk.report(await claim(s.desk), [{ seq: 1, type: 'done', text: 'Shared report', evidence: evidence() }])
     await s.inTx(tx => s.orders.record(tx, s.accountId, { review: {
       id: 'review-1', order: s.id, attempt: `${s.id}:1`, n: 1, decision: 'changes_requested', findings: ['defect'], note: 'Shared note', criteria: [{ id: 'c1', verdict: 'unmet', note: 'Shared result' }],

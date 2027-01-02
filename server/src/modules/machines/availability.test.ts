@@ -129,6 +129,7 @@ const onVersion = (version: string) => reason(here({ agents: [{ ...CLAUDE, versi
 
 test('the oldest Claude Code that may build is accepted, and the one before it is not', () => {
   assert.deepEqual([onVersion('2.1.341'), onVersion('2.1.340')], [null, 'agent_outdated'])
+  assert.deepEqual([onVersion('2.1.342-beta.1'), onVersion('2.1.340-beta.1')], [null, 'agent_outdated'], 'a test version counts by its numbers')
 })
 
 test('a computer that cannot run commands still builds with Claude Code and says so, never with Codex, and an unknown is said as unknown', () => {
@@ -277,7 +278,7 @@ test('a computer whose update needs a command says so wherever its Legan is too 
     ['a hub', changes => {
       const answer = hubTargetFor({ machine: 'studio', account: 'claude/hub/one', repository: REPO.key, model: null }, [computer({ ...changes, id: 'studio' as Computer['id'] })], places, null)
       return 'block' in answer ? answer.block.text : undefined
-    }, 'Legan on Studio is too old to use a hub.', 'It updates itself when it is idle.'],
+    }, 'Legan on Studio is too old to use a hub with Claude Code.', 'It updates itself when it is idle.'],
   ]
   for (const [name, says, first, today] of rows) {
     assert.equal(says(waiting), `${first} ${COMMAND}${today.endsWith('try again later.') ? ' Run it on that computer, then try again.' : ''}`, name)
@@ -285,4 +286,10 @@ test('a computer whose update needs a command says so wherever its Legan is too 
       assert.equal(says({ runnerVersion: '0.2.16', ...changes }), `${first} ${today}`, name)
     }
   }
+})
+
+test('the computer list reports the same resolution cutoff as the runner claim', () => {
+  const computers = ['0.2.268', LATEST_RUNNER_VERSION].map(runnerVersion => computer({ runnerVersion }))
+  const targets = workTargets(computers, [], REPO.key)
+  assert.deepEqual(targets.computers.map(item => [item.block, item.resolveBlock?.reason]), [[null, 'runner_outdated'], [null, undefined]])
 })

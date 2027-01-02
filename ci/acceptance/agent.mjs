@@ -2,7 +2,9 @@ import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { questionOf } from '../../runner/agents.mjs'
 import { readCalls } from '../verify/core/call-log.mjs'
+import { hearLines } from './open-input.mjs'
 
 const calls = process.env.ACCEPTANCE_AGENT_CALLS
 const realClaude = process.env.ACCEPTANCE_REAL_CLAUDE || ''
@@ -10,6 +12,9 @@ const slowMs = Number(process.env.ACCEPTANCE_SLOW_MS || 8000)
 const args = process.argv.slice(2)
 const model = args.includes('--model') ? args[args.indexOf('--model') + 1] : null
 const resume = args.includes('--resume') ? args[args.indexOf('--resume') + 1] : null
+const session = resume ?? randomUUID()
+const out = message => console.log(JSON.stringify(message))
+let input = null
 const realModel = process.env.ACCEPTANCE_REAL_MODEL || ''
 const capModel = (argv, cap) => {
   if (!cap) return argv
@@ -22,6 +27,8 @@ if (realClaude && (args.includes('--version') || args.includes('auth'))) {
   child.on('close', code => process.exit(code ?? 1))
 } else if (args.includes('--version')) {
   console.log('2.1.347 (Claude Code)')
+} else if (args.includes('--replay-user-messages')) {
+  input = hearLines({ out, session, onFirst: text => setImmediate(main, text) })
 } else {
   let prompt = ''
   process.stdin.setEncoding('utf8')
@@ -55,7 +62,7 @@ function main(prompt) {
     mentionsQuestion: prompt.includes('LEGAN_QUESTION:'),
   }
   if (!marker) {
-    if (!realClaude) {
+    if (!realClaude || input) {
       log({ ...facts, outcome: 'no-agent' })
       out({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'No real agent in stand-in mode.' })
       return
@@ -75,11 +82,15 @@ function main(prompt) {
   standIn(marker, prompt)
 }
 
-const out = message => console.log(JSON.stringify(message))
-const session = resume ?? randomUUID()
 const say = text => out({ type: 'assistant', message: { model: 'stand-in', content: [{ type: 'text', text }] } })
+const answer = text => out({ type: 'result', subtype: 'success', is_error: false, result: text, total_cost_usd: 0, duration_ms: 10 })
 const finish = text => {
-  out({ type: 'result', subtype: 'success', is_error: false, result: text, total_cost_usd: 0, duration_ms: 10 })
+  answer(text)
+  if (!questionOf(text)) {
+    const more = input?.take() ?? []
+    if (more.length) return finish(`I read: ${more.join(' and ')}`)
+    input?.rest(late => answer(`I read: ${late.join(' and ')}`))
+  }
   log({ ended: true, code: 0, filesAtEnd: folderFiles(process.cwd()) })
 }
 const talks = args.includes('--tools') && args[args.indexOf('--tools') + 1] === ''
@@ -152,6 +163,10 @@ function standIn(marker, prompt) {
     setInterval(() => {}, 1000)
     return
   }
+  if (marker === 'repeat') {
+    finish(`You said: ${prompt.split('[stand-in:repeat] ').at(-1).split('\n')[0].trim()}`)
+    return
+  }
   if (marker === 'ask') {
     finish('I need one thing first.\nLEGAN_QUESTION: Which month should the report focus on?')
     return
@@ -173,7 +188,11 @@ function standIn(marker, prompt) {
     const told = join(dirname(calls), 'agent-finish')
     if (talks) stream({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }, delta(HALF))
     else say('Working until told to finish.')
+    const reads = join(dirname(calls), 'agent-reads')
     const timer = setInterval(() => {
+      const read = input && existsSync(reads) ? input.take() : []
+      if (read.length) rmSync(reads, { force: true })
+      for (const text of read) say(`I read: ${text}`)
       if (!existsSync(told)) return
       clearInterval(timer)
       rmSync(told, { force: true })

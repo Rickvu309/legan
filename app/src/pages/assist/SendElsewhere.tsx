@@ -5,6 +5,7 @@ import { beforePick } from '../../lib/firstPick/firstPick.ts'
 import { useStore } from '../../lib/store.ts'
 import { otherComputers } from './elsewhere.ts'
 import { pendingOf, runAgain } from './sessions.ts'
+import { modelAfterLeaving } from './leavesModel.ts'
 import { useOutsideChoice } from './outsideChoice.tsx'
 import { asksAgent } from './work/sendReason.ts'
 import { useWorkTarget } from './workTarget.ts'
@@ -12,7 +13,7 @@ import { useWorkTarget } from './workTarget.ts'
 export function useElsewhere(session: string, run: string, reason?: string | null) {
   const pending = useStore(s => !!pendingOf(s, session))
   const pick = useStore(s => (pendingOf(s, session)?.input as { pick?: SourcePick } | undefined)?.pick ?? null)
-  const { chooses, refused, answered } = useWorkTarget({ kind: 'chat', sessionId: session, pick })
+  const { chooses, refused, answered, next, noneWith } = useWorkTarget({ kind: 'chat', sessionId: session, pick })
   const record = useStore(s => s.agentRuns?.find(one => one.id === run))
   const last = useStore(s => s.refusedRuns?.[session])
   const kind = record?.choice?.kind ?? 'chat'
@@ -23,15 +24,23 @@ export function useElsewhere(session: string, run: string, reason?: string | nul
   const accounts = outside?.accounts ?? listed
   const computers = useStore(s => s.computers)
   const agentAccounts = useStore(s => s.agentAccounts)
+  const aiSources = useStore(s => s.aiSources)
+  const usual = useStore(s => s.computer.models)
   const none = (!chooses && !outside) || !!record?.work
   const others = none ? [] : choicesFor(kind, accounts).filter(({ value }) => value !== chosen)
+  const named = others.map(one => {
+    const to = accounts.find(({ source }) => source === one.value)
+    return { ...one, model: to && !one.disabled ? modelAfterLeaving(record, to, { computers, agentAccounts, aiSources, usual }) : null }
+  })
   const own = none || pending ? undefined : accounts.find(one => one.source === chosen && one.offered)
   const there = own ? otherComputers(record, own.source, { computers, agentAccounts, answered }).map(({ id, name }) => ({ value: own.source, label: `${own.name} on ${name}`, description: own.cost ?? undefined, disabled: false, machine: id })) : []
-  const usable = others.some(({ disabled }) => !disabled) ? others : []
-  return { session, another, accounts, outside, others: [...there, ...usable], onlyComputers: there.length > 0 && !usable.length }
+  const usable = named.some(({ disabled }) => !disabled) ? named : []
+  return { session, next, noneWith, another, accounts, outside, others: [...there, ...usable], onlyComputers: there.length > 0 && !usable.length }
 }
 
-type Place = ReturnType<typeof choicesFor>[number] & { machine?: string }
+type Place = ReturnType<typeof choicesFor>[number] & { machine?: string; model?: string | null }
+
+const trailOf = ({ description, model }: Place) => (model ? <span className="ses-sends-with">{description && <span>{description}</span>}<span>With {model}</span></span> : description)
 
 type OnSent = (button: HTMLElement) => void
 
@@ -56,7 +65,7 @@ export function ElsewhereMenu({ places, onSent }: { places: ReturnType<typeof us
       <Button ref={menu.ref} size="sm" aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle}>{onlyComputers ? 'Send to another computer' : another ? 'Send to another account' : 'Choose an agent'}</Button>
       {menu.open && (
         <Menu anchor={menu.anchor} onClose={menu.close} align="start" width={340}
-          items={others.map(({ value, label, description, disabled, machine }: Place) => ({ id: machine ? `${value} ${machine}` : value, label, trail: description, disabled, onSelect: () => send(value, machine) }))} />
+          items={others.map((place: Place) => ({ id: place.machine ? `${place.value} ${place.machine}` : place.value, label: place.label, trail: trailOf(place), disabled: place.disabled, onSelect: () => send(place.value, place.machine) }))} />
       )}
     </>
   )

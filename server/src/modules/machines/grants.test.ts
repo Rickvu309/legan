@@ -6,6 +6,7 @@ import { AGENTS } from '../../platform/agents/agentList.ts'
 import { newId, type AccountId, type MachineId, type Module, type RunId } from '../../platform/index.ts'
 import { NO_MIGRATIONS, testApp, type TestPlatformOptions } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
+import { fixtureMember, membersFor } from '../identity/testing/members.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { UNREAD } from './accounts.ts'
 import { machines, setPollHold, type MachinesHandle } from './index.ts'
@@ -148,12 +149,47 @@ test('a lent build goes on when either computer moves to the other address, befo
 })
 
 test('a build borrows an account only for the person who paired the computer that has it', async t => {
-  const { platform, owner, mac, issue, granted } = await setup(t)
+  const { platform, owner, build, mac, issue, granted } = await setup(t)
   const colleague = newId('acct')
   failed(await issue({ startedBy: colleague }), 'not_your_source', /somebody else’s/)
   await platform.db.query('update machines_computers set owner_id = $2 where id = $1', [mac.machineId, colleague])
   failed(await issue({ startedBy: owner.accountId }), 'not_your_source', /somebody else’s/)
+  await membersFor(platform.db, owner.accountId).allowSeveral()
+  await fixtureMember(platform.db, owner.accountId, colleague)
+  await platform.db.query('update machines_computers set owner_id = $2 where id = $1', [build.machineId, colleague])
   await granted({ startedBy: colleague })
+})
+
+test('a grant on a shared computer follows the current kind of sign-in', async t => {
+  const bench = await setup(t)
+  const { platform, owner, mac, signIn, issue, granted, poll, connect, open, redeem, beat } = bench
+  const colleague = newId('acct')
+  await membersFor(platform.db, owner.accountId).allowSeveral()
+  await fixtureMember(platform.db, owner.accountId, colleague)
+  await platform.db.query("update machines_computers set audience = 'workspace' where id = $1", [mac.machineId])
+  const plan = { startedBy: colleague, caller: mac.machineId, account: signIn }
+  failed(await issue(plan), 'personal_plan', /Admin can add an AI address/)
+  await granted({ ...plan, startedBy: owner.accountId })
+
+  const key = claude({ method: 'api_key', plan: null, label: 'API key', fingerprint: null })
+  await poll(mac, { accounts: [key] })
+  const use = { ...plan, account: await connect(mac, key) }
+  const different = await granted(use)
+  assert.equal((await open(different.grant, mac, null)).status, 200)
+  denied(await redeem(different.grant, { address: null, signedIn: [claude()] }, mac), 'personal_plan', /Admin can add an AI address/)
+  denied(await redeem(different.grant, { address: null, signedIn: [key] }, mac), 'grant_refused', /ended/)
+  const waiting = await granted(use)
+  const opened = await granted(use)
+  const started = await granted(use)
+  const session = randomUUID()
+  for (const { grant } of [opened, started]) assert.equal((await open(grant, mac, null)).status, 200)
+  assert.equal((await redeem(started.grant, { session, address: null, signedIn: [key] }, mac)).status, 200)
+  assert.equal((await beat(session, mac)).status, 200)
+  await poll(mac, { accounts: [claude()] })
+  denied(await open(waiting.grant, mac, null), 'personal_plan', /Admin can add an AI address/)
+  denied(await redeem(opened.grant, { address: null, signedIn: [key] }, mac), 'personal_plan', /Admin can add an AI address/)
+  denied(await beat(session, mac), 'personal_plan', /Admin can add an AI address/)
+  denied(await beat(session, mac), 'grant_refused', /ended/)
 })
 
 test('a workspace that may not build gets no grant, and one given before is refused, while a run that has started goes on', async t => {
@@ -375,6 +411,18 @@ test('a live run ends when the account is disconnected, swapped, or either compu
   denied(await beat(orphan.session), 'machine_revoked', /Laptop was removed/)
   await computers.revoke(owner.accountId, mac.machineId)
   assert.equal((await beat(orphan.session)).status, 401)
+  await t.test('opening a grant says the lending computer was removed', async sub => {
+    const bench = await setup(sub)
+    const { grant } = await bench.granted()
+    await bench.computers.revoke(bench.owner.accountId, bench.mac.machineId)
+    denied(await bench.open(grant), 'machine_revoked', /Mac mini was removed from Legan/)
+  })
+  await t.test('opening a grant whose account is no longer known says that the account is disconnected', async sub => {
+    const bench = await setup(sub)
+    const { grant } = await bench.granted()
+    await bench.platform.db.query('delete from machines_accounts where machine_id = $1', [bench.mac.machineId])
+    denied(await bench.open(grant), 'account_disconnected', /on Mac mini is disconnected in Legan/)
+  })
 })
 
 test('a grant opens only once the machines module knows how to read a run', async t => {

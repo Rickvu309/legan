@@ -1,7 +1,9 @@
-import { readFileSync, readdirSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { lstatSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
+import { open } from 'node:fs/promises'
+import { basename, dirname, join, relative } from 'node:path'
 import { grokNotReached, grokTurnedAway } from './grok-account.mjs'
 import { JOINER, readLine } from './grok-prompt.mjs'
+import { chunksOf, openReal, readReal } from './real-files.mjs'
 
 const HISTORY = 'chat_history.jsonl'
 const PLAIN = /^[A-Za-z0-9_-]+$/
@@ -64,7 +66,7 @@ function placesOf(home, sessionId) {
 
 function textOf(home, sessionId, name) {
   for (const place of placesOf(home, sessionId)) {
-    const text = orNothing(() => readFileSync(join(place, name), 'utf8'))
+    const text = orNothing(() => String(readReal(home, relative(home, join(place, name)))))
     if (text !== null) return text
   }
   return null
@@ -93,6 +95,60 @@ export function keptRequest(home, sessionId, last, said) {
   } catch {
     return 'unclear'
   }
+}
+
+const PASSING = /\.(?:lock|tmp)$/
+
+async function* wholeLines(chunks) {
+  let rest = []
+  for await (const chunk of chunks) {
+    const end = chunk.lastIndexOf('\n') + 1
+    if (end) {
+      yield* rest
+      yield chunk.subarray(0, end)
+      rest = []
+    }
+    rest.push(chunk.subarray(end))
+  }
+  const line = Buffer.concat(rest)
+  try { JSON.parse(line) } catch { return }
+  yield line
+}
+
+async function copyFile(home, source, target, room, signal) {
+  const file = orNothing(() => openReal(home, relative(home, source)))
+  if (!file) return
+  try {
+    room.left -= file.stat.size
+    if (room.left < 0) throw Object.assign(new Error('The conversation is too large.'), { code: 'TOO_LARGE' })
+    const copy = await open(target, 'wx', 0o600)
+    try {
+      await copy.writeFile(target.endsWith('.jsonl') ? wholeLines(chunksOf(file)) : chunksOf(file), { signal })
+    } finally { await copy.close() }
+  } finally { await file.close() }
+}
+
+async function copyReal(home, from, to, room, signal) {
+  for (const entry of orNothing(() => readdirSync(from, { withFileTypes: true })) ?? []) {
+    const [source, target] = [join(from, entry.name), join(to, entry.name)]
+    if (entry.isDirectory()) {
+      mkdirSync(target, { mode: 0o700 })
+      await copyReal(home, source, target, room, signal)
+    } else if (!PASSING.test(entry.name)) await copyFile(home, source, target, room, signal)
+  }
+}
+
+export async function copyConversation(from, to, sessionId, { most = Infinity, signal } = {}) {
+  const room = { left: most }
+  let found = false
+  for (const place of placesOf(from, sessionId)) {
+    if (!orNothing(() => lstatSync(place))?.isDirectory()) continue
+    const copy = join(to, 'sessions', basename(dirname(place)), sessionId)
+    mkdirSync(copy, { recursive: true, mode: 0o700 })
+    await copyReal(from, place, copy, room, signal)
+    if (orNothing(() => lstatSync(join(copy, HISTORY)))?.size) found = true
+  }
+  return found
 }
 
 export function forgetConversation(home, sessionId) {

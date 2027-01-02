@@ -67,7 +67,7 @@ export type Setup = {
 const channels = channelsWith(CHANNELS)
 export const MODULES: readonly Module[] = [identity, workspace, files, machines, runs, decks, documents, factory, needs, conversation, channels]
 
-export type SetupOptions = { email?: boolean; telegram?: boolean; taskEmailFrom?: string | null; worker?: boolean; thread?: 'on'; talksWith?: ReadonlySet<string>; database?: string; taskOrigin?: string; perHour?: { work: number; chat: number }; router?: boolean; grokBuild?: 'open' }
+export type SetupOptions = { email?: boolean; telegram?: boolean; taskEmailFrom?: string | null; worker?: boolean; thread?: 'on'; talksWith?: ReadonlySet<string>; database?: string; taskOrigin?: string; perHour?: { work: number; chat: number }; router?: boolean; grokBuild?: 'open'; codexOutside?: 'open'; hubs?: true; start?: Date }
 
 export const emailOf = (claim: InboundClaim | null | undefined): EmailPayload | null => (claim?.channel === 'email' ? (claim.payload as EmailPayload) : null)
 export const telegramOf = (claim: InboundClaim | null | undefined): TelegramPayload | null => (claim?.channel === 'telegram' ? (claim.payload as TelegramPayload) : null)
@@ -159,10 +159,12 @@ export async function setup(t: TestContext, options: SetupOptions & { buttons?: 
     },
   }
   const { app, platform } = await testApp([...MODULES, probe], {
-    start: new Date('2026-12-16T10:00:00.000Z'),
+    start: options.start ?? new Date('2026-12-16T10:00:00.000Z'),
+    ...(options.hubs ? { hub: { mode: 'on' as const } } : {}),
     ...(options.database ? { database: options.database } : {}),
     ...(options.taskOrigin ? { taskOrigin: options.taskOrigin } : {}),
     ...(options.router === undefined ? {} : { router: options.router }),
+    ...(options.codexOutside && { codexOutside: options.codexOutside }),
     ...(options.grokBuild ? { grokBuild: options.grokBuild } : {}),
     ...(options.thread ? { bot: { thread: options.thread } } : options.talksWith ? { bot: { thread: 'list', accounts: options.talksWith } } : {}),
     channels: {

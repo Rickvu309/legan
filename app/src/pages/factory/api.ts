@@ -1,6 +1,7 @@
-import type { Blueprint, FactoryKind, FactorySuggestion, Requirement, TestCase, TestRun, WorkOrder } from '../../../../shared/index.ts'
+import type { Blueprint, FeedbackRead, FactoryKind, FactorySuggestion, Requirement, TestCase, TestRun, WorkOrder } from '../../../../shared/index.ts'
 import { ApiError, api, remote } from '../../lib/remote/index.ts'
 import { getState, insert, patch, uid } from '../../lib/store.ts'
+import { moveAttempt, moveFresh } from './attempts/moveStandIn.ts'
 import { attemptContent, startAttempt } from './attempts/standIn.ts'
 import { deliver, pullRequestText, refresh } from './delivery/standIn.ts'
 import { createCalls, type Access } from './calls.ts'
@@ -17,6 +18,8 @@ import { decideSuggestions, undoSuggestions } from './suggest/standIn.ts'
 import { nowISO } from './kit/clock.ts'
 
 type FactoryApi = ReturnType<typeof createCalls>
+
+export const githubDemo: { read: FeedbackRead } = { read: { problem: 'Connect a computer to read GitHub.' } }
 
 export const standIn = { reachable: true, refusesEdits: false, losesAnswers: false, waitMs: 0 }
 
@@ -97,7 +100,12 @@ function createSuggested(kind: FactoryKind, { project, record }: FactorySuggesti
   return made
 }
 
+export const issueStandIn: Pick<FactoryApi, 'readIssue'> = {
+  readIssue: async () => ({ id: '', result: { choices: [], omitted: 0 } }),
+}
+
 const standIns = {
+  readIssue: (...args) => issueStandIn.readIssue(...args),
   access: async () => access.answer(),
   createBlueprint: ({ requestId, project, title, body, requirements, section, parent, order }) => once(requestId, () => {
     const at = nowISO()
@@ -184,19 +192,25 @@ const standIns = {
     linkWork(from, make, record.id)
     return record
   },
-  startAttempt: (id, { requestId, machine, account, model, answer, anyway }) => once(requestId, () => startAttempt(orderById(id), { machine, account, model }, answer, anyway)),
+  startAttempt: (id, { requestId, machine, account, model, answer, anyway, from, resolve }) => once(requestId, () => startAttempt(orderById(id), { machine, account, model }, answer, anyway, from, resolve)),
+  moveAttempt: (id, { requestId, machine, account, model }) => once(requestId, () => moveAttempt(id, { machine, account, model })),
+  moveFresh: (id, { requestId }) => once(requestId, () => moveFresh(id)),
   press: ({ requestId, ...ask }) => once(requestId, () => press(ask)),
   stopAll: (project, { requestId }) => once(requestId, () => stopAll(project)),
   leaveLine: (id, { requestId }) => once(requestId, () => leaveLine(orderById(id))),
   goOn: (hold, { requestId }) => once(requestId, () => goOn(hold)),
   attempt: id => once(uid('read'), () => attemptContent(id)),
+  readGithub: (_id, { requestId }) => once(requestId, () => uid('read')),
+  stopGithub: async () => {},
+  githubRead: async () => githubDemo.read,
+  githubGiven: async () => [...(githubDemo.read.feedback?.comments ?? []), ...(githubDemo.read.feedback?.checks ?? [])],
   reviewAttempt: (id, input) => once(input.requestId, () => reviewAttempt(id, input)),
   decideProposal: (id, decision, { requestId }) => once(requestId, () => decideProposal(id, decision)),
   decideSuggestions: ({ requestId, decision, items }) => once(requestId, () => decideSuggestions(requestId, decision, items, createSuggested)),
   undoSuggestions: ({ requestId, decision }) => once(requestId, () => undoSuggestions(decision)),
   decideGuidance: (id, decision, { requestId }) => once(requestId, () => decideGuidance(id, decision)),
   pullRequestText: id => once(uid('read'), () => pullRequestText(id)),
-  deliverAttempt: (id, { requestId }) => once(requestId, () => deliver(id)),
+  deliverAttempt: (id, { requestId, options }) => once(requestId, () => deliver(id, options)),
   checkAttempt: (id, { requestId, install }) => once(requestId, () => checkAttempt(id, !!install)),
   tryChecks: ({ requestId, machine, repository }) => once(requestId, () => tryChecks(machine, repository)),
   refreshDelivery: (id, { requestId }) => once(requestId, () => refresh(id)),

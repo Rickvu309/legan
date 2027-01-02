@@ -67,7 +67,7 @@ const CLEAN: Record<string, Before> = {
   },
   'a chat in the Factory in “Now”': async c => {
     await c.records.mutate<string>(c.accountId, 'browser', [{ mutationId: 'factory', op: 'put', collection: 'storeValues', id: 'settings', data: { value: { features: { factory: { enabled: true } } } } }])
-    const { id } = await c.runs.start(c.accountId, { sessionId: 'ses-1', title: 'Factory chat', agent: 'claude', message: 'Go', factory: { record: null } })
+    const { id } = await c.runs.start(c.accountId, { startedBy: c.accountId, sessionId: 'ses-1', title: 'Factory chat', agent: 'claude', message: 'Go', factory: { record: null } })
     assert.deepEqual((await c.runs.get(c.accountId, id))?.factory, { record: null })
     await c.runs.stop(c.accountId, id)
     const listed = { ...need(null), id: 'finished:1', reason: 'finished' as const, since: AT.toISOString(), product: 'office' as const, project: null, path: '', count: 1, session: 'ses-1', run: id }
@@ -85,7 +85,7 @@ const CLEAN: Record<string, Before> = {
   },
   'an own chat beside two unnamed entries': async c => {
     const session = 'ses-own'
-    const { id } = await c.runs.start(c.accountId, { sessionId: session, title: 'Shopping list', agent: 'claude', message: 'Go' })
+    const { id } = await c.runs.start(c.accountId, { startedBy: c.accountId, sessionId: session, title: 'Shopping list', agent: 'claude', message: 'Go' })
     await c.runs.stop(c.accountId, id)
     c.work.needs = [
       { ...need(null), id: 'chat', title: 'Shopping list', behind: { issues: [], documents: [], runs: [id], chat: { session, project: null } } },
@@ -106,7 +106,7 @@ const CLEAN: Record<string, Before> = {
     for (const session of ['ses-one', 'ses-two']) {
       const title = session === 'ses-one' ? 'Orange tree' : 'Lemon tree'
       const sources = session === 'ses-one' ? ['ISS-1'] : []
-      const { id } = await c.runs.start(c.accountId, { sessionId: session, title, agent: 'claude', message: 'Go', sources })
+      const { id } = await c.runs.start(c.accountId, { startedBy: c.accountId, sessionId: session, title, agent: 'claude', message: 'Go', sources })
       await c.runs.stop(c.accountId, id)
       c.work.needs.push({ ...need(null), id, title, behind: { issues: sources, documents: [], runs: [id], chat: { session, project: null } } })
     }
@@ -849,6 +849,27 @@ test('a proposal based on an issue and one document needs that document to start
   const [deleted] = await c.records.mutate(c.accountId, 'browser', [{ mutationId: 'remove-doc', op: 'delete', collection: 'documents', id: 'd-1' }])
   assert.equal(deleted?.status, 'applied')
   await assert.rejects(c.handed(keys), /can’t be read now/)
+})
+
+test('a proposal tells which records it only stood next to, and not the ones it names or was made from', async t => {
+  const c = await proposing(t)
+  for (const id of ['ISS-1', 'ISS-2']) await c.item(id, false)
+  await c.doc('d-1')
+  const asks = await c.turn('Cut the memo. Ask me first.')
+  assert.match(await asks.use('read_work', { id: 'd-1' }), /30 days/)
+  await asks.reply(`${CUTS}\n3. What ISS-2 says\nLEGAN_ASKS: Is that fine?`)
+  await c.db.query(`update bot_entries set content = jsonb_set(content, '{behind}', '["ISS-1", "ISS-2", "d-1"]') where kind = 'question'`)
+  const yes = await c.turn('Yes')
+  assert.match(await yes.start(), /goes with it/)
+  await yes.reply('All right.')
+  const found = () => c.db.tx(tx => c.handle.proposed(tx, c.accountId, c.taken.flat()))
+  const told = await found()
+  assert.ok(told && typeof told === 'object')
+  assert.deepEqual([told.given, told.watched], [['ISS-1', 'ISS-2', 'd-1'], ['ISS-1']])
+  await c.db.query("update bot_entries set key = 'answer:gone' where kind = 'question'")
+  const old = await found()
+  assert.ok(old && typeof old === 'object')
+  assert.deepEqual([old.given, old.watched], [['ISS-1', 'ISS-2', 'd-1'], []])
 })
 
 test('what work was agreed to stands while the proposal and the answer to it are there', async t => {

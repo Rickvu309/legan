@@ -11,6 +11,7 @@ import test from 'node:test'
 import { HOSTS, onInternet, openGrokDoor, proxyFor } from '../grok-door.mjs'
 import { WALL_PATH, grokWallLines, grokWallProblem, openGrokWall } from '../grok-wall.mjs'
 import { macProfile, sandboxProblem, sandboxState } from '../sandbox.mjs'
+import { doorTo } from './door-to.mjs'
 import { calls, fakeAgent } from './fake-agents.mjs'
 import { eventually, withEnv } from './harness.mjs'
 import { UNIX, withGrok } from './with-grok.mjs'
@@ -357,6 +358,22 @@ test('from inside the wall only the service and the ports of this run can be rea
   assert.deepEqual(result, { service: '200 the service', renewal: '403 ', other: '403 ', past: '403 ', given: 'the tools', beside: 'no', internet: 'no', early: '0', proxies: ['HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY'] })
   assert.equal(ended, 1)
   assert.equal(await run(`return heard(${given})`, { ports: [] }), 'no')
+})
+
+test('from inside the wall the tools of Legan answer without their real key or address being there', WALL, async t => {
+  const heard = []
+  const port = await listening(t, createServer(async (req, res) => { heard.push([req.method, req.url, req.headers.authorization, await said(req)]); res.end('the tools') }))
+  const { home, run } = await walled(t)
+  writeFileSync(join(home, 'config.toml'), 'url = "${LEGAN_TOOLS_URL}"\nkey = "${LEGAN_TOOLS_TOKEN}"\n')
+  const door = doorTo(t, `http://127.0.0.1:${port}/api/runs/tools`, 'the-real-key')
+  const call = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'find_chats' } })
+  const seen = await run(`const config = fs.readFileSync(process.env.GROK_HOME + '/config.toml', 'utf8')
+    const [url, key] = [...config.matchAll(/"(.+)"/g)].map(([, value]) => value)
+    const ask = async key => { const said = await fetch(url, { method: 'POST', body: ${JSON.stringify(call)}, headers: { authorization: 'Bearer ' + key } }); return [said.status, await said.text()] }
+    return { given: await ask(key), without: await ask('no'), past: await heard(${port}), config, env: JSON.stringify(process.env) }`, { tools: door })
+  assert.deepEqual([seen.given, seen.without, seen.past, heard], [[200, 'the tools'], [403, ''], 'no', [['POST', '/api/runs/tools', 'Bearer the-real-key', call]]])
+  assert.ok(![seen.env, seen.config].some(text => text.includes('the-real-key') || text.includes(`:${port}`)))
+  assert.ok(seen.config.includes(door.secret) && !seen.env.includes(door.secret))
 })
 
 test('a wall that is opened for a stand-in leads only to that, and refuses the person’s sign-in', WALL, async t => {

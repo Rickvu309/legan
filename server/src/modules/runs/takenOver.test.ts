@@ -45,16 +45,15 @@ for (const router of [true, false]) {
     assert.deepEqual([await agents(), await s.claim(theirs)], [[], []])
   })
 
-  test(`${how}: a message in a colleague’s conversation asks a person who never chose the agent it ran with`, async t => {
+  test(`${how}: a message in a colleague’s conversation is refused like one in a conversation that does not exist, and nothing starts`, async t => {
     codexByChoice(t)
     const { s, by, owner, colleague, mine, agents } = await people(router, ONE_CODEX)
     const first = await by(owner, { sessionId: 'ses-shared', ...picks('codex') })
     const [spec] = await s.claim(mine)
     assert.equal(spec?.agent, 'codex')
     await s.finish(mine, first.id, spec!.leaseToken, { type: 'done', text: 'Done.', files: [] })
-    if (router) await assert.rejects(by(colleague, { sessionId: 'ses-shared' }), asks)
-    else await by(colleague, { sessionId: 'ses-shared' })
-    assert.deepEqual(await agents(), router ? ['codex'] : ['codex', 'claude'])
+    await assert.rejects(by(colleague, { sessionId: 'ses-shared' }), { status: 404, code: 'not_found' })
+    assert.deepEqual(await agents(), ['codex'])
   })
 
   test(`${how}: the default agent of one person is not the choice of a colleague`, async t => {

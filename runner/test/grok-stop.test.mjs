@@ -2,7 +2,7 @@ import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,7 +12,7 @@ import { grokState } from '../grok-account.mjs'
 import { grokWallProblem } from '../grok-wall.mjs'
 import { legan } from '../home.mjs'
 import { fakeGrok } from './fake-grok.mjs'
-import { alive, eventually, sleep, withEnv } from './harness.mjs'
+import { alive, eventually, sleep, wholeLines, withEnv } from './harness.mjs'
 
 const UNIX = { skip: process.platform === 'win32' && 'Legan doesn’t offer Grok Build on Windows' }
 
@@ -27,7 +27,7 @@ function place(t) {
   mkdirSync(join(dir, 'sign-in'))
   withEnv(t, { GROK_AUTH_PATH: join(dir, 'sign-in', 'auth.json') })
   writeFileSync(process.env.GROK_AUTH_PATH, '{}')
-  const models = () => existsSync(grok.calls) ? readFileSync(grok.calls, 'utf8').trim().split('\n').map(line => JSON.parse(line)).filter(({ args }) => args[0] === 'models') : []
+  const models = () => wholeLines(grok.calls).map(line => JSON.parse(line)).filter(({ args }) => args[0] === 'models')
   return { ...grok, dir, release, models }
 }
 

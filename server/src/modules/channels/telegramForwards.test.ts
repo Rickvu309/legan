@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { HttpError } from '../../platform/index.ts'
+import type { RunSpec } from '../machines/index.ts'
 import { STORED_DAYS } from './limits.ts'
 import { deleteOldText } from './retention.ts'
 import { an, settleAll, texts } from './testing/chatting.ts'
-import { account, BOT_TOKEN, linkBot, postUpdate, privateMessage, runner, setup, signIn } from './testing/support.ts'
+import { BOT_TOKEN, linkBot, postUpdate, privateMessage, runner, setup, signIn } from './testing/support.ts'
 
 const THEIRS = 'Dear team, please send the lease back by Friday.'
 const FORWARDED = { forward_origin: { type: 'hidden_user', sender_user_name: 'Mara', date: 1 } }
@@ -16,7 +17,7 @@ const ASKS = /What should Legan do with it\?/
 
 async function writing(t: TestContext, on = false) {
   const s = await setup(t, on ? { thread: 'on' } : {})
-  const accountId = on ? (await signIn(s, 'an@khachhang.vn')).accountId : account()
+  const { accountId } = await signIn(s, 'an@khachhang.vn')
   await linkBot(s, accountId, an)
   const computer = await runner(s, accountId)
   await computer.claim()
@@ -42,11 +43,18 @@ async function writing(t: TestContext, on = false) {
     return settle()
   }
   const items = async () => (await s.records.list(accountId, 'issues')).map(issue => issue.id)
-  const answered = async () => {
-    const [run] = await computer.claim()
+  const answered = async (taken?: RunSpec) => {
+    const run = taken ?? (await computer.claim())[0]
     assert.ok(run)
     await computer.finish(run, 'Done.')
     await settle()
+    return run
+  }
+  const answeredNextLook = async (isSure = true) => {
+    const [taken] = await computer.claim()
+    if (isSure) assert.equal(taken, undefined, 'the item got the forward while the turn waited')
+    const run = await answered(taken)
+    assert.deepEqual([run.mode, run.web], ['outside', false])
     return run
   }
   const noted = async () => (await s.records.list<string>(accountId, 'activity')).filter(entry => entry.data?.['kind'] === 'comment').map(entry => entry.data?.['text'])
@@ -61,7 +69,7 @@ async function writing(t: TestContext, on = false) {
     later()
     return run
   }
-  return { s, accountId, computer, post, write, settle, later, items, answered, noted, about, asksFor }
+  return { s, accountId, computer, post, write, settle, later, items, answered, answeredNextLook, noted, about, asksFor }
 }
 
 const BARE: Record<string, Record<string, unknown>> = {
@@ -144,7 +152,7 @@ for (const ended of [false, true]) {
     if (ended) await c.answered()
     const said = await c.write({ text: THEIRS, ...FORWARDED })
     assert.ok(said.every(text => !text.includes('What should Legan do')), said.join('\n'))
-    if (!ended) await c.answered()
+    if (!ended) assert.match((await c.answeredNextLook()).prompt, /Summarise this/)
     assert.deepEqual(await c.items(), ['ISS-1'])
     assert.match((await c.answered()).prompt, /send the lease back by Friday/)
   })
@@ -214,7 +222,7 @@ for (const first of ['comment', 'forward'] as const) for (const how of ['at the 
       assert.doesNotMatch(said, /What should Legan do/)
       assert.equal((await c.items()).length, n)
       assert.deepEqual((await lastTwo()).map(({ status, item }) => [status, item]), [['processed', `ISS-${n}`], ['processed', `ISS-${n}`]])
-      const prompts = [(await c.answered()).prompt]
+      const prompts = [(await (first === 'forward' && how === 'one after the other' ? c.answered() : c.answeredNextLook(how === 'one after the other'))).prompt]
       for (const more of await c.computer.claim()) {
         prompts.push(more.prompt)
         await c.computer.finish(more, 'Done.')
@@ -249,7 +257,7 @@ for (const how of ['comment first, one by one', 'comment first, both waiting', '
     }
     assert.doesNotMatch((await c.settle()).join('\n'), ASKS)
     assert.deepEqual(await c.items(), ['ISS-1', 'ISS-2'])
-    const prompts = [(await c.answered()).prompt]
+    const prompts = [(await (how === 'forward first, both waiting' ? c.answered() : c.answeredNextLook(how !== 'one server each'))).prompt]
     for (const more of await c.computer.claim()) prompts.push(more.prompt)
     assert.match(prompts.join('\n'), /Summarise this/)
     assert.match(prompts.join('\n'), /The letter from Binh/)
@@ -417,7 +425,7 @@ test('a forwarded message that was first sent through a bot is kept as forwarded
   await c.post({ ...BINH, ...VIA })
   await c.settle()
   assert.deepEqual(await c.items(), ['ISS-1', 'ISS-2'])
-  const prompts = [(await c.answered()).prompt, ...(await c.computer.claim()).map(run => run.prompt)].join('\n')
+  const prompts = [(await c.answeredNextLook()).prompt, ...(await c.computer.claim()).map(run => run.prompt)].join('\n')
   assert.match(prompts, /The letter from Binh/)
   assert.doesNotMatch(prompts, /Mara/)
 })
@@ -585,7 +593,7 @@ test('a forward sent with a refused comment is asked about once the message that
   gone.mock.restore()
   const session = (await c.s.runs.latestForIssue(c.accountId, 'ISS-1'))?.sessionId
   assert.ok(session)
-  await c.s.runs.start(c.accountId, { sessionId: session, issueId: 'ISS-1', message: 'Start again', agent: 'claude' })
+  await c.s.runs.start(c.accountId, { startedBy: c.accountId, sessionId: session, issueId: 'ISS-1', message: 'Start again', agent: 'claude' })
   const [again] = await c.computer.claim()
   assert.ok(again)
   await c.computer.finish(again, 'Done.')

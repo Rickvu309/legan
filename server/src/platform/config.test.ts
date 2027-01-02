@@ -101,6 +101,11 @@ test('jobs follow the one rule unless ROUTER says off, and a misspelt value is r
   assert.throws(() => loadConfig({ ...base, ROUTER: 'Off' }), /ROUTER/)
 })
 
+test('messages into work that goes on are off until MESSAGES_NOW says on, and a misspelt value is refused', () => {
+  assert.deepEqual([{}, { MESSAGES_NOW: 'off' }, { MESSAGES_NOW: 'on' }].map(env => loadConfig({ ...base, ...env }).messagesNow), [false, false, true])
+  for (const wrong of ['yes', 'On', '']) assert.throws(() => loadConfig({ ...base, MESSAGES_NOW: wrong }), /MESSAGES_NOW/)
+})
+
 const ownSources = (env: Record<string, string>) => loadConfig({ ...base, ...env }).ownSourcesFor
 
 test('nobody uses an AI address with a key until OWN_SOURCES says so, its list holds workspace ids, and a misspelt value is refused', () => {
@@ -108,6 +113,16 @@ test('nobody uses an AI address with a key until OWN_SOURCES says so, its list h
   assert.deepEqual([ownSources({}), ownSources({ OWN_SOURCES: 'on' })], [{ mode: 'off', accounts: new Set() }, { mode: 'on', accounts: new Set() }])
   assert.deepEqual(ownSources({ OWN_SOURCES: 'list', OWN_SOURCES_ACCOUNTS: ` ${workspace}, ` }), { mode: 'list', accounts: new Set([workspace]) })
   for (const wrong of ['yes', 'On', '']) assert.throws(() => ownSources({ OWN_SOURCES: wrong }), /OWN_SOURCES/)
+})
+
+test('nobody gives Codex a text from someone else until CODEX_OUTSIDE_TEXT says so, for the workspaces on its list or for all, and Claude Code always gets it', () => {
+  const [mine, other] = [`acct_${'0'.repeat(26)}`, `acct_${'1'.repeat(26)}`]
+  const open = (env: Record<string, string>) => [mine, other].map(workspace => ['claude', 'codex'].filter(loadConfig({ ...base, ...env }).outsideTextFor(workspace)))
+  assert.deepEqual(open({}), [['claude'], ['claude']])
+  assert.deepEqual(open({ CODEX_OUTSIDE_TEXT_ACCOUNTS: mine }), [['claude'], ['claude']])
+  assert.deepEqual(open({ CODEX_OUTSIDE_TEXT: 'list', CODEX_OUTSIDE_TEXT_ACCOUNTS: mine }), [['claude', 'codex'], ['claude']])
+  assert.deepEqual(open({ CODEX_OUTSIDE_TEXT: 'on' }), [['claude', 'codex'], ['claude', 'codex']])
+  for (const wrong of ['yes', 'On', '']) assert.throws(() => open({ CODEX_OUTSIDE_TEXT: wrong }), /CODEX_OUTSIDE_TEXT/)
 })
 
 test('new decks come from the new engine unless the setting says off, and a misspelt value is refused', () => {
@@ -235,4 +250,30 @@ test('SUBAGENTS is on for nobody, for the named workspaces only, or for everybod
   const [named, other] = [`acct_${'0'.repeat(26)}`, `acct_${'1'.repeat(26)}`]
   const on = (SUBAGENTS: string) => [named, other].map(subagents({ SUBAGENTS, SUBAGENTS_ACCOUNTS: named }).on)
   assert.deepEqual([on('off'), on('list'), on('on')], [[false, false], [true, false], [true, true]])
+})
+
+const invitationsFor = (value?: string) => loadConfig({ ...base, INVITES_OPEN_FOR: value }).invitesOpenFor
+
+test('invitations open for listed workspaces or all and stay closed by default', () => {
+  const one = 'acct_' + '0'.repeat(26)
+  const two = 'acct_' + '1'.repeat(26)
+  for (const empty of [undefined, '', ' ', ',']) assert.deepEqual(invitationsFor(empty), new Set())
+  assert.deepEqual(invitationsFor(` ${one}, ${two},${one}`), new Set([one, two]))
+  assert.equal(invitationsFor(' all '), 'all')
+  for (const wrong of ['*', 'ALL', 'private-value', `all,${one}`]) {
+    assert.throws(() => invitationsFor(wrong), (error: Error) => error.message.includes('INVITES_OPEN_FOR') && !error.message.includes(wrong))
+  }
+})
+
+const factoryMembersFor = (value?: string) => loadConfig({ ...base, FACTORY_MEMBERS_FOR: value }).factoryMembersFor
+
+test('the software factory for members opens for listed workspaces or all and stays closed by default', () => {
+  const one = 'acct_' + '0'.repeat(26)
+  const two = 'acct_' + '1'.repeat(26)
+  for (const empty of [undefined, '', ' ', ',']) assert.deepEqual(factoryMembersFor(empty), new Set())
+  assert.deepEqual(factoryMembersFor(` ${one}, ${two},${one}`), new Set([one, two]))
+  assert.equal(factoryMembersFor(' all '), 'all')
+  for (const wrong of ['*', 'ALL', 'private-value', `all,${one}`]) {
+    assert.throws(() => factoryMembersFor(wrong), (error: Error) => error.message.includes('FACTORY_MEMBERS_FOR') && !error.message.includes(wrong))
+  }
 })

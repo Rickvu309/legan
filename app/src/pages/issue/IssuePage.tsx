@@ -27,7 +27,7 @@ import { Markdown } from '../assist/kit/Markdown.tsx'
 import { canAgentRead } from '../../lib/issueFields.ts'
 import { feedTime, placeByTime } from '../../lib/feed.ts'
 import { sourceOf } from '../../lib/triage.ts'
-import { api } from '../../lib/remote/index.ts'
+import { api, remote } from '../../lib/remote/index.ts'
 import { useKeptUploads } from '../../lib/uploads/keptUploads.ts'
 import { useUploads } from '../../lib/uploads/uploads.ts'
 import { AgentButton } from '../../shell/AgentButton.tsx'
@@ -35,6 +35,7 @@ import { OfficeInputs, toolItems, useOffice } from './OfficeInputs.tsx'
 import { parseTool, type ToolFile } from './office.ts'
 import './icons.ts'
 import './issue.css'
+import { whenAttached } from './attached.ts'
 import { deleteIssues, StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDateMenu } from './menus.tsx'
 import { FileRow, openFilePreview } from '../../lib/files/FileView.tsx'
 import { IssueSource, TriageActions } from './TriageActions.tsx'
@@ -45,6 +46,7 @@ import { commentPath, commentSeeker } from './commentPlace.ts'
 import { dueFields, stamp, personName, usePersonName, setStatus, nextIssueId, isSubscribed, logActivity, useDraft } from './lib.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 import { useWaiting, waitingText } from '../../lib/waiting/waiting.ts'
+import { followed, may } from '../../lib/rights/rights.ts'
 
 type MenuItem = Extract<NonNullable<ComponentProps<typeof Menu>['items']>, unknown[]>[number]
 
@@ -64,13 +66,13 @@ type BuildModelProps = { runTarget: RunTarget; agent: AgentId; value: string | n
 
 type Seek = { comment?: string | undefined; stepping?: boolean | undefined }
 
-type ActivityProps = Seek & { page: RefObject<HTMLElement | null>; issue: Issue; feed: FeedItem[]; subscribed: boolean; onSub: () => void }
+type ActivityProps = Seek & { page: RefObject<HTMLElement | null>; issue: Issue; feed: FeedItem[]; subscribed: boolean; onSub?: () => void }
 
 type CommentProps = { c: FeedItem; issueId: string; team: Issue['team']; isPrivate: boolean; fromOutside: boolean; onReply: (cid: string, body: string, names: ActivityAttachment[]) => void; session: Thread | undefined; day: string }
 
 type ReactionProps = { reactions: Record<string, string[]> | undefined; onToggle: (emoji: string) => void }
 
-const FOLLOW = available('members')
+const FOLLOW = available('following')
   ? { on: 'Subscribe', off: 'Unsubscribe', done: 'Subscribed', undone: 'Unsubscribed' }
   : { on: 'Follow', off: 'Unfollow', done: 'Following', undone: 'Unfollowed' }
 
@@ -130,7 +132,8 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
   useHotkey('shift+d', () => openMenu('due'))
   useHotkey('shift+p', () => openMenu('project'))
   useHotkey('alt+f', () => toggleStar())
-  useHotkey('shift+s', () => toggleSub())
+  const follows = useStore(s => may('subscriptions', 'change', s))
+  useHotkey('shift+s', () => toggleSub(), { enabled: follows })
 
   const route = useRoute()
   const list = route.path === '/issue/' + id ? listOf(id) : null
@@ -171,7 +174,7 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
   const buildChoice = runModel({ target: runTarget.target, agentIds: runTarget.agentIds, issue, issueSession: session, record })
   const { agent: buildAgent, model: buildModel } = buildChoice
   const pickBuild = (agent: AgentId, model: string) => beforeBuild(id, agent, () => {
-    patch('issues', id, { build: { agent, model, at: new Date().toISOString() } })
+    patch('issues', id, { build: { agent, model, usualModel: false, at: new Date().toISOString() } })
     if (session && (latestRun(session)?.agent ?? session.agent) === agent) setSessionModel(session.id, model)
   })
   const tooled = canUseTools() && canUseAgent && canAgentRead(issue)
@@ -223,7 +226,12 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
   const attachRef = useRef<HTMLInputElement>(null)
   const descUploads = useUploads({ onReady: f => {
     patch('issues', id, x => ({ files: [...(x.files || []), { fileId: f.fileId, name: f.name, size: f.size, text: f.text, lineCount: f.lineCount, truncated: f.truncated, ...(f.damaged && { damaged: f.damaged }) }] }))
-    logActivity(id, `attached ${f.name}`)
+    const client = remote()
+    if (!client) return logActivity(id, `attached ${f.name}`)
+    void whenAttached(client, id, f.fileId).then(end => {
+      if (end === 'taken') logActivity(id, `attached ${f.name}`)
+      if (end === 'refused') toast(`${f.name} wasn’t added to this issue.`, { tone: 'error' })
+    })
   } })
   const removeFile = (file: IssueFile) => {
     const at = (issue.files || []).findIndex(f => f.fileId === file.fileId)
@@ -264,8 +272,8 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
   const dupIssue = () => {
     const nid = nextIssueId(issue.team)
     const { due, ...copied } = copyOf(issue)
-    insert('issues', { ...copied, ...dueFields(due), id: nid, title: cutTitle(issue.title, ' (copy)'), status: 'backlog', creator: meId, subscribed: true, links: [] } satisfies NewIssueInput, true)
-    update(s => ({ activity: { ...s.activity, [nid]: [{ id: uid('act'), kind: 'event', who: meId, text: `duplicated ${id}`, ...stamp() } satisfies NewActivityItem] } }))
+    insert('issues', { ...copied, ...dueFields(due), id: nid, title: cutTitle(issue.title, ' (copy)'), status: 'backlog', creator: meId, ...followed(), links: [] } satisfies NewIssueInput, true)
+    update(s => ({ activity: { ...s.activity, [nid]: [{ id: uid('act'), issue: nid, kind: 'event', who: meId, text: `duplicated ${id}`, ...stamp() } satisfies NewActivityItem] } }))
     toast(`${nid} created`, { action: 'View', onAction: () => navigate('/issue/' + nid) })
     navigate('/issue/' + nid)
   }
@@ -482,7 +490,7 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
           )}
           <div className="iss-rule" />
 
-          <Activity issue={issue} feed={feed || []} subscribed={subscribed} onSub={toggleSub} page={bodyRef} comment={comment ?? (route.path === '/issue/' + id ? route.query['comment'] : undefined)} stepping={stepping} />
+          <Activity issue={issue} feed={feed || []} subscribed={subscribed} {...(follows && { onSub: toggleSub })} page={bodyRef} comment={comment ?? (route.path === '/issue/' + id ? route.query['comment'] : undefined)} stepping={stepping} />
         </div>
 
         {(!inline || drafts.length > 0 || reviewers.length > 0) && <aside className="iss-side">
@@ -690,7 +698,7 @@ function Activity({ issue, feed: saved, subscribed, onSub, page, comment, steppi
     const t = (body ?? text).trim()
     if (files.busy) return toast('Wait for the files to finish uploading.', { tone: 'error' })
     if (!t && !files.value.length) return
-    saveFeed(id, f => [...f, { id: uid('act'), kind: 'comment', who: meId, text: t, ...stamp(), replies: [], attach: files.value } satisfies NewActivityItem])
+    saveFeed(id, f => [...f, { id: uid('act'), issue: id, kind: 'comment', who: meId, text: t, ...stamp(), replies: [], attach: files.value } satisfies NewActivityItem])
     setText(''); files.clear()
     const ask = commentPrompt(t)
     if (!ask) return
@@ -703,14 +711,14 @@ function Activity({ issue, feed: saved, subscribed, onSub, page, comment, steppi
   const reply = useCallback((cid: string, body: string, names: ActivityAttachment[]) => saveFeed(id, f => f.map(a => a.id === cid ? { ...a, replies: [...(a.replies || []), { id: uid('act'), who: meId, text: body, ...stamp(), attach: names } satisfies NewActivityReply] } : a)), [id, meId])
   useCommentShown(page, feed, comment, !stepping)
   const day = new Date().toDateString()
-  const watchers = available('members') ? [...new Set([issue.assignee, issue.creator, subscribed ? meId : null].filter((w): w is string => !!w))].filter(w => w !== meId || subscribed) : []
+  const watchers = available('following') ? [...new Set([issue.assignee, issue.creator, subscribed ? meId : null].filter((w): w is string => !!w))].filter(w => w !== meId || subscribed) : []
 
   return (
     <ActivityTimeline className="iss-activity"
       actions={<>
-        <Tooltip label={subscribed ? 'Stop notifications for this issue' : 'Get notified about this issue'} keys="⇧ S">
+        {onSub && <Tooltip label={subscribed ? 'Stop notifications for this issue' : 'Get notified about this issue'} keys="⇧ S">
           <button className="iss-unsub" onClick={onSub}>{subscribed ? FOLLOW.off : FOLLOW.on}</button>
-        </Tooltip>
+        </Tooltip>}
         {watchers.length > 0 && <AvatarStack ids={watchers} size={18} />}
       </>}
       footer={<>

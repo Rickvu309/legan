@@ -81,7 +81,7 @@ test('the real runner pairs with the real backend, shows online with its agents,
   const start = cli(['start'])
   await until(async () => (await machinesHandle.get(account, config.machineId))?.status === 'online', 'the runner to come online')
   const computer = await machinesHandle.get(account, config.machineId)
-  assert.deepEqual(computer?.agents, [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }])
+  assert.deepEqual(computer?.agents, [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet', forks: true, takesMessages: true }])
   assert.match(start.output(), /Agents on this computer: Claude Code 2\.1\.347/)
 
   const status = cli(['status'])

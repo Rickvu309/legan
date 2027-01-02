@@ -8,7 +8,10 @@ const BROWSER_LANES = [...APP_BASE_LANES, 'cli']
 export const LANES = [...BROWSER_LANES, 'server', 'runner', 'site', 'docs', 'image', 'journeys', 'factory']
 export const OPT_IN_LANES = ['install', 'windows']
 const ALL_LANES = [...LANES, ...OPT_IN_LANES]
-export const SERVER_PARTS = 8
+export const SERVER_PARTS = 12
+const serverScript = name => 'server/scripts/' + name
+export const SERVER_TIMES = serverScript('seconds.json')
+const serverTestScripts = [serverScript('parts.mjs'), SERVER_TIMES, serverScript('test.mjs')]
 export const PAGES_STORIES = '^(pages|checks)-|--docs$'
 
 const appEverything = { lanes: [...BROWSER_LANES, 'site', 'journeys'], stories: 'all' }
@@ -36,7 +39,7 @@ const ROWS = [
   { name: 'product list docs copy', match: p => p === 'docs-site/src/products.mjs', selects: { lanes: ['static', 'docs'], stories: null } },
   {
     name: 'workspace address',
-    match: p => /^server\/src\/(platform\/days\.json|modules\/(identity\/(address\.json|(testing\/)?address\.ts|(handover|index|secrets|session)\.ts)|channels\/limits\.ts|machines\/days\.json))$/.test(p),
+    match: p => /^server\/src\/(platform\/days\.json|modules\/(identity\/(address\.json|(testing\/)?address\.ts|(codes|handover|index|invitations|secrets|session)\.ts)|channels\/limits\.ts|machines\/days\.json))$/.test(p),
     selects: { lanes: ['server', 'runner', 'site', 'image', 'journeys'], stories: null },
   },
   {
@@ -66,14 +69,14 @@ const ROWS = [
   },
   { name: 'server tests', match: p => p.startsWith('server/src/') && p.endsWith('.test.ts'), selects: { lanes: ['server', 'runner'], stories: null } },
   { name: 'build code', match: p => /^server\/src\/modules\/factory\/(?!testing\/)(?!.*\.test\.ts$).*\.ts$/.test(p), selects: { lanes: ['server', 'runner', 'image', 'journeys', 'factory', 'install'], stories: null } },
-  { name: 'build permissions and hub counts, whose times the Privacy page states', match: p => /^server\/src\/modules\/machines\/(grants|hub-usage)\.ts$/.test(p), selects: { lanes: ['server', 'runner', 'site', 'image', 'journeys', 'factory'], stories: null } },
+  { name: 'build permissions, hub counts, the times a computer was on, the link to sign in to Tailscale and a plan for a hub, whose times the Privacy page states', match: p => /^server\/src\/modules\/machines\/(grants|hub-usage|on-times|tailscale-sign-in|hub-plan)\.ts$/.test(p), selects: { lanes: ['server', 'runner', 'site', 'image', 'journeys', 'factory'], stories: null } },
   {
     name: 'the readers of a runner’s report',
-    match: p => /^server\/src\/modules\/machines\/(accounts|hub-uses|hubs|left|network|own-sources|poll|sources)\.ts$/.test(p),
+    match: p => /^server\/src\/modules\/machines\/(accounts|hub-uses|hubs|left|network|own-sources|poll|sources|stays-on)\.ts$/.test(p),
     selects: { lanes: ['static', 'server', 'runner', 'image', 'journeys', 'factory'], stories: null },
   },
   { name: 'factory server', match: p => /^server\/src\/modules\/(factory|runs|machines)\//.test(p), selects: { lanes: ['server', 'runner', 'image', 'journeys', 'factory'], stories: null } },
-  { name: 'the parts of the server tests', match: p => ['parts.mjs', 'seconds.json', 'test.mjs'].some(f => p === 'server/scripts/' + f), selects: { lanes: ['static', 'server', 'runner', 'image', 'journeys'], stories: null } },
+  { name: 'the parts of the server tests', match: p => serverTestScripts.includes(p), selects: { lanes: ['static', 'server', 'runner', 'image', 'journeys'], stories: null } },
   { name: 'addresses the server accepts', match: p => p === 'server/src/platform/config.ts', selects: { lanes: ['server', 'runner', 'site', 'image', 'journeys'], stories: null } },
   { name: 'server', match: p => p.startsWith('server/'), selects: { lanes: ['server', 'runner', 'image', 'journeys'], stories: null } },
   { name: 'factory types', match: p => p === 'shared/factory.ts', selects: { lanes: ['static', 'cli-unit', 'server', 'runner', 'image', 'factory', 'install'], stories: null } },
@@ -89,7 +92,7 @@ const ROWS = [
   { name: 'runner', match: p => p.startsWith('runner/'), selects: { lanes: ['server', 'runner', 'site', 'journeys', 'factory', 'install', 'windows'], stories: null } },
   { name: 'ci workflow', match: p => p === '.github/workflows/ci.yml', selects: { lanes: ALL_LANES, stories: 'all' } },
   { name: 'remote workflow', match: p => p === '.github/workflows/remote.yml', selects: { lanes: ['static'], stories: null } },
-  { name: 'auxiliary workflows', match: p => /^\.github\/workflows\/(audit|description|live|metrics|nx-fresh|red-main|runner-release|shaky)\.yml$/.test(p), selects: { lanes: ['static'], stories: null } },
+  { name: 'auxiliary workflows', match: p => /^\.github\/workflows\/(audit|codex|description|live|metrics|nx-fresh|red-main|runner-release|shaky)\.yml$/.test(p), selects: { lanes: ['static'], stories: null } },
   { name: 'railway', match: p => p.startsWith('.railway/'), selects: { lanes: ['image'], stories: null } },
   { name: 'the check of the site', match: p => p === 'site/package.json' || p === 'site/scripts/check-browser.mjs', selects: { lanes: ['static', 'site', 'journeys'], stories: null } },
   { name: 'site tests', match: p => /^site\/(?:worker|scripts|test)\/[^/]+\.test\.mjs$/.test(p), selects: { lanes: ['site'], stories: null } },

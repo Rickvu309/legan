@@ -5,6 +5,7 @@ import { getState, reset, update } from '../../../lib/store.ts'
 import { demoComputer } from '../../../lib/agent/computer.ts'
 import { api } from '../../../lib/remote/index.ts'
 import { followUp, scriptSaves } from '../sessions.ts'
+import { scriptDraftOwner } from '../putBackOnce.ts'
 import { scriptLocks } from '../sendLock.ts'
 import { replyDraftKey, scriptRuns } from '../replies.ts'
 import { saveDraft } from '../drafts.ts'
@@ -52,6 +53,7 @@ const replyStory = (name: string, play: Story['play'], to = '/work/' + ID, state
   beforeEach: () => {
     server = { starts: [], answers: [], refusal: { status: 409, code: 'not_waiting' }, stops: [], answer: async () => ({ id: ID + '-r2', state: 'queued' }), saves: [], uploads: [], refusing: false, stopFails: false }
     localStorage.removeItem('legan.drafts.sent')
+    scriptDraftOwner('story')
     scriptLocks(null)
     scriptFiles(async fileId => fileId === 'file-prices.txt')
     scriptSaves(() => new Promise(resolve => { server.saves.push(() => resolve({ status: 'saved' })) }))
@@ -68,7 +70,7 @@ const replyStory = (name: string, play: Story['play'], to = '/work/' + ID, state
       if (fileName === 'slow.txt') await new Promise<void>(resolve => { server.uploads.push(resolve) })
       return { id: 'file-' + fileName, name: fileName, size: file.size, text: { status: 'ok', lineCount: 1 } }
     }
-    return () => { scriptRuns(null); scriptSaves(null); scriptFiles(null); scriptLocks(undefined); files.upload = upload }
+    return () => { scriptRuns(null); scriptSaves(null); scriptFiles(null); scriptLocks(undefined); scriptDraftOwner(undefined); files.upload = upload }
   },
   play,
 })

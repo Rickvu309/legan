@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { LateAnswer, WorkSpec } from '../../../../shared/index.ts'
 import { startModules, type MachineId, type ModuleHandle } from '../../platform/index.ts'
-import { countAccount, eraseAccount, inThisOrder, testPlatform } from '../../platform/testing/index.ts'
+import { countAccount, eraseAccount, inThisOrder, testPlatform, untilWaiting } from '../../platform/testing/index.ts'
 import { setPollHold } from '../machines/index.ts'
 import type { StartInput } from './index.ts'
 import { bench, REPO, SHARED } from './testing/router.ts'
@@ -31,7 +31,7 @@ async function lost(input: Partial<StartInput> = {}, options: { start?: boolean 
   await s.runs.sweep()
   assert.equal((await s.run(first.id)).state, 'lost')
   const say = (events: Said[], token = desk.token, by = lease) => s.report(token, first.id, by, events)
-  const again = (on = desk) => s.runs.rerun(s.person.accountId, first.id, { requestId: `again-${Math.random()}`, pick: at(on) })
+  const again = (on = desk) => s.runs.rerun(s.person.accountId, first.id, { startedBy: s.person.accountId, requestId: `again-${Math.random()}`, pick: at(on) })
   const record = async (id: string = first.id) => (await s.records.get(s.person.accountId, 'agentRuns', id))?.data as Record<string, unknown> & { late?: LateAnswer }
   const elsewhere = async () => {
     const newer = await again(laptop)
@@ -154,7 +154,7 @@ test('five newer runs that wait for their first agents do not hold up other work
   for (const spec of specs) assert.equal((await s.report(desk.token, spec.id, spec.leaseToken, [{ seq: 1, type: 'started' }])).status, 200)
   s.platform.clock.advance(61_000)
   await s.runs.sweep()
-  for (const { id } of first) await s.runs.rerun(s.person.accountId, id, { requestId: `again-${id}` })
+  for (const { id } of first) await s.runs.rerun(s.person.accountId, id, { startedBy: s.person.accountId, requestId: `again-${id}` })
   const other = await s.start({ machineId: desk.machineId })
   const given = (await s.poll(desk, undefined, first.map(({ id }) => id))).flatMap(c => (c.type === 'run' ? [c.run.id] : []))
   assert.deepEqual(given, [other.id])
@@ -251,17 +251,44 @@ test('a run that was stopped before the job was run again keeps no lease, and a 
   assert.equal((await removed.row()).late, null)
 })
 
+for (const end of ['its computer is removed', 'its account ends'] as const) test(`${end}: an older turn that may still answer is taken before a newer one that works, as everywhere else`, async () => {
+  const s = await lost()
+  await s.elsewhere()
+  const works = await s.start({ pick: { source: SHARED, model: null, machine: s.desk.machineId } })
+  assert.equal((await s.claim(s.desk))[0]?.id, works.id)
+  const { db, outbox, clock } = s.platform
+  const ends = {
+    'its computer is removed': async () => assert.equal((await s.request('DELETE', `/api/machines/${s.desk.machineId}`, { headers: s.person.headers })).status, 204),
+    'its account ends': async () => {
+      const { rows: [row] } = await db.query<{ account: string }>('select sign_in as account from runs_runs where id = $1', [works.id])
+      assert.ok(row?.account)
+      await db.tx(tx => outbox.add(tx, 'machines.account.ended', 'ended', { account: row.account, accountId: s.person.accountId, machine: s.desk.machineId, state: 'signed_out', at: clock.now().toISOString() }))
+      await outbox.drain()
+    },
+  }
+  const lock = 'select id from runs_runs where id = $1 for update'
+  const ending = await db.tx(async tx => {
+    await tx.query(lock, [s.first.id])
+    const going = ends[end]()
+    await untilWaiting(s.platform, 1)
+    await tx.query(`${lock} nowait`, [works.id])
+    return { going }
+  })
+  await ending.going
+  assert.deepEqual([(await s.row()).late, (await s.run(works.id)).state], [null, end === 'its account ends' ? 'failed' : 'queued'])
+})
+
 test('a build that lost contact takes no late answer', async () => {
   const s = await bench()
   const desk = await s.computer('Desk')
   const work = async (attempt: number) => ({ action: 'build', order: 'wor_1', key: 'WO-1', attempt, title: 'Add it', repository: REPO, from: null, account: (await s.keyOf(desk, 'claude')).id, proxy: null }) as WorkSpec
-  const first = await s.start({ sessionId: 'wo-1', machineId: desk.machineId, work: await work(1) })
+  const first = await s.start({ sessionId: 'wo-1', machineId: desk.machineId, prompt: 'Build it.', work: await work(1) })
   const [spec] = await s.claim(desk)
   await s.report(desk.token, first.id, spec!.leaseToken, [{ seq: 1, type: 'started' }])
   s.platform.clock.advance(61_000)
   await s.runs.sweep()
   await s.poll(desk, undefined, [first.id])
-  await s.start({ sessionId: 'wo-1', machineId: desk.machineId, work: await work(2) })
+  await s.start({ sessionId: 'wo-1', machineId: desk.machineId, prompt: 'Build it.', work: await work(2) })
   assert.equal(await errorCode(await s.report(desk.token, first.id, spec!.leaseToken, [{ seq: 2, ...DONE }])), 'lease_lost')
   assert.equal((await s.platform.db.query<{ late: unknown }>('select late from runs_runs where id = $1', [first.id])).rows[0]?.late, null)
 })

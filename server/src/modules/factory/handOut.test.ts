@@ -54,8 +54,8 @@ const WAYS: Array<[string, string, (s: Bench) => Promise<unknown>, Runner?]> = [
   ['a build with the person’s answer', 'build', async s => {
     await build(s)
     const run = only(await s.desk.claim([], NEW))
-    await s.desk.report(run, [{ seq: 1, type: 'question', text: 'Which time zone?' }])
-    await s.settle(s.runs.answer(s.person.accountId, run.id, { text: 'UTC' }))
+    await s.desk.asks(run, 'Which time zone?')
+    await s.settle(s.runs.answer(s.person.accountId, run.id, { startedBy: s.person.accountId, text: 'UTC' }))
   }],
   ['a build whose hand-out got no answer', 'build', async s => { await build(s, 'b1', OFFLINE_CHECKS); await given(s, OFFLINE_CHECKS) }],
   ['a build that is back in line after its time ran out', 'build', async s => { await build(s); await lineAgain(s) }],
@@ -99,7 +99,7 @@ for (const router of [false, true]) test(`builds that wait for a newer Legan hol
     const work: WorkSpec = { action: 'build', order: `wor_${n}`, key: `WO-${n}`, attempt: 1, title: 'x', repository: REPO, branch: `legan/wo-${n}`, from: null, account: s.desk.account, proxy: null }
     await s.runs.start(accountId, { startedBy: accountId, sessionId: `wo-${n}`, requestId: `r${n}`, message: 'Attempt 1', prompt: 'Build it.', agent: 'claude', machineId: s.desk.machineId, work, ...(router && { pick: { source: `${s.desk.account}/1`, machine: s.desk.machineId } }) })
   }
-  const chat = await s.runs.start(accountId, { sessionId: 'chat', requestId: 'chat', message: 'Hi', agent: 'claude', machineId: s.desk.machineId })
+  const chat = await s.runs.start(accountId, { startedBy: accountId, sessionId: 'chat', requestId: 'chat', message: 'Hi', agent: 'claude', machineId: s.desk.machineId })
   assert.equal(only(await s.desk.claim([], OLD)).id, chat.id)
 })
 
@@ -123,9 +123,9 @@ const LENT: Array<[string, (s: Bench, old: () => Promise<unknown>) => Promise<un
   ['a build in line', async (_, old) => { await old() }, false],
   ['a build with the person’s answer', async (s, old) => {
     const run = only(await s.desk.claim())
-    await s.desk.report(run, [{ seq: 1, type: 'question', text: 'Which time zone?' }])
+    await s.desk.asks(run, 'Which time zone?')
     await old()
-    await s.settle(s.runs.answer(s.person.accountId, run.id, { text: 'UTC' }))
+    await s.settle(s.runs.answer(s.person.accountId, run.id, { startedBy: s.person.accountId, text: 'UTC' }))
   }, true],
   ['a build whose hand-out got no answer', async (s, old) => {
     only(await s.desk.claim())

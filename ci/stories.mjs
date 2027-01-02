@@ -22,7 +22,7 @@ export const RUNS_EVERY_STORY = [
   { why: 'it configures the build', match: p => /^app\/(package\.json|bun\.lock|vite\.config\.js)$/.test(p) },
   { why: 'it is CI code or configuration', match: p => p.startsWith('ci/') || p.startsWith('.github/') },
 ]
-export const INERT = [/\.test\.(m?js|jsx|ts|tsx)$/, /\.d\.ts$/, /\.md$/, /\/fonts\/[\w-]+-OFL\.txt$/, /(^|\/)pack(_todo)?\.yml$/, /\/testing\/(drivePage|unsent)\.ts$/, /^app\/src\/lib\/remote\/storedForm\.json$/]
+export const INERT = [/\.test\.(m?js|jsx|ts|tsx)$/, /\.d\.ts$/, /\.md$/, /\/fonts\/[\w-]+-OFL\.txt$/, /(^|\/)pack(_todo)?\.yml$/, /\/testing\/(client|drivePage|invitations|unsent)\.ts$/, /^app\/src\/lib\/remote\/storedForm\.json$/]
 export const VIRTUAL = {
   'virtual:legan-themes': ['app/src/design-system/tokens/tokens.css'],
   'virtual:legan-page-routes': ['app/src/pages/*/index.tsx', 'app/src/pages/*/feature.json'],
@@ -337,8 +337,8 @@ export function selectStories(paths, root, build = buildGraph, before = null) {
   return { all: false, files: [...picked].sort().map(toImportPath), docs, because: [...because].sort(), total }
 }
 
-export function plan(selection, root) {
-  if (selection.all) return { ...MAX_SHARDS }
+export function plan(selection, root, lanes = []) {
+  if (selection.all) return lanes.includes('server') ? { stories: 16, parity: 14 } : { ...MAX_SHARDS }
   const files = selection.files.map(p => 'app/' + p.slice(2))
   const counts = estimate(root, files, selection.docs)
   if (selection.docs) {

@@ -8,7 +8,8 @@ import { runProgram } from './run.mjs'
 export { runProgram }
 
 export const RAILWAY = { project: '47929477-d4e1-42a9-98ef-73442ccab8e7', environment: 'production', service: 'api' }
-export const RAILWAY_TARGET = ['--project', RAILWAY.project, '--environment', RAILWAY.environment, '--service', RAILWAY.service]
+export const RAILWAY_PROJECT = ['--project', RAILWAY.project, '--environment', RAILWAY.environment]
+export const RAILWAY_TARGET = [...RAILWAY_PROJECT, '--service', RAILWAY.service]
 export const DEFAULT_SITE = 'https://legan.app'
 export const MINUTE = 60_000
 
@@ -35,7 +36,7 @@ export const logFolder = () => mkdtempSync(join(tmpdir(), 'legan-ops-'))
 
 export async function signedIn(tool, { root, env, wrangler }) {
   if (tool === 'railway') {
-    const r = await runProgram('railway', ['whoami'], { cwd: root, env, timeout: MINUTE })
+    const r = await runProgram('railway', env.RAILWAY_API_TOKEN ? ['deployment', 'list', ...RAILWAY_TARGET, '--limit', '1', '--json'] : ['whoami'], { cwd: root, env, timeout: MINUTE })
     if (r.missing) return 'the railway CLI is not on PATH'
     return r.code === 0 ? null : 'railway is not signed in: run railway login'
   }

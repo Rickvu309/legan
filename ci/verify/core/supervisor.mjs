@@ -4,18 +4,25 @@ import { once } from 'node:events'
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, createWriteStream } from 'node:fs'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { adoptSlot, stoppedBy, stopWhenIdle } from '../../../app/scripts/heavy-slot.mjs'
 import { cleanEnv } from '../../acceptance/clean-env.mjs'
+import { letSandboxStart } from '../../../runner/install/let-sandbox-start.mjs'
+import { SHARED_PATH } from '../../../runner/shared.mjs'
+import { PROTOCOLS } from '../../../runner/source.mjs'
+import { AGENTS } from '../../../runner/agents.mjs'
+import { WALL_PATH } from '../../../runner/grok-wall.mjs'
 import { agentCalls, mailbox, SECRETS } from '../../acceptance/local.mjs'
-import { changeRemote, CHECKS, makeBench, pullRequests } from '../factory/bench.mjs'
+import { changeRemote, CHECKS, checkoutThere, makeBench, pullRequests } from '../factory/bench.mjs'
 import { logsWith, standInModel } from '../factory/hub.mjs'
 import { setMode, TOOLS } from '../factory/state.mjs'
+import { grokCalls, grokProcess } from '../factory/grok.mjs'
+import { teamTimes } from '../factory/team.mjs'
 import { legan } from '../../../runner/home.mjs'
 import { hubStore } from '../../../runner/hub-store.mjs'
 import { readTotals } from '../../../runner/hub-usage.mjs'
-import { startLegan } from './legan.mjs'
+import { databaseChanges, startLegan, startOptions } from './legan.mjs'
 import { assetsFrom, buildFailure } from './site.mjs'
 import { head, repo, scratchDir, scratchRoot, statePath, evidenceDir, touch } from './runs.mjs'
 import { proof } from './stack-control.mjs'
@@ -110,6 +117,15 @@ function postEmail(serverUrl, raw, { from, to }) {
   })
 }
 
+const signalled = (pid, signal) => {
+  try {
+    return process.kill(pid, signal)
+  } catch {
+    return false
+  }
+}
+const working = all => all.filter(call => !call.ended && !all.some(other => other.ended && other.pid === call.pid))
+
 const alive = child => child.exitCode === null && child.signalCode === null
 
 async function main() {
@@ -148,9 +164,9 @@ async function main() {
   const dist = await buildSite()
   const source = options.ref ? { root: code, worker: (await import(pathToFileURL(join(code, 'site/worker/index.js')).href)).default } : {}
   const listed = { builder: newAccountIds(), bot: newAccountIds() }
-  const { pg, telegram, site, server } = await startLegan({ ...source, builders: listed.builder.join(','), bots: listed.bot.join(','), work, stops, assets: assetsFrom(dist), sitePort: options.port, twoAddresses: options.twoAddresses, switches: options.switches, say })
+  const { pg, telegram, site, server } = await startLegan({ ...source, builders: listed.builder.join(','), bots: listed.bot.join(','), work, stops, assets: assetsFrom(dist), ...startOptions(options), say })
   const mail = mailbox(server.mailLog)
-  const bench = makeBench(join(work, 'bench'))
+  const bench = makeBench(join(work, 'bench'), { codex: !!options.switches?.includes('subagents'), grok: !!options.switches?.includes('grok') })
   const computer = bench.computers.build
   const calls = join(work, 'agent-calls.jsonl')
   const newBot = () => ({ token: `7${randomInt(1_000_000_000)}:${randomBytes(27).toString('base64url')}`, user: 700_000_000 + randomInt(1_000_000) })
@@ -184,12 +200,62 @@ async function main() {
   }
   const write = async (text, values) => (await query(text, values)).rowCount
   const read = async (text, values) => (await query(text, values)).rows
+  for (const change of databaseChanges(options)) await write(change)
   const leganLinks = body => {
     const mine = new Set([site.origin, ...Object.values(site.apps ?? {})])
     return [...new Set(String(body.text ?? '').match(/https?:\/\/[^\s<>"')]+/g) ?? [])].filter(link => mine.has(new URL(link).origin))
   }
+  const secondId = () => JSON.parse(readFileSync(join(bench.computers.account.env.LEGAN_HOME, 'runner.json'), 'utf8')).machineId
+  const secondCalls = () => [...agentCalls(bench.computers.account.calls), ...grokCalls(bench.computers.account.env.LEGAN_HOME)]
+  const stillWorking = all => [...new Set(working(all).map(call => call.agent === 'grok' ? grokProcess(call.session) : call.pid))].filter(pid => pid && signalled(pid, 0))
+  const secondWorking = () => stillWorking(secondCalls())
+  const secondDelivered = async () => {
+    for (let tries = 0; tries < 100; tries++) {
+      const [{ n }] = await read("select count(*)::int as n from runs_runs where state in ('running', 'stopping') and claimed_by = $1", [secondId()])
+      if (n === secondWorking().length) return true
+      await sleep(100)
+    }
+    return false
+  }
+  const tellAgents = async word => {
+    const working = () => [calls, bench.computers.account.calls].flatMap(file => {
+      const all = agentCalls(file)
+      return all.filter(call => call.marker === 'until-told' && !all.some(other => other.ended && other.pid === call.pid)).map(() => dirname(file))
+    })
+    for (let tries = 0; tries < 40 && !working().length; tries++) await sleep(250)
+    const waiting = working()
+    if (!waiting.length) return { error: 'no agent waits to be told; start a run with {stand-in:until-told} first' }
+    for (const folder of new Set(waiting)) writeFileSync(join(folder, word), '')
+    return { told: waiting.length }
+  }
   const routes = {
     'GET /health': async () => ({ ok: true, runners: runners.filter(alive).map(c => c.pid) }),
+    'GET /invitations': async () => (options.invitations ? { open: true } : { error: 'invitations are closed on this stack; start it with node ci/verify.mjs stack up --invitations' }),
+    'GET /subagents': async () => (options.switches?.includes('subagents') ? { on: true } : { error: 'no chat may start sub-agents on this stack; start it with node ci/verify.mjs stack up --on subagents' }),
+    'GET /messages-now': async () => (options.switches?.includes('messages-now') ? { on: true } : { error: 'no message goes to a working agent on this stack; start it with node ci/verify.mjs stack up --on messages-now' }),
+    'POST /grok': async () => {
+      if (!options.switches?.includes('grok')) return { error: 'Grok Build is closed on this stack; start it with node ci/verify.mjs stack up --on grok' }
+      return letSandboxStart({ path: WALL_PATH }).then(() => ({ on: true }), ({ message }) => ({ error: message }))
+    },
+    'POST /shared': async () => {
+      if (!options.switches?.includes('addresses')) return { error: 'no workspace may use AI addresses on this stack; start it with node ci/verify.mjs stack up --on addresses' }
+      try {
+        await letSandboxStart({ path: SHARED_PATH })
+      } catch ({ message }) {
+        return { error: message }
+      }
+      legan(join(work, 'runner-home')).writeSources({ 'verify-local': { name: 'Local model', agent: 'claude', protocol: PROTOCOLS.claude, address: 'http://127.0.0.1:8030', model: 'small' } })
+      for (const child of runners.filter(alive)) {
+        child.kill('SIGTERM')
+        if (alive(child)) await once(child, 'exit')
+      }
+      if (existsSync(join(work, 'runner-home', 'runner.json'))) runnerCli(['start'], 'runner.log', { env: { ...computer.env, LEGAN_HOME: join(work, 'runner-home'), ACCEPTANCE_AGENT_CALLS: calls, STAND_IN_CLAUDE_VERSION: AGENTS.claude.sharedBuild.from } })
+      return { on: true }
+    },
+    'GET /team-times': async () => teamTimes([...agentCalls(calls), ...secondCalls()]) ?? { error: 'no chat started sub-agents yet' },
+    'GET /agents-working': async () => {
+      return { here: stillWorking(agentCalls(calls)).length, there: secondWorking().length }
+    },
     'GET /story': async () => stackStory(work),
     'GET /mail': async () => mail.all().map(m => ({ at: m.at, to: m.body.to, subject: m.body.subject, key: m.key, files: (m.body.attachments ?? []).map(a => a.filename) })),
     'POST /mail/code': async ({ to, after = 0 }) => {
@@ -205,6 +271,11 @@ async function main() {
       return hit ? { subject: hit.body.subject, links: leganLinks(hit.body), seen: mail.to(to).length } : { waiting: true }
     },
     'POST /mail/later': async ({ to }) => ({ moved: await write("update identity_sign_ins set created_at = created_at - interval '1 hour' where email = $1", [to]) }),
+    'POST /silence-over': async () => {
+      if (!second || alive(second)) return { error: 'the second computer is not lost; second-computer lose first' }
+      const ended = await write("update runs_runs set lease_expires_at = now() where state = 'running' and claimed_by = $1", [secondId()])
+      return ended ? { ended } : { error: 'the second computer had no run when it was lost' }
+    },
     'POST /listed': async ({ email, list }) => {
       const account = listed[list].pop()
       if (!account) return { error: `all ${LISTED} accounts on the ${list} list are taken; start a new stack` }
@@ -259,14 +330,8 @@ async function main() {
       const { server: address, machineId } = JSON.parse(readFileSync(file, 'utf8'))
       return { server: address, machineId, pids: runners.filter(alive).map(child => child.pid) }
     },
-    'POST /agent/finish': async () => {
-      const working = () => agentCalls(calls).filter(call => call.marker === 'until-told' && !agentCalls(calls).some(other => other.ended && other.pid === call.pid))
-      for (let tries = 0; tries < 40 && !working().length; tries++) await sleep(250)
-      const waiting = working()
-      if (!waiting.length) return { error: 'no agent waits to be told; start a run with {stand-in:until-told} first' }
-      writeFileSync(join(work, 'agent-finish'), '')
-      return { told: waiting.length }
-    },
+    'POST /agent/finish': () => tellAgents('agent-finish'),
+    'POST /agent/reads': () => tellAgents('agent-reads'),
     'POST /server/restart': async ({ downMs = 3000 }) => {
       let t = Date.now()
       const exitCode = await server.stop('SIGTERM')
@@ -346,15 +411,16 @@ async function main() {
         if (!alive(second)) second = runnerCli(['start'], 'second.log', options)
         return { started: true }
       }
+      if (action === 'lose' && !(await secondDelivered())) return { error: 'the server does not have the end of each run that ended on the second computer' }
       if (alive(second)) {
         second.kill('SIGKILL')
         await once(second, 'exit')
       }
+      if (action === 'lose') for (const pid of secondWorking()) signalled(pid, 'SIGKILL')
       return { stopped: true }
     },
     'GET /agents-ran': async () => {
-      const count = (file, counts) => agentCalls(file).filter(counts).length
-      const both = counts => ({ here: count(calls, counts), there: count(bench.computers.account.calls, counts) })
+      const both = counts => ({ here: agentCalls(calls).filter(counts).length, there: secondCalls().filter(counts).length })
       return { ...both(call => call.work), jobs: both(call => call.marker && !call.ended) }
     },
     'GET /hub': async () => {
@@ -367,9 +433,11 @@ async function main() {
       setMode(there ? bench.computers.account.home : computer.home, tool, mode)
       return { tool, mode, what: TOOLS[tool][mode] }
     },
-    'POST /repository': async ({ action }) => {
+    'POST /repository': async ({ action, second: there }) => {
       const said = []
-      const child = runnerCli(['repo', action, bench.checkout, ...(action === 'add' ? [CHECKS.passing, CHECKS.failing].flatMap(check => ['--check', check]) : [])], 'runner-repo.log')
+      const at = there && { env: bench.computers.account.env, into: seconds, at: bench.computers.account }
+      const checkout = there ? checkoutThere(bench) : bench.checkout
+      const child = runnerCli(['repo', action, checkout, ...(action === 'add' ? [CHECKS.passing, CHECKS.failing].flatMap(check => ['--check', check]) : [])], there ? 'second.log' : 'runner-repo.log', at || {})
       child.stdout.on('data', chunk => said.push(chunk))
       const [exit] = await once(child, 'close')
       return exit === 0 ? { key: bench.key } : { error: `legan repo ${action} exited ${exit}: ${said.join('')}` }

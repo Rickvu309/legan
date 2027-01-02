@@ -22,7 +22,7 @@ export const toolsOf = (spec: RunSpec): Tools => {
   return spec.tools
 }
 
-export async function setup(engine: { on?: boolean; working?: number } = {}) {
+export async function setup(engine: { on?: boolean; working?: number } = {}, others: readonly Module[] = []) {
   let h: { records: WorkspaceHandle; machines: MachinesHandle; runs: RunsHandle; documents: DocumentsHandle; files: FilesHandle } | undefined
   const probe: Module = {
     name: 'probe',
@@ -32,7 +32,7 @@ export async function setup(engine: { on?: boolean; working?: number } = {}) {
       return {}
     },
   }
-  const { app, platform } = await testApp([identity, workspace, files, machines, runs, decks, documents, probe], { decks: engine })
+  const { app, platform } = await testApp([identity, workspace, files, machines, runs, decks, documents, ...others, probe], { decks: engine })
   if (!h) throw new Error('the modules did not start')
   setPollHold(platform, 0)
   const handles = h

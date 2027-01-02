@@ -17,7 +17,7 @@ import { reviewPath } from '../review/paths.ts'
 import { BuildWith, TargetNote } from '../target/BuildWith.tsx'
 import { AccessUnknown } from '../target/AccessUnknown.tsx'
 import { useBuildAccess } from '../target/mayBuild.ts'
-import { sentPick } from '../target/clicks.ts'
+import { isDefaultModel, sentPick } from '../target/clicks.ts'
 import { useTarget, type Target } from '../target/useTarget.ts'
 import type { OrderRow } from '../work-orders/row.ts'
 import { useOrderRows } from '../work-orders/rows.ts'
@@ -77,7 +77,8 @@ export function PressDialog({ project, orders: ids, now = false, onPressed, onCl
   const rows = useMemo(() => ids.flatMap(id => all.find(row => row.id === id) ?? []), [ids, all])
   const ready = useMemo(() => whoCanStart(rows).can, [rows])
   const [id] = useState(() => uid('press'))
-  const [chosen, setChosen] = useState<Choice | null>(() => sharedTarget(ready))
+  const [shared] = useState(() => sharedTarget(ready))
+  const [chosen, setChosen] = useState(shared)
   const repository = commonRepository(ready)
   const own = useTarget({ id, key: '', project, repository, target: chosen, latestAttempt: now ? rows[0]?.order.latestAttempt ?? null : null }, true, setChosen)
   const act: Target['act'] = (does, ...where) => {
@@ -85,7 +86,7 @@ export function PressDialog({ project, orders: ids, now = false, onPressed, onCl
     own.act(does, ...where)
   }
   const target = { ...own, act }
-  const { choice, clicked, state: { computer, account, blocked } } = target
+  const { choice, clicked, modelClicked, state: { computer, account, blocked } } = target
   const has = computer?.computer.repos
   const computerName = computer?.computer.name
   const split = useKept(useMemo(() => whoCanStart(rows, other => other === repository || !has || has.some(one => one.key === other) ? null : `${computerName} doesn’t have ${repositoryName(other)} added`), [rows, repository, has, computerName]), state)
@@ -106,7 +107,8 @@ export function PressDialog({ project, orders: ids, now = false, onPressed, onCl
   const busy = state !== 'idle'
 
   const done = (pressed: Pick<Pressed, 'started' | 'waiting' | 'refused'>, target: Choice) => {
-    for (const one of pressed.waiting) if (!getState().workOrders?.find(order => order.id === one)?.target) editRecord('workOrders', one, { target })
+    const untold = pressed.waiting.filter(one => !getState().workOrders?.find(order => order.id === one)?.target)
+    for (const one of chosen === shared ? untold : [...pressed.started, ...pressed.waiting]) editRecord('workOrders', one, { target })
     const words = pressedWords(pressed.started.length, pressed.waiting.length)
     if (words) toast(words)
     if (pressed.started.length || pressed.waiting.length) onPressed?.()
@@ -120,7 +122,7 @@ export function PressDialog({ project, orders: ids, now = false, onPressed, onCl
     const { machine, account: accountId, model } = choice
     if (!machine || !accountId || !account || !n) return
     const target = { machine, account: accountId, model }
-    const pick = sentPick(account.account.source ?? accountId, target, clicked)
+    const pick = sentPick(account.account.source ?? accountId, target, clicked, !chosen || !modelClicked && isDefaultModel(model, account.account.agent, getState().computer?.models))
     const list = split.can.map(row => row.id)
     void send(async requestId => {
       if (!now) return factoryApi().press({ requestId, project, orders: list, pick, ...(anyway && { anyway }) })
@@ -184,7 +186,7 @@ export function PressDialog({ project, orders: ids, now = false, onPressed, onCl
   const reasons = now ? [
     ...waits.map(one => one.words),
     ...(count + coming >= limit ? [sentence(lineWords({ kind: 'reviews', count }, known))] : []),
-    ...(only!.order.line?.why.kind === 'refused' ? [only!.order.line.why.text] : []),
+    ...(only!.order.line?.why.kind === 'refused' ? [lineWords(only!.order.line.why, known)] : []),
   ] : []
   const label: ReactNode = now ? 'Build anyway' : `Build ${n}`
   return (

@@ -7,8 +7,10 @@ const GROK = { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }
 const TOOLS = ['find_work', 'read_work', 'find_messages', 'start_work', 'continue_work', 'save_fact']
 
 for (const agent of ['claude', 'grok'] as const) for (const reads of [true, false]) test(`the Bot grants ${AGENTS[agent].name} its tools with reading ${reads ? 'on' : 'off'}`, async t => {
-  t.after(() => Object.assign(AGENTS.grok.can, { botConversation: false }))
+  const { toolsFrom } = AGENTS.grok
+  t.after(() => { Object.assign(AGENTS.grok.can, { botConversation: false }); Object.assign(AGENTS.grok, { toolsFrom }) })
   Object.assign(AGENTS.grok.can, { botConversation: true })
+  Object.assign(AGENTS.grok, { toolsFrom: { agent: GROK.version, legan: AGENTS.grok.runsFrom, systems: ['Linux'] } })
   const c = await chat(t, { ownRuns: true, grokBuild: 'open' })
   const desk = await c.computer('Desk', agent === 'claude' ? [CLAUDE] : [GROK], AGENTS.grok.runsFrom, 'Ubuntu 24.04', c.accountId, agent === 'claude' ? undefined : [
     { agent: 'grok', method: 'grok.com', plan: null, label: null, fingerprint: 'b'.repeat(64), mark: 'c'.repeat(64), address: null, expiresAt: null },

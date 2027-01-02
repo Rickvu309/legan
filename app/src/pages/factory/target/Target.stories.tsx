@@ -16,7 +16,7 @@ const computer = (id: string, name: string, changes: Partial<Computer> = {}): Co
   agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null, models: ['gpt-6.3-astra'] }], ...changes,
 })
 const account = (id: string, machine: string, changes: Partial<AgentAccount> = {}): AgentAccount => ({
-  id, machine, agent: 'claude', method: 'subscription', plan: 'Max', label: 'l…h@kestrel.example', state: 'ready', connectedAt: '2026-12-01T00:00:00.000Z', checkedAt: null, expiresAt: null, ...changes,
+  id, machine, agent: 'claude', method: 'claude.ai', plan: 'Max', label: 'l…h@kestrel.example', state: 'ready', connectedAt: '2026-12-01T00:00:00.000Z', checkedAt: null, expiresAt: null, ...changes,
 })
 const order = (target: WorkOrder['target'], repository: string | null = REPO): WorkOrder => ({
   id: 'order-1', key: 'WO-1', project: 'p1', title: 'Send the reminder email', body: [], outOfScope: '', criteria: [], ready: true, repository, target, pins: null, stage: 'ready', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null, createdAt: '2026-12-01T00:00:00.000Z',
@@ -27,7 +27,7 @@ const WORKSTATION = computer('desk', 'Workstation', { os: 'Ubuntu 24.04', proxy:
 const THINKPAD = computer('thinkpad', 'ThinkPad', { os: 'Windows 11' })
 const HERE = account('a-studio', 'studio')
 const THERE = account('a-desk', 'desk')
-const CODEX = account('a-codex', 'desk', { agent: 'codex', plan: 'Plus', state: 'expired' })
+const CODEX = account('a-codex', 'desk', { agent: 'codex', method: 'chatgpt', plan: 'Plus', state: 'expired' })
 
 const GATEWAY: AiSource = { id: 'asrc_gateway', machine: 'studio', agent: 'claude', name: 'Team gateway', kind: 'key', host: 'ai.example.net', model: 'big-model', source: 'asrc_gateway/1', state: 'ready' }
 const THROUGH = 'claude/hub/desk'
@@ -40,6 +40,7 @@ type Scene = {
   computers: Computer[]
   accounts: AgentAccount[]
   addresses?: AiSource[]
+  sharedAddress?: AiSource
   order: WorkOrder
   warning?: string
   fail?: boolean
@@ -79,7 +80,12 @@ function Stage({ scene: next }: { scene: Scene }) {
     standIn.answer = async repository => {
       if (scene.fail) throw new Error('offline')
       const answered = await before(repository)
-      const found = next.stoodIn ? { ...answered, usual: { machine: 'studio', account: THROUGH, model: null, hubBecause: next.stoodIn } } : answered
+      const shared = next.sharedAddress
+      const present = shared ? {
+        ...answered, sharedSources: [shared], accounts: { ...answered.accounts, [shared.id]: { block: null, warning: null } },
+        computers: answered.computers.map(c => c.id === shared.machine ? { ...c, accounts: { ...c.accounts, [shared.id]: { block: null, warning: null } } } : c),
+      } : answered
+      const found = next.stoodIn ? { ...present, usual: { machine: 'studio', account: THROUGH, model: null, hubBecause: next.stoodIn } } : present
       return next.warning ? { ...found, computers: found.computers.map(c => ({ ...c, accounts: Object.fromEntries(Object.entries(c.accounts).map(([id, one]) => [id, { ...one, warning: next.warning ?? null }])) })) } : found
     }
     scene.fail = next.fail ?? false
@@ -303,6 +309,7 @@ export const ThroughAHub: Story = {
     await userEvent.click(menu.getByText('Claude Code, through the hub on Workstation'))
     await waitFor(() => expect(getState().workOrders?.[0]?.target).toEqual({ machine: 'studio', account: THROUGH, model: null }), { timeout: 5000 })
     await expect(await c.findByText('Hub on Workstation')).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Account: Claude Code, Hub on Workstation' })).toBeVisible()
     await waitFor(() => expect(c.getByRole('button', { name: 'Build' })).toBeEnabled())
   },
 }
@@ -369,6 +376,16 @@ export const HubCharged: Story = {
     await userEvent.click(menu.getByText('Claude Code, through the hub on Workstation'))
     await waitFor(() => expect(c.getByText(PRICE)).toBeVisible())
     await expect(c.getByRole('button', { name: 'Build' })).toBeEnabled()
+  },
+}
+
+export const AccountCharged: Story = {
+  name: 'An account that the last build used and that costs money is named with its cost beside Build',
+  args: { scene: { computers: [STUDIO], accounts: [account('a-studio', 'studio', { method: 'api_key', plan: null, label: 'API key' })], order: order(null), last: chosen } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByText('Claude Code, API key costs money for each use.')).toBeVisible())
+    await waitFor(() => expect(c.getByRole('button', { name: 'Build' })).toBeEnabled())
   },
 }
 
@@ -450,6 +467,16 @@ export const AddressBuilds: Story = {
 }
 
 export const AddressRemoved: Story = {
+  args: { scene: { computers: [STUDIO], accounts: [HERE], sharedAddress: { ...GATEWAY, name: 'API key', host: '' }, order: order({ machine: 'studio', account: 'asrc_gateway', model: null }) } },
+  name: 'A member can build with an address on a shared computer',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByRole('button', { name: 'Build' })).toBeEnabled())
+    await expect(c.getByText('Claude Code, API key')).toBeVisible()
+  },
+}
+
+export const ChosenAddressRemoved: Story = {
   args: { scene: { computers: [STUDIO], accounts: [HERE], order: order({ machine: 'studio', account: 'asrc_gateway', model: null }) } },
   name: 'An address that was removed says so and asks for another account',
   play: async ({ canvasElement }) => {
@@ -458,5 +485,19 @@ export const AddressRemoved: Story = {
     await expect(c.getByText('Removed address')).toBeVisible()
     await expect(c.getByRole('button', { name: 'Build' })).toBeDisabled()
     await expect(c.getByRole('button', { name: 'Choose account' })).toBeVisible()
+  },
+}
+
+const TEAM_DESK = { id: 'team-desk', name: 'Team desk', status: 'online', agents: [{ id: 'claude', name: 'Claude Code', models: null }], commands: true, audience: { kind: 'team', teamName: 'Advisory' } } as unknown as Computer
+
+export const SharedComputer: Story = {
+  name: 'A shared computer beside your own, with the AI it has',
+  args: { scene: { computers: [STUDIO, TEAM_DESK], accounts: [HERE], sharedAddress: { ...GATEWAY, id: 'asrc_desk', machine: 'team-desk', name: 'API key', host: '', source: 'asrc_desk/1' }, order: order(null), width: 360 } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: /^(Choose computer|Computer:)/ }))
+    const menu = within(await screen.findByRole('menu', { name: 'Computer' }))
+    await waitFor(() => expect(menu.getByText(/^Shared\./)).toBeVisible())
+    await waitFor(() => expect(menu.getByText('Studio Mac')).toBeVisible())
   },
 }

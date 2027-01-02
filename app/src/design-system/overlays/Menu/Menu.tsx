@@ -84,7 +84,7 @@ export interface MenuProps {
 
 interface OpenSub {
   row: ChosenRow
-  el: HTMLElement
+  el: HTMLElement | null
 }
 
 interface Leaving {
@@ -146,8 +146,9 @@ export function Menu({
   const [q, setQ] = useState('')
   const [creating, setCreating] = useState(false)
   const [chosen, setChosen] = useState<ChosenRow | null>(null)
-  const [sub, setSub] = useState<OpenSub | null>(null)
-  const [drill, setDrill] = useState<ChosenRow | null>(null)
+  const [nested, setNested] = useState<OpenSub | null>(null)
+  const sub = nested?.el ? nested : null
+  const drill = nested && !nested.el ? nested.row : null
   const stage = useRef<HTMLDivElement>(null)
   const leaving = useRef<Leaving | null>(null)
   const untouched = useRef(!!back)
@@ -192,6 +193,15 @@ export function Menu({
   const activeId = active != null ? id + '-' + active : undefined
   const focus = () => (field.current || box.current)?.focus({ preventScroll: true })
   useLayoutEffect(() => { if (!inline && drill == null) focus() }, [search, inline, drill])
+  const trigger = nested && list[placeOf(keys, nested.row)]
+  const lost = nested && (!trigger?.submenu || trigger.disabled)
+  useLayoutEffect(() => {
+    if (!lost) return
+    clearTimeout(intent.current)
+    setNested(null)
+    setChosen(null)
+    focus()
+  }, [lost])
   const [opened, setOpened] = useState<number | null>(null)
   useLayoutEffect(() => {
     const popover = !inline && box.current?.closest('.popover')
@@ -209,7 +219,7 @@ export function Menu({
   const swap = (next: ChosenRow | null, dir: 1 | -1) => {
     leaving.current = leave(stage.current, dir)
     untouched.current = true
-    setDrill(next)
+    setNested(next == null ? null : { row: next, el: null })
   }
   useLayoutEffect(() => {
     const from = leaving.current
@@ -225,22 +235,13 @@ export function Menu({
     return end
   }, [drill])
 
-  const subGone = !!sub && !list[subAt]?.submenu
   const levelAt = drill ? placeOf(keys, drill) : -1
-  const level = list[levelAt]?.submenu ? list[levelAt] : null
-  const levelGone = !!drill && !level
-  useLayoutEffect(() => {
-    if (levelGone) setDrill(null)
-    if (!subGone) return
-    setSub(null)
-    focus()
-  }, [subGone, levelGone])
-
+  const level = !lost && list[levelAt]?.submenu ? list[levelAt] : null
   const waiting = useRef(0)
   useEffect(() => () => { waiting.current++ }, [])
   const move = (i: number | undefined, pointer = false) => {
     waiting.current++
-    setSub(null)
+    setNested(null)
     setChosen(i == null ? null : chooseRow(keys, i))
     if (!pointer || !inline) focus()
   }
@@ -257,9 +258,8 @@ export function Menu({
     }
     const row = el.getBoundingClientRect()
     const need = Math.max(list[i].submenuWidth || 184, 229) + 6
-    if (inline || row.right + need <= innerWidth - 8 || row.left - need >= 8) return setSub({ row: chooseRow(keys, i), el })
+    if (inline || row.right + need <= innerWidth - 8 || row.left - need >= 8) return setNested({ row: chooseRow(keys, i), el })
     if (hover) return
-    setSub(null)
     swap(chooseRow(keys, i), 1)
   }
   const choose = (i: number | undefined) => {
@@ -323,7 +323,7 @@ export function Menu({
         <div className="menu-search">
           <Input bare ref={field} aria-label={prompt} aria-controls={id} aria-activedescendant={activeId}
             placeholder={prompt} value={q} autoComplete="off"
-            onChange={e => { setQ(e.target.value); setChosen(null); setSub(null) }} />
+            onChange={e => { setQ(e.target.value); setChosen(null); setNested(null) }} />
           {searchShortcut && <Keys keys={searchShortcut} kind="plain" />}
         </div>
       )}
@@ -339,7 +339,7 @@ export function Menu({
             onMouseEnter={() => {
               clearTimeout(intent.current)
               const enter = () => {
-                if (it.disabled) { setSub(null); return }
+                if (it.disabled) { setNested(null); return }
                 move(i, true)
                 if (it.submenu && !inline) openSub(i, true)
               }
@@ -361,9 +361,9 @@ export function Menu({
       </div>
       {search && list.length === 0 && <div className="menu-label" role="status">No results</div>}
       {footer && <div className="menu-around">{footer}</div>}
-      {sub && list[subAt]?.submenu && (
-        <Menu key={sub.row.key} parent anchor={sub.el} side="right" gap={6} label={nameOf(list[subAt]!)} onComplete={inline ? () => { setSub(null); focus(); onComplete?.() } : onComplete}
-          onClose={() => { setSub(null); focus() }} items={list[subAt]!.submenu} onEnter={() => clearTimeout(intent.current)}
+      {sub && !lost && list[subAt]?.submenu && (
+        <Menu key={sub.row.key} parent anchor={sub.el} side="right" gap={6} label={nameOf(list[subAt]!)} onComplete={inline ? () => { setNested(null); focus(); onComplete?.() } : onComplete}
+          onClose={() => { setNested(null); focus() }} items={list[subAt]!.submenu} onEnter={() => clearTimeout(intent.current)}
           width={list[subAt]!.submenuWidth || 184} search={list[subAt]!.submenuSearch} {...list[subAt]!.submenuProps} />
       )}
     </div>

@@ -15,8 +15,10 @@ const SOURCES = {
   leavingCookie: { file: 'site/worker/index.js', pattern: /\bLEAVING_SECONDS = (\d+)$/gm, each: 60, unit: 'minute' },
   logoutRecord: { file: 'app/src/lib/remote/leaveHere.ts', pattern: /^const WEEK = (\d+) \* 86_400_000$/gm, unit: 'day' },
   handover: { file: `${IDENTITY}/handover.ts`, pattern: /\bHANDOVER_COOKIE_SECONDS = (\d+)$/gm, each: 60, unit: 'minute' },
-  code: { file: `${IDENTITY}/index.ts`, pattern: /\bSIGN_IN_TTL = (\d+) \* MINUTE\b/g, unit: 'minute' },
+  code: { file: `${IDENTITY}/codes.ts`, pattern: /\bCODE_TTL: number = (\d+) \* MINUTE\b/g, unit: 'minute' },
   codeRecord: { file: `${IDENTITY}/index.ts`, pattern: /delete from identity_sign_ins where .*- (?:(\d+) \* )?DAY\)/g, unit: 'day' },
+  invitationExpiry: { file: `${IDENTITY}/invitations.ts`, pattern: /\bINVITATION_TTL = (\d+) \* DAY\b/g, unit: 'day' },
+  invitationRetention: { file: `${IDENTITY}/invitations.ts`, pattern: /\bINVITATION_RETENTION = (\d+) \* DAY\b/g, unit: 'day' },
   buildFolder: { file: 'runner/runner.mjs', pattern: /\bkeepWorkMs = (\d+) \* 24 \* 60 \* 60 \* 1000\b/g, unit: 'day' },
   grokHistory: { file: 'runner/grok-home.mjs', pattern: /^export const UNUSED_DAYS = (\d+)$/gm, unit: 'day' },
   buildAddress: { file: 'server/src/modules/machines/grants.ts', pattern: /^const KEEP_MS = (\d+) \* 24 \* 60 \* 60_000$/gm, unit: 'day' },
@@ -33,6 +35,9 @@ const SOURCES = {
   hubTold: { file: 'runner/hub-invite.mjs', pattern: /^export const TOLD_DAYS = (\d+)$/gm, unit: 'day' },
   hubHeard: { file: 'runner/hub-limits.mjs', pattern: /^const HEARD_MINUTES = (\d+)$/gm, unit: 'minute' },
   hubRecord: { file: 'runner/hub-usage.mjs', pattern: /^const KEEP_DAYS = (\d+)$/gm, unit: 'day' },
+  hubPlan: { file: 'server/src/modules/machines/hub-plan.ts', pattern: /^export const PLAN_DAYS = (\d+)$/gm, unit: 'day' },
+  onTimes: { file: 'server/src/modules/machines/on-times.ts', pattern: /^const KEEP_DAYS = (\d+)$/gm, unit: 'day' },
+  tailscaleLink: { file: 'server/src/modules/machines/tailscale-sign-in.ts', pattern: /^export const LINK_LIVES_MS = (\d+) \* 60_000$/gm, unit: 'minute' },
   hubCounts: { file: 'server/src/modules/machines/hub-usage.ts', pattern: /^const MAX_AGE_DAYS = (\d+)$/gm, unit: 'day' },
 }
 const SUMS = { mailInCopy: ['mail', 'databaseCopy'], heldInCopy: ['held', 'databaseCopy'] }

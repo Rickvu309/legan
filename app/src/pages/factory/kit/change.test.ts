@@ -1,7 +1,8 @@
+import { waitOf } from '../press/line.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { PullRequest, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
-import { changeOf } from './change.ts'
+import { changeOf, unmergedOf, waitingOn } from './change.ts'
 
 const pull = (number: number, state: PullRequest['state']): PullRequest => ({ url: `https://github.com/k/p/pull/${number}`, number, title: '', branch: 'b', head: 'h', state, seenAt: '2027-01-10T08:00:00.000Z' })
 const delivery = (id: string, n: number, pullRequest: PullRequest | null): WorkDelivery => ({ id, order: 'o', attempt: 'o:1', n, run: 'r', state: pullRequest ? 'delivered' : 'failed', repository: 'k/p', branch: 'b', head: 'h', pullRequest, error: null, reason: null, startedAt: '', endedAt: null })
@@ -14,9 +15,10 @@ test('a delivered work order is as far as its pull request: open, merged or clos
   }
 })
 
-test('nothing counts as merged while the work order isn’t delivered, or when its delivery isn’t known here', () => {
+test('a pull request counts in every stage but canceled, and not when its delivery isn’t known here', () => {
   const merged = delivery('d1', 1, pull(57, 'merged'))
-  assert.equal(changeOf(order('changes_requested', 'd1'), [merged]).state, 'none')
+  assert.equal(changeOf(order('changes_requested', 'd1'), [merged]).state, 'merged')
+  assert.equal(changeOf(order('canceled', 'd1'), [merged]).state, 'none')
   assert.equal(changeOf(order('delivered', null), [merged]).state, 'none')
   assert.equal(changeOf(order('delivered', 'd2'), [merged]).state, 'none')
 })
@@ -35,6 +37,14 @@ test('the first matching delivery counts even without a pull request, until the 
   assert.equal(changeOf(closed, deliveries).pull, null)
 })
 
+test('a merge into a release branch stays visible and leaves dependent orders waiting', () => {
+  const orders = new Map([['o', order('delivered', 'd1') as WorkOrder]])
+  const merged = { ...pull(57, 'merged'), target: 'release', otherBranch: true as const }
+  const deliveries = [delivery('d1', 1, merged)]
+  assert.deepEqual(unmergedOf({ blockedBy: ['o'] }, orders, deliveries), ['o'])
+  assert.equal(waitingOn(['o'], orders, deliveries)[0]?.pull, merged)
+})
+
 test('one lookup stops at its match and checking many orders avoids repeated scans', () => {
   let reads = 0
   const deliveries = Array.from({ length: 20 }, (_, i) => ({
@@ -48,4 +58,10 @@ test('one lookup stops at its match and checking many orders avoids repeated sca
   assert.equal(reads, 1)
   for (let i = 1; i < deliveries.length; i++) assert.equal(changeOf(order('delivered', String(i)), deliveries).pull?.number, i + 1)
   assert.ok(reads <= 3 * deliveries.length)
+})
+
+test('a closed release pull request is not described as merged', () => {
+  const orders = new Map([['o', order('closed', 'd1') as WorkOrder]])
+  const closed = { ...pull(57, 'closed'), target: 'release', otherBranch: true as const }
+  assert.deepEqual(waitOf({ blockedBy: ['o'] }, orders, [delivery('d1', 1, closed)]), { kind: 'not_merged', order: 'o' })
 })

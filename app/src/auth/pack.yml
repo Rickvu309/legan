@@ -3,9 +3,11 @@ metadata:
 layer: feature
 public: [Auth.tsx, Login.tsx]
 dependencies:
+  - app/src/auth/join
   - app/src/design-system#signin
   - app/src/lib
   - app/src/lib/docs
+  - app/src/lib/mailCode
   - app/src/lib/names
   - app/src/lib/remote#auth
   - app/src/lib/workspaceRules

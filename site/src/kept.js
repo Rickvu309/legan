@@ -4,6 +4,8 @@
   const TAKEN = 'legan.taken.'
   const PLACE = 'legan.place.'
   const CHOICE = 'legan.choose.last.'
+  const LAST_WORKSPACE = 'legan.workspace.last.'
+  const UNSENT = 'legan.unsent.'
   const REST = 'task'
   const OWNERS = [["factory",["factory","factory-chat","attempt"]]]
   const HERE = `${location.protocol}//${location.host}`
@@ -32,19 +34,30 @@
   const ownerOf = parts => (parts[0] === 'drafts' && parts[1] === 'composerDrafts' && OWNERS.find(([, words]) => words.some(word => parts[2] === word || parts[2].startsWith(`${word}:`)))?.[0]) || REST
   const belongsTo = app => parts => !app || ownerOf(parts) === app
 
+  const STORES = ['one', 'changes', 'documents']
+  const belongs = (key, account) => key === account || key.startsWith(`${account}~`)
+  function draftOwner(name) {
+    if (!name.startsWith(PREFIX)) return ''
+    const [store, owner = ''] = name.slice(PREFIX.length).split('.')
+    return STORES.includes(store) ? owner : store
+  }
+
   const heldNames = async () => (navigator.locks?.query ? (await navigator.locks.query()).held.map(lock => lock.name) : null)
   async function locksOf(account) {
     const names = await heldNames()
-    const prefix = `${PREFIX}changes.${account}.`
-    return names?.filter(name => name.startsWith(prefix) && !names.includes(`legan.visit.${name.slice(prefix.length)}`)) ?? null
+    return names?.filter(name => name.startsWith(`${PREFIX}changes.`) && belongs(draftOwner(name), account) && !names.includes(`legan.visit.${name.split('.').at(-1)}`)) ?? null
   }
 
   const markOf = account => (/^\d{13}$/.test(localStorage.getItem(LEFT + account) ?? '') ? localStorage.getItem(LEFT + account) : null)
   const mayBeLeaving = async account => (await heldNames())?.includes(`legan.leaving.${account}`) ?? true
 
+  const askHere = path => fetch(path, { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(SESSION_WITHIN_MS) })
   async function signedInHere() {
-    const res = await fetch('/api/auth/session', { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(SESSION_WITHIN_MS) })
-    return res.status === 200 ? (await res.json())?.account?.id : null
+    const res = await askHere('/api/auth/session')
+    if (res.status === 200) return (await res.json())?.account?.id
+    if (res.status !== 409 || (await res.json())?.error?.code !== 'workspace_needed') return null
+    const list = await askHere('/api/auth/workspaces')
+    return list.status === 200 ? (await list.json())?.person : null
   }
 
   const newTabs = (account, names, split) => names.filter(name => name.startsWith(`${NEW_TAB}${split ? 'split' : 'one'}.${account}.`)).map(name => name.split('.').at(-1))
@@ -117,13 +130,16 @@
   const EMPTY = /^(?:null|"\s*"|"\[\]")$/
   const changesIn = saved => (isData(saved) && saved.format === 1 && Array.isArray(saved.changes) ? saved.changes : null)
 
-  const STORES = ['one', 'changes', 'documents']
+  const isBare = value => value === null || (Array.isArray(value) ? !value.length : isData(value) ? Object.entries(value).every(([name, part]) => name === 'over' || name === 'format' || isBare(part)) : EMPTY.test(JSON.stringify(value)))
+  const joinedNames = account => Object.keys(localStorage).filter(name => draftOwner(name).startsWith(`${account}~`))
+  const holdsText = name => !isData(parsed(name)) || !isBare(parsed(name))
 
   function unreadable(account, exact = false) {
     const one = ownKey(account, '', '').slice(0, -1)
     const documents = `${PREFIX}documents.${account}`
     const part = (name, value, rest) => ({ place: placeOf(['unread', name, ...(rest === undefined ? [] : [rest])]), print: exact ? JSON.stringify(value) : printOf(value) })
-    return Object.keys(localStorage).filter(name => name.startsWith(PREFIX)).flatMap(name => {
+    const joined = joinedNames(account).filter(holdsText).map(name => part(name, localStorage.getItem(name)))
+    return joined.concat(Object.keys(localStorage).filter(name => name.startsWith(PREFIX)).flatMap(name => {
       const saved = parsed(name)
       const whole = [part(name, localStorage.getItem(name))]
       if (name === PREFIX + account) return isData(saved) ? Object.entries(saved).filter(([slice, drafts]) => !SLICES.includes(slice) || !isData(drafts)).map(([slice, drafts]) => part(name, drafts, slice)) : whole
@@ -135,7 +151,7 @@
       if (name.startsWith(`${PREFIX}changes.${account}.`)) return changesIn(saved)?.filter(change => typeof change?.id !== 'string').map(change => part(name, change, printOf(change))) ?? whole
       const [store, owner] = name.slice(PREFIX.length).split('.')
       return owner === account && !STORES.includes(store) ? whole : []
-    })
+    }))
   }
 
   const isBeyond = account => Object.keys(localStorage).some(name => {
@@ -266,9 +282,13 @@
     going.delete(account)
   }
 
+  function forgetPersonal(account) {
+    for (const name of Object.keys(localStorage)) if (name === CHOICE + account || name === LAST_WORKSPACE + account || name.startsWith(`${UNSENT}${account}.`)) localStorage.removeItem(name)
+  }
+
   function wipe(account) {
-    const own = [PREFIX + account, `${PREFIX}documents.${account}`, CHOICE + account]
-    for (const name of Object.keys(localStorage)) if (own.includes(name) || [`${PREFIX}changes.${account}.`, `${PREFIX}documents.${account}.`, `${PREFIX}one.${account}.`].some(prefix => name.startsWith(prefix))) localStorage.removeItem(name)
+    forgetPersonal(account)
+    for (const name of Object.keys(localStorage)) if (belongs(draftOwner(name), account)) localStorage.removeItem(name)
   }
 
   async function sweep(account) {
@@ -423,7 +443,8 @@
       const handed = consent(memory, account, look)
       if (!handed && (look !== undefined || places?.length !== 0)) return { gone: [], left: true }
       if (look === undefined) memory.answered.add(account)
-      localStorage.removeItem(CHOICE + account)
+      forgetPersonal(account)
+      for (const name of joinedNames(account)) if (!holdsText(name)) localStorage.removeItem(name)
       const marks = !APPS && look === undefined
       const mark = () => localStorage.setItem(LEFT + account, '1')
       if (marks && !memory.takes) mark()

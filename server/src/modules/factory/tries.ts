@@ -3,15 +3,17 @@ import { z } from 'zod'
 import { HttpError, type AccountId, type MachineId, type Tx } from '../../platform/index.ts'
 import type { CheckTry } from '../../../../shared/index.ts'
 import type { RunView } from '../runs/index.ts'
+import { notFound } from './access.ts'
 import { recordId, requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { requireOn } from './switch.ts'
 
 const askBody = z.object({ requestId, machine: recordId, repository: z.string().min(1).max(200) })
+const resultPlace = z.object({ machine: recordId })
 
 const LIVE: ReadonlySet<RunView['state']> = new Set(['queued', 'running', 'stopping'])
 
-const tryId = (machine: string, repository: string): string => `try-${createHash('sha256').update(JSON.stringify([machine, repository])).digest('hex').slice(0, 24)}`
+const tryId = (machine: string, repository: string, person?: AccountId): string => `try-${createHash('sha256').update(JSON.stringify(person ? [machine, repository, person] : [machine, repository])).digest('hex').slice(0, 24)}`
 
 type Outcome = Pick<CheckTry, 'state' | 'reason' | 'error' | 'commit' | 'branch' | 'install' | 'checks'>
 
@@ -24,7 +26,7 @@ export function triedOf({ state, checked, reason, error }: Pick<RunView, 'state'
   return { ...NOTHING, state: 'failed', reason: reason ?? (state === 'stopped' ? 'stopped' : null), error: error ?? (state === 'stopped' ? 'The checks were stopped.' : 'The checks didn’t finish.') }
 }
 
-export function createTries({ requireAccount, platform, records, machines, runs, store, buildGate }: Factory): Lane {
+export function createTries({ requireReader, platform, records, machines, runs, store, buildGate }: Factory): Lane {
   const saved = async (tx: Tx, accountId: AccountId, id: string): Promise<CheckTry | null> => {
     const found = await records.get(accountId, 'checkTries', id, { tx })
     return found?.data && !found.deleted ? { ...found.data, id } : null
@@ -33,7 +35,8 @@ export function createTries({ requireAccount, platform, records, machines, runs,
   const start = async (tx: Tx, accountId: AccountId, person: AccountId, { machine: asked, repository, requestId: request }: z.output<typeof askBody>): Promise<CheckTry> => {
     await requireOn(buildGate, tx, accountId)
     const { machine } = await machines.followed(tx, accountId, person, { machine: asked })
-    const id = tryId(machine, repository)
+    const entry = await machines.get(accountId, machine as MachineId, tx)
+    const id = tryId(machine, repository, entry?.owner === person ? undefined : person)
     const last = await saved(tx, accountId, id)
     if (last?.state === 'running') return last
     const block = await machines.checksBlock(tx, accountId, person, { machine, repository })
@@ -64,9 +67,25 @@ export function createTries({ requireAccount, platform, records, machines, runs,
     },
     routes(app) {
       app.post('/factory/checks', async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const asked = askBody.parse(await c.req.json())
-        return c.json({ tried: await store.once(accountId, `try:${asked.requestId}`, tx => start(tx, accountId, accountId, asked)) })
+        const request = records.replayKey(reader, asked.requestId)
+        const requireComputer = async (tx: Tx, id: string) => {
+          const { machine } = await machines.followed(tx, accountId, reader.person, { machine: id })
+          if (!await machines.usableComputer(tx, accountId, reader.person, machine)) throw new HttpError(409, machines.removed.reason, machines.removed.text)
+        }
+        return c.json({ tried: await store.onceFor(reader, {
+          async resolve(tx) {
+            await requireComputer(tx, asked.machine)
+            return []
+          },
+          async replay(tx, response) {
+            const prior = resultPlace.safeParse(response)
+            if (!prior.success) throw notFound()
+            if (prior.data.machine !== asked.machine) await requireComputer(tx, prior.data.machine)
+          },
+        }, `try:${request}`, tx => start(tx, accountId, reader.person, { ...asked, requestId: request })) })
       })
     },
   }

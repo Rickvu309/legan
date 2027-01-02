@@ -6,7 +6,7 @@ import { refusesOutside } from './reach.ts'
 import { readElsewhere } from './read.ts'
 import { decide } from './rule.ts'
 import { settingFor } from './setting.ts'
-import { bench } from './testing/router.ts'
+import { bench, CLAUDE_ONLY } from './testing/router.ts'
 import { ownTokens } from './tokens.ts'
 import { readyForTurn } from './turn.ts'
 import { saysWaiting } from './waits.ts'
@@ -14,7 +14,7 @@ import { saysWaiting } from './waits.ts'
 const ASKED = ['claude', 'codex', undefined, 'third'] as unknown as readonly AgentId[]
 const answers = <T>(place: (agent: AgentId) => T): T[] => ASKED.map(place)
 const total = (fresh: number, model = 'one') => ({ [model]: { fresh, cached: 0, written: 0, output: 1 } })
-const outside = (agent: AgentId) => settingFor('chat', { agent }, true).agent
+const outside = (agent: AgentId) => settingFor('chat', { agent }, CLAUDE_ONLY).agent
 const told = (decision: ReturnType<typeof decide>) => ('refused' in decision ? decision.refused : decision.reason)
 const ONE_AGENT_ONLY: readonly WorkKind[] = ['thread', 'factory_chat', 'test']
 
@@ -37,8 +37,8 @@ test('the Bot’s conversation, a Factory chat and a test take a setting, an ear
 })
 
 test('work with a file or text from someone else goes to Claude Code only', () => {
-  assert.deepEqual(answers(agent => refusesOutside({ work: null, mode: 'outside', agent })), [false, true, true, true])
-  assert.deepEqual(answers(agent => refusesOutside({ work: null, mode: 'work', agent })), [false, false, false, false])
+  assert.deepEqual(answers(agent => refusesOutside({ work: null, mode: 'outside', agent }, CLAUDE_ONLY)), [false, true, true, true])
+  assert.deepEqual(answers(agent => refusesOutside({ work: null, mode: 'work', agent }, CLAUDE_ONLY)), [false, false, false, false])
   assert.deepEqual(answers(outside), ['claude', 'claude', 'claude', 'third'], 'work for an agent that is not listed waits, and is not given to another')
 })
 
@@ -60,10 +60,10 @@ test('the tokens of a conversation that goes on are counted the way its agent te
   assert.deepEqual(answers(agent => fresh(agent, { ...total(400), one: { fresh: 400, cached: 0, written: 0, output: 9 } })), [400, 250, null, null])
 })
 
-test('a run that waits for a hub says that its agent can’t use one', () => {
+test('a run that waits for a hub says when its agent can’t use one', () => {
   assert.deepEqual([said('claude'), said('codex'), said('third' as AgentId)], [
     'The hub this work was sent to can’t be used for Claude Code now. Choose where it runs, then send it again.',
-    'Codex can’t use a hub yet. Choose another account for it, then send this again.',
+    'The hub this work was sent to can’t be used for Codex now. Choose where it runs, then send it again.',
     'third can’t use a hub yet. Choose another account for it, then send this again.',
   ])
 })

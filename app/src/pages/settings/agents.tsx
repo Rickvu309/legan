@@ -5,6 +5,8 @@ import { navigate, hrefTo } from '../../lib/router.ts'
 import { Toggle, Select, SettingsSection, SettingsCard, SettingsRow, Button, LeganLogo } from '../../design-system/index.ts'
 import { Page, Go, Val, MenuRow, Bar, setIn } from './kit.tsx'
 import { PLANS } from './billing.tsx'
+import { OtherChatsSetting } from './otherChatsSetting.tsx'
+import { SubagentSettings } from './subagentSettings.tsx'
 import { APPROVERS } from './features.tsx'
 
 type Assigner = AgentSettings['assigners']
@@ -34,6 +36,8 @@ export function Agents() {
             items={ASSIGNER_NAMES.map(v => ({ id: v, label: v, checked: a.assigners === v, onSelect: () => set({ assigners: v }) }))} />}
         </SettingsCard>
       </SettingsSection>
+      <OtherChatsSetting />
+      <SubagentSettings />
       {(access || available('usage')) && <SettingsSection className="s-section" title="Usage">
         <SettingsCard flush>
           {available('usage') && <SettingsRow label="Drafts this month" description={`${a.draftsUsed} of ${limit} included in the ${plan} plan`}>

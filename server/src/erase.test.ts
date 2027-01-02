@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { identity, testSignIn } from './modules/identity/index.ts'
+import { membersFor } from './modules/identity/testing/members.ts'
 import { modules } from './modules.ts'
 import { createApp, migrate, newId, runErase, startModules, type AccountId, type Module, type ModuleHandle } from './platform/index.ts'
 import { countAccount, eraseAccount, keptTables, NO_MIGRATIONS, outboxMessages, ownsAddress, testPlatform, type TestPlatform } from './platform/testing/index.ts'
@@ -35,8 +36,10 @@ async function columnsOf({ db }: TestPlatform): Promise<Column[]> {
 
 function valueOf({ type, name }: Column, accountId: string, n: number): unknown {
   if (type === 'text') return name.endsWith('_key') ? `${accountId}-file` : accountId
+  if (type === 'tsvector') return `'${accountId}'`
   if (type === 'jsonb') return JSON.stringify({ accountId, address: accountId, parsed: { from: { address: accountId } } })
   if (type === 'bytea') return Buffer.from(accountId)
+  if (type === 'uuid') return '00000000-0000-4000-8000-000000000000'
   if (type === 'boolean') return false
   if (type === 'ARRAY') return [accountId]
   if (type === 'date' || type.startsWith('timestamp')) return new Date('2026-12-16T10:00:00.000Z')
@@ -156,9 +159,11 @@ test('the rehearsal stops when a rule deletes a row that is not the account’s,
   const refuses = (module: Module | null, id: AccountId, table: string) =>
     assert.rejects(runErase(module ? [...modules, module] : modules, env, ['rehearse', id]), new RegExp(`^Error: The rehearsal deleted rows that are not this account's in (\\w+, )*${table}[.,]`), table)
 
+  const people = handles.flatMap(handle => (handle.erase?.signIn ? Object.keys(handle.erase.rows ?? {}) : []))
   for (const [i, table] of shared.entries()) {
     const [gone, stranger] = others.slice(2 * i)
     assert.ok(gone && stranger)
+    if (people.includes(table)) await membersFor(copy.db, stranger).clearInvitations()
     const own = `strpos(${table}::text, (select id from erasing)) > 0`
     await refuses(planted(table, `${own} or strpos(${table}::text, '${stranger}') > 0`), gone, table)
   }
@@ -167,7 +172,7 @@ test('the rehearsal stops when a rule deletes a row that is not the account’s,
   await refuses(planted(wiped, 'true'), first, wiped)
 
   const parents = new Set((await copy.db.query<{ name: string }>("select confrelid::regclass::text as name from pg_constraint where contype = 'f'")).rows.map(row => row.name))
-  const people = handles.flatMap(handle => (handle.erase?.signIn ? Object.keys(handle.erase.rows ?? {}) : []))
+  await membersFor(copy.db, nobody).clearInvitations()
   for (const table of people) await copy.db.query(`delete from ${table} where strpos(${table}::text, $1) > 0`, [nobody])
   const last = shared.findLast(table => !people.includes(table) && !parents.has(table)) ?? ''
   assert.equal((await rowsNaming(copy, last, nobody)).length, 1)

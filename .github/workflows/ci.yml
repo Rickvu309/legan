@@ -76,6 +76,10 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
+      - if: github.event_name == 'push' || github.event_name == 'merge_group'
+        env:
+          BASE: ${{ github.event.merge_group.base_sha || github.event.before }}
+        run: node ci/runner-release.mjs "$BASE"
       - id: map
         env:
           GROUP_BASE: ${{ github.event.merge_group.base_sha }}
@@ -652,6 +656,7 @@ jobs:
       - run: exec node ci/run.mjs journeys --only "$GROUP"
         env:
           GROUP: ${{ matrix.group }}
+          LEGAN_CHECK_SUDO: '1'
       - if: failure()
         run: node ci/verify.mjs evidence verify-out --check --copy-to verify-evidence || true
       - if: failure()

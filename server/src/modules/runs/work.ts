@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { shortened } from '../../platform/index.ts'
-import type { AskedResult, CheckedCommit, ComparedPair, ComparedResult, PullRequest, RanCase, RanTests, SaidByNumber, SaidPlace, TestPlanItem, WithoutChange, WorkCheck, WorkEvidence, WorkFits, WorkSpec } from '../../../../shared/index.ts'
+import type { AskedResult, CheckedCommit, ComparedPair, ComparedResult, IssueRead, FeedbackCheck, FeedbackComment, PullFeedback, PullRequest, RanCase, RanTests, SaidByNumber, SaidPlace, TestPlanItem, WithoutChange, WorkCheck, WorkEvidence, WorkFits, WorkSpec } from '../../../../shared/index.ts'
 
 export type BuildSpec = Extract<WorkSpec, { action: 'build' }>
 
@@ -8,13 +8,13 @@ type TestSpec = Extract<WorkSpec, { action: 'test' }>
 
 export type AgentSpec = BuildSpec | TestSpec
 
-const WITH_AGENT: Record<WorkSpec['action'], boolean> = { build: true, deliver: false, checks: false, test: true, compare: false }
+const WITH_AGENT: Record<WorkSpec['action'], boolean> = { build: true, deliver: false, checks: false, test: true, compare: false, feedback: false, issues: false }
 
 export const AGENT_ACTIONS: readonly string[] = Object.entries(WITH_AGENT).filter(([, on]) => on).map(([action]) => action)
 
 export const hasAgent = (work: WorkSpec | null | undefined): work is AgentSpec => !!work && WITH_AGENT[work.action]
 
-export type WorkResult = { evidence: WorkEvidence } | { pullRequest: PullRequest } | { checked: CheckedCommit } | { tested: true } | { compared: ComparedResult[] }
+export type WorkResult = { issueRead: IssueRead } | { evidence: WorkEvidence } | { pullRequest: PullRequest } | { checked: CheckedCommit } | { tested: true } | { compared: ComparedResult[] } | { feedback: PullFeedback }
 
 const commit = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)
 const line = (max: number) => z.string().min(1).max(max)
@@ -116,7 +116,13 @@ function comparedFor(asked: readonly AskedResult[], found: z.output<typeof compa
   return answers.length === asked.length ? answers : null
 }
 
+const since = z.object({ patch: uploaded, files: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER), cut: z.literal(true).optional() })
+
+const resolution = z.object({ versions: uploaded.unwrap(), sides: z.array(z.enum(['pull', 'target', 'both'])).min(1).max(50), target: line(300), empty: z.boolean() })
+
 const evidence = z.object({
+  resolution: resolution.optional(),
+  conflicts: z.array(line(300)).min(1).max(50).optional(),
   repository: line(300),
   base: commit,
   head: commit.nullable(),
@@ -132,17 +138,37 @@ const evidence = z.object({
   fits: fits.optional().catch(undefined),
   packages: changedLists.optional().catch(undefined),
   patchWhole: z.literal(true).optional().catch(undefined),
+  since: since.optional().catch(undefined),
   left: leftOut.optional().catch(undefined),
   unread: unreadTests.optional().catch(undefined),
-}).transform(({ touched: files, without: comparison, fits: trial, packages, patchWhole, left, unread, ...rest }) => ({ ...rest, ...(files && { touched: files }), ...(comparison && { without: comparison }), ...(trial && { fits: trial }), ...(packages && { packages }), ...(patchWhole && { patchWhole }), ...(left && Object.keys(left).length && { left }), ...(unread && { unread }) }))
+}).transform(({ touched: files, without: comparison, fits: trial, packages, patchWhole, since: newer, left, unread, ...rest }) => ({ ...rest, ...(files && { touched: files }), ...(comparison && { without: comparison }), ...(trial && { fits: trial }), ...(packages && { packages }), ...(patchWhole && { patchWhole }), ...(newer && { since: newer }), ...(left && Object.keys(left).length && { left }), ...(unread && { unread }) }))
 
 const shownBranch = line(300).regex(/^[^\s\p{Cc}\p{Cf}]+$/u)
 
 const checked = z.object({ commit, branch: shownBranch.optional().catch(undefined), install: check.nullable(), checks: z.array(check).max(50) })
   .transform(({ branch, ...rest }): CheckedCommit => ({ ...rest, ...(branch && { branch }) }))
 
+const https = z.url({ protocol: /^https$/ }).max(500)
+
+const byName = (a: { name: string; url?: string }, b: { name: string; url?: string }): number => a.name < b.name ? -1 : a.name > b.name ? 1 : (a.url ?? '') < (b.url ?? '') ? -1 : (a.url ?? '') > (b.url ?? '') ? 1 : 0
+
+const failingName = z.object({ name: line(200), url: https.optional().catch(undefined) }).transform(({ name, url }) => ({ name, ...(url && { url }) }))
+
+const countedChecks = z.object({
+  state: z.enum(['passed', 'failed', 'waiting']),
+  passed: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  failed: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  waiting: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  failing: z.array(z.unknown()).max(100).optional().catch(undefined),
+}).transform(({ failing, ...rest }) => ({ ...rest, failing: (failing ?? []).flatMap(item => { const found = failingName.safeParse(item); return found.success ? [found.data] : [] }).toSorted(byName).slice(0, 10) }))
+
+const quietChecks = z.object({ state: z.enum(['none', 'unreadable']) }).transform(({ state }) => ({ state }))
+
+const pullChecks = z.union([quietChecks, countedChecks])
+
+const reviewerNames = z.array(z.string().max(39).regex(/^[a-z0-9][a-z0-9-]*$/i)).max(10).optional()
 const pullRequest = z.object({
-  url: z.url({ protocol: /^https$/ }).max(500),
+  url: https,
   number: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
   title: z.string().max(1000),
   branch: line(300),
@@ -150,7 +176,116 @@ const pullRequest = z.object({
   state: z.enum(['open', 'merged', 'closed']),
   seenAt: z.iso.datetime(),
   lost: z.literal(true).optional(),
-}).transform(({ lost, ...rest }): PullRequest => ({ ...rest, ...(lost && { lost }) }))
+  draft: z.literal(true).optional().catch(undefined),
+  merge: z.enum(['clean', 'conflicts', 'unknown']).optional().catch(undefined),
+  review: z.enum(['approved', 'changes_requested', 'required', 'none']).optional().catch(undefined),
+  checks: pullChecks.optional().catch(undefined),
+  target: line(300).optional(),
+  otherBranch: z.literal(true).optional(),
+  unasked: reviewerNames,
+  unconfirmed: reviewerNames,
+  targetChanged: z.literal(true).optional(),
+  pushed: commit.optional(),
+}).transform(({ lost, draft, merge, review, checks, pushed, target, otherBranch, unasked, unconfirmed, targetChanged, ...rest }): PullRequest => ({ ...rest, ...(lost && { lost }), ...(draft && { draft }), ...(merge && { merge }), ...(review && { review }), ...(checks && { checks }), ...(pushed && { pushed }), ...(target && { target }), ...(otherBranch && { otherBranch }), ...(unasked?.length && { unasked }), ...(unconfirmed?.length && { unconfirmed }), ...(targetChanged && { targetChanged }) }))
+
+const MOST_FEEDBACK_COMMENTS = 40
+const MOST_FEEDBACK_CHECKS = 10
+const FEEDBACK_BYTES = 200_000
+
+const feedbackComment = z.object({
+  id: z.string().regex(/^[0-9]{1,40}$/),
+  kind: z.enum(['line', 'review', 'general']),
+  author: line(100),
+  bot: z.literal(true).optional().catch(undefined),
+  role: z.enum(['member', 'other']),
+  path: line(300).optional().catch(undefined),
+  line: z.number().int().min(1).max(1_000_000).optional().catch(undefined),
+  outdated: z.literal(true).optional().catch(undefined),
+  state: z.enum(['changes_requested', 'commented', 'approved']).optional().catch(undefined),
+  text: z.string().min(1).max(2000),
+  cut: z.literal(true).optional().catch(undefined),
+  url: https,
+  at: z.iso.datetime(),
+}).transform(({ bot, path, line: row, outdated, state, cut, ...rest }): FeedbackComment => ({
+  ...rest, ...(bot && { bot }), ...(path && { path }), ...(row !== undefined && { line: row }), ...(outdated && { outdated }), ...(state && { state }), ...(cut && { cut }),
+}))
+
+const feedbackCheck = z.object({
+  name: line(200),
+  url: https.optional().catch(undefined),
+  step: line(200).optional().catch(undefined),
+  log: z.string().min(1).max(4000).optional().catch(undefined),
+  why: z.enum(['not_readable', 'not_actions', 'expired']).optional().catch(undefined),
+  cut: z.literal(true).optional().catch(undefined),
+}).transform(({ url, step, log, why, cut, ...rest }): FeedbackCheck => ({
+  ...rest, ...(url && { url }), ...(step && { step }), ...(log && { log }), ...(why && { why }), ...(cut && { cut }),
+}))
+
+const feedbackMore = z.object({
+  comments: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional().catch(undefined),
+  checks: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional().catch(undefined),
+}).transform(({ comments, checks }) => ({ ...(comments && { comments }), ...(checks && { checks }) }))
+
+const keptList = <T>(item: z.ZodType<T>) => z.array(z.unknown()).transform(items => ({ total: items.length, kept: items.flatMap(one => {
+  const found = item.safeParse(one)
+  return found.success ? [found.data] : []
+}) }))
+
+const pullFeedback = z.object({
+  headUnverified: z.literal(true).optional(),
+  number: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+  head: z.string().regex(/^[0-9a-f]{40}$/),
+  readAt: z.iso.datetime(),
+  comments: keptList(feedbackComment),
+  checks: keptList(feedbackCheck),
+  more: feedbackMore.optional().catch(undefined),
+  unread: z.array(z.enum(['comments', 'checks'])).max(2).optional().catch(undefined),
+})
+
+function onThisRepository(url: string, repository: string): boolean {
+  const owner = repository.replace(/^github\.com\//i, '').toLowerCase()
+  try {
+    const parsed = new URL(url)
+    const path = parsed.pathname.toLowerCase()
+    return parsed.hostname.toLowerCase() === 'github.com' && (path === `/${owner}` || path.startsWith(`/${owner}/`))
+  } catch {
+    return false
+  }
+}
+
+function feedbackFor(work: Extract<WorkSpec, { action: 'feedback' }>, event: Record<string, unknown>): PullFeedback | null {
+  const found = pullFeedback.safeParse(event['feedback'])
+  if (!found.success || found.data.number !== work.pullRequest) return null
+  const comments = found.data.comments.kept.filter(item => onThisRepository(item.url, work.repository))
+  const keptComments = comments.slice(0, MOST_FEEDBACK_COMMENTS)
+  const keptChecks = found.data.checks.kept.slice(0, MOST_FEEDBACK_CHECKS)
+  const commentMore = (found.data.more?.comments ?? 0) + (found.data.comments.total - keptComments.length)
+  const checkMore = (found.data.more?.checks ?? 0) + (found.data.checks.total - keptChecks.length)
+  const unread = [...new Set(found.data.unread ?? [])]
+  const feedback: PullFeedback = {
+    ...(found.data.headUnverified && { headUnverified: true }),
+    number: found.data.number,
+    head: found.data.head,
+    readAt: found.data.readAt,
+    comments: keptComments,
+    checks: keptChecks,
+    ...((commentMore || checkMore) && { more: { ...(commentMore && { comments: commentMore }), ...(checkMore && { checks: checkMore }) } }),
+    ...(unread.length && { unread }),
+  }
+  return Buffer.byteLength(JSON.stringify(feedback)) <= FEEDBACK_BYTES ? feedback : null
+}
+
+const invisible = /(?!\n|\u200c|\u200d|\ufe0e|\ufe0f)[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/u
+const visible = (max: number) => z.string().max(max).refine(text => !invisible.test(text) && !/^<!--[^]*-->$/.test(text))
+const issueChoice = z.object({ number: z.number().int().positive().max(2147483647), title: visible(240).refine(Boolean), cut: z.boolean() })
+const issueWords = z.object({ author: visible(100).refine(Boolean), text: visible(2000), cut: z.boolean() })
+const omitted = z.number().int().nonnegative()
+const issueList = z.object({ choices: z.array(issueChoice).max(15), omitted })
+const githubIssue = z.object({
+  ...issueChoice.shape, ...issueWords.shape, text: visible(8000), repository: line(300), url: https, readAt: z.iso.datetime(), comments: z.array(issueWords).max(8), omitted,
+})
+const issueDetail = z.object({ issue: githubIssue })
+const issueRead = z.union([issueList, issueDetail])
 
 const isOwnBranch = ({ key, attempt, branch: named }: BuildSpec, branch: string): boolean =>
   [named, `legan/${key.toLowerCase()}-attempt-${attempt}`].some(own => own !== undefined && branch.startsWith(own) && /^(?:-\d{1,3})?$/.test(branch.slice(own.length)))
@@ -170,9 +305,26 @@ export function workResult(work: WorkSpec, event: Record<string, unknown>, isUpl
     const answers = found.success ? comparedFor(work.results, found.data, now) : null
     return answers && { compared: answers }
   }
+  if (work.action === 'feedback') {
+    const feedback = feedbackFor(work, event)
+    return feedback && { feedback }
+  }
+  if (work.action === 'issues') {
+    const parsed = issueRead.safeParse(event['issueRead'])
+    if (!parsed.success) return null
+    const result = parsed.data
+    if ('issue' in result) {
+      const { repository, number, url } = result.issue
+      if (number !== work.query || repository !== work.repository || url !== `https://${repository}/issues/${number}`) return null
+    } else if (typeof work.query !== 'string') return null
+    return { issueRead: result }
+  }
   const found = evidence.safeParse(event['evidence'])
   if (!found.success || found.data.repository !== work.repository || !isOwnBranch(work, found.data.branch)) return null
-  const files = [found.data.patch, found.data.without?.log ?? null, ...found.data.checks.map(item => item.log)]
+  if (!!work.onto?.resolve !== !!found.data.conflicts) return null
+  const resolved = found.data.resolution
+  if (resolved?.sides.length !== found.data.conflicts?.length || (resolved && work.onto?.target && resolved.target !== work.onto.target)) return null
+  const files = [resolved?.versions ?? null, found.data.patch, found.data.since?.patch ?? null, found.data.without?.log ?? null, ...found.data.checks.map(item => item.log)]
   if (!files.every(id => id === null || isUploaded(id))) return null
   const { unchanged, fits: trial, ...rest } = found.data
   const reported = { ...rest, ...(trial && { fits: comparedAt(trial, now) }) }
@@ -251,5 +403,16 @@ export const UNREADABLE = {
 
 const quoted = (text: string) => text.trim().split(/\r\n|[\n\v\f\r\u0085\u2028\u2029]/).map(said => `> ${said}`).join('\n')
 
-export const answeredPrompt = (prompt: string, question: string, answer: string): string =>
-  `${prompt}\n\n---\n\nYou worked on this before and stopped to ask a question. Nothing you changed then was kept, so start again from the files as they are.\n\nYou asked this. The quoted lines are your own words, not the person’s:\n${quoted(question)}\n\nThe person answered:\n${answer.trim()}`
+export type FolderHolds = 'all' | 'some' | 'nothing' | 'lost'
+
+const HOLDS: Record<FolderHolds, string> = {
+  all: 'This folder already holds what you had changed by then. Nobody checked it, so read it before you build on it.',
+  some: 'This folder holds what you had changed before an earlier question. What you changed after that was not kept, so make those changes again.',
+  nothing: 'You had changed no file by then.',
+  lost: 'Nothing you changed then was kept, so start again from the files as they are.',
+}
+
+export const longestHold = (Object.keys(HOLDS) as FolderHolds[]).reduce((a, b) => HOLDS[a].length >= HOLDS[b].length ? a : b)
+
+export const answeredPrompt = (prompt: string, talk: readonly { question: string; answer: string }[], holds: FolderHolds): string =>
+  `${prompt}\n\n---\n\nYou worked on this before and stopped to ask a question. ${HOLDS[holds]}${talk.map(({ question, answer }) => `\n\nYou asked this. The quoted lines are your own words, not the person’s:\n${quoted(question)}\n\nThe person answered:\n${answer.trim()}`).join('')}`

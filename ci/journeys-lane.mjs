@@ -13,6 +13,11 @@ export const GROUPS = {
   'group-9': ['move-office-opens', 'move-office-text-left', 'move-office-and-back', 'move-office-older-tab', 'move-office-old-text'],
   'group-10': ['move-split', 'move-logout-asks', 'bot-conversation', 'bot-panel'],
   'group-11': ['stored-copy', 'move-keeps-work'],
+  'group-12': ['invitations', 'build-on-another-computer'],
+  'group-13': ['subagents', 'messages-wait', 'messages-now'],
+  'group-14': ['chats-ask-each-other', 'chats-review'],
+  'group-15': ['factory-member', 'share-a-computer'],
+  'group-16': ['subagents-meanwhile'],
 }
 
 export const LANE = Object.values(GROUPS).flat()

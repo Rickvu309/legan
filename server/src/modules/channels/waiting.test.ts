@@ -352,7 +352,7 @@ for (const asks of [false, true]) test(`the ${asks ? 'question' : 'result'} of w
   await computer.ask(first, 'Which year?')
   await drain(s)
   await s.records.mutate(accountId, 'browser', [{ mutationId: 'pay', op: 'put', collection: 'issues', id: 'PAY-1', data: { title: 'Salary', team: null, status: 'todo', priority: 'none', assignee: null, creator: null, labels: [] } }])
-  await s.runs.start(accountId, { sessionId: first.sessionId, agent: 'claude', message: 'Use the salary too', sources: ['PAY-1'] })
+  await s.runs.start(accountId, { startedBy: accountId, sessionId: first.sessionId, agent: 'claude', message: 'Use the salary too', sources: ['PAY-1'] })
   const [middle] = await computer.claim()
   assert.ok(middle)
   await computer.ask(middle, 'Which month?')
@@ -388,7 +388,7 @@ test('the result of work whose private source was left out from the start is tol
   await computer.ask(first, 'Which day?')
   await drain(s)
   await s.records.mutate(accountId, 'browser', [{ mutationId: 'pay', op: 'put', collection: 'issues', id: 'PAY-1', data: { title: 'Salary', team: null, status: 'todo', priority: 'none', assignee: null, creator: null, labels: [], importedPrivate: true } }])
-  await s.runs.start(accountId, { sessionId: first.sessionId, agent: 'claude', message: 'Look here too', sources: ['PAY-1'] })
+  await s.runs.start(accountId, { startedBy: accountId, sessionId: first.sessionId, agent: 'claude', message: 'Look here too', sources: ['PAY-1'] })
   const [middle] = await computer.claim()
   assert.ok(middle)
   assert.doesNotMatch(JSON.stringify(middle), /Salary/)
@@ -569,4 +569,10 @@ for (const [when, answer] of [['with a message', 'write again'], ['alone', 'repl
   await deliver(s, privateMessage(an, { text: 'Go on', date: 1797500000, ...(when === 'alone' && { reply_to_message: { message_id: rows[0]?.message, from: { id: 1, is_bot: true } } }) }))
   const [next] = await computer.claim()
   assert.match(next?.prompt ?? '', /Their words[\s\S]*Go on$/)
+})
+
+test('a message that waits for its chosen model says in a channel where the model can be changed', () => {
+  const queuedReason = 'No other account in your order has Opus. The work begins when this account is back from its limit. Edit the message to choose another model.'
+  const run = { state: 'queued', agent: 'claude', mode: 'work', queuedCause: 'plan_limit', queuedReason } as RunView
+  assert.equal(untilItStarts(run), 'No other account in your order has Opus. The work begins when this account is back from its limit. To choose another model, open this chat in Legan and edit the message.')
 })

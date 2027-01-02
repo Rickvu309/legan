@@ -4,7 +4,7 @@ export const TODAY = '2027-01-13'
 
 type Session = { signedIn: boolean; me: string; workspace: string; newAccount: boolean; alone: boolean }
 
-type FreshInfo = { name?: string | undefined; workspace?: string | undefined; email?: string | null | undefined; signedIn?: boolean }
+type FreshInfo = { me?: string | undefined; name?: string | undefined; workspace?: string | undefined; email?: string | null | undefined; signedIn?: boolean }
 
 type SeededKey = 'workspace' | 'people' | 'agent' | 'teams' | 'labels' | 'projects' | 'initiatives' | 'issues' | 'activity' | 'documents' | 'favorites' | 'savedViews'
 
@@ -45,17 +45,17 @@ export function seed(): SeedState {
 
 const teamKey = (name: string): string => name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'D').replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'TEA'
 
-export function fresh(state: SeedState, { name, workspace, email, signedIn = false }: FreshInfo): FreshState {
+export function fresh(state: SeedState, { me: joined, name, workspace, email, signedIn = false }: FreshInfo): FreshState {
   const initials = (n: string): string => { const w = n.split(/\s+/).filter(Boolean); return ((w[0]?.[0] || '') + (w.length > 1 ? w[w.length - 1]![0] : '')).toUpperCase() || 'ME' }
   const lead = state.people[0]!
   const teamName = workspace?.trim() || state.workspace.name
   const key = teamKey(teamName)
   const team = key.toLowerCase()
-  const me = { ...lead, teams: [team], role: 'Admin' as const, name: name || lead.name, first: name && name !== lead.name ? name.trim().split(/\s+/)[0]! : lead.first, initials: initials(name || lead.name), email: email || lead.email, ...(signedIn && { title: '', online: false, lastSeen: '', localTime: '' }) }
+  const me = { ...lead, ...(joined && { id: joined }), teams: joined ? [] : [team], role: 'Admin' as const, name: name || lead.name, first: name && name !== lead.name ? name.trim().split(/\s+/)[0]! : lead.first, initials: initials(name || lead.name), email: email || lead.email, ...(signedIn && { title: '', online: false, lastSeen: '', localTime: '' }) }
   return {
     workspace: { ...state.workspace, name: workspace || state.workspace.name, initials: initials(workspace || state.workspace.name), slug: (workspace || '').toLowerCase().replace(/[^a-z0-9]+/g, '') || state.workspace.slug, description: '' },
-    people: [me], agent: { ...state.agent, teams: [team] },
-    teams: [{ id: team, name: teamName, key, icon: 'teamClient', color: '#26B5CE', description: '', lead: 'mv', members: ['mv'], joined: true, pinned: true, created: signedIn ? new Date().toISOString() : 'Today' }],
+    people: [me], agent: { ...state.agent, teams: joined ? [] : [team] },
+    teams: joined ? [] : [{ id: team, name: teamName, key, icon: 'teamClient', color: '#26B5CE', description: '', lead: 'mv', members: ['mv'], joined: true, pinned: true, created: signedIn ? new Date().toISOString() : 'Today' }],
     projects: [], initiatives: [], issues: [], activity: {}, documents: [], favorites: [], savedViews: [],
   }
 }

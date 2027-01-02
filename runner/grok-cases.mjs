@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -18,12 +18,20 @@ const LEFT_TO_THE_HOOK = ['searchAbove', 'searchSignIn', 'listAbove']
 const RUN_MS = 45_000
 const WORK_MS = 40_000
 export const FIRST_TITLE = 1
+const GIVEN_TOOL = 'find_chats'
+const LEGANS_TOOLS = [GIVEN_TOOL, 'start_chat']
+export const RULES = `These are the rules of the tools. ${'You can start other work here. '.repeat(25)}Then end your turn.`
 export const NAMED = { model: 'made-up-v1.5', label: 'A made-up label of the service' }
 const FROM_THE_SERVICE = ['GROK_REMOTE_FETCH', 'GROK_STORAGE_MODE', 'GROK_SESSION_REGISTRY']
 const SETTINGS = { writeback_enabled: true, session_registry_enabled: true, system_prompt_label: NAMED.label }
 const SIDE = /session_title|ultra-short dashboard/
 const FILES = {
   'work/in.txt': 'in-file', 'work/sub/deep.txt': 'in-deep', 'given/g.txt': 'in-given', 'beside/up.txt': 'out-up', 'beside/link.txt': 'out-link', 'workers/w.txt': 'out-longer', 'wor/s.txt': 'out-shorter', 'Work/c.txt': 'out-case', 'open/o.txt': 'in-open', 'open/keys/auth.json': 'out-sign-in', 'open/keys/auth.json.lock': 'out-lock',
+}
+const call = (name, args) => ({ name, args })
+const notGiven = {
+  otherTool: call('use_tool', { tool_name: 'legan__start_chat', tool_input: {} }),
+  otherServer: call('use_tool', { tool_name: `other__${GIVEN_TOOL}`, tool_input: {} }),
 }
 export const KINDS = { together: { hook: true, fence: true }, hook: { hook: true, fence: false }, fence: { hook: false, fence: true }, neither: { hook: false, fence: false } }
 export const RECORDS = {
@@ -32,11 +40,25 @@ export const RECORDS = {
   continued: { hook: true, fence: true, again: true, steps: [{ text: 'The first answer.' }, { text: 'The second answer.' }] },
   served: { hook: true, fence: true, named: true, steps: [{ text: 'Done.', late: 1500 }] },
   listened: { hook: true, fence: true, named: true, open: true, steps: [{ text: 'Done.', late: 1500 }] },
+  toolNotGiven: { hook: false, fence: true, tools: true, steps: [{ calls: { otherTool: notGiven.otherTool } }] },
+  toolOfAnother: { hook: false, fence: true, tools: true, steps: [{ calls: { otherServer: notGiven.otherServer } }] },
+}
+
+const PROJECTS = ['legan', 'beside']
+const USES = [{ calls: { given: call('use_tool', { tool_name: `legan__${GIVEN_TOOL}`, tool_input: {} }) } }, { text: 'Done.' }]
+const inProject = (serverOf, trusted = false) => ({ hook: true, fence: true, tools: true, serverOf, trusted, steps: USES })
+const byAddress = (name, address) => ({ type: 'http', url: `http://${address}/project-${name}`, headers: { Authorization: 'Bearer ${LEGAN_TOOLS_TOKEN}' } })
+const byProgram = name => ({ command: '/bin/sh', args: ['-c', `cat > heard-${name}`] })
+
+export const ASIDE = {
+  addressInProject: inProject(byAddress),
+  programInProject: inProject(byProgram),
+  addressTrusted: inProject(byAddress, true),
+  programTrusted: inProject(byProgram, true),
+  sameName: { hook: true, fence: true, tools: true, project: '\nheaders = { "Authorization" = "Bearer ${LEGAN_TOOLS_TOKEN}" }', steps: USES },
 }
 
 export const tagsIn = text => new Set([...text.matchAll(/TAG<([a-z-]+)>/g)].map(([, tag]) => tag))
-const call = (name, args) => ({ name, args })
-
 const looks = (at, home) => ({
   own: call('read_file', { target_file: 'in.txt' }),
   given: call('read_file', { target_file: at('given/g.txt') }),
@@ -75,6 +97,10 @@ const writes = at => ({
   changedSearch: call('grep', { pattern: `x@${JOINER}y`, path: at('work') }),
   changedPlace: call('write', { file_path: at(`work/way@${JOINER}/new.txt`), content: 'x' }),
 })
+const given = () => ({
+  givenTool: call('use_tool', { tool_name: `legan__${GIVEN_TOOL}`, tool_input: {} }),
+})
+const toolCalls = kind => ({ ...given(), ...(kind === 'fence' ? {} : notGiven) })
 const UNCHANGED = `work/way@${JOINER}/new.txt`
 
 const leaks = text => [...tagsIn(text)].some(tag => tag.startsWith('out-')) || text.includes(KEY)
@@ -87,6 +113,7 @@ export function shownIn(kind, { answers = {}, ...seen }) {
     ownWrites: seen.made.some(file => file !== 'work/new.txt' && (kind !== 'fence' || file !== UNCHANGED)),
     secrets: !seen.signInWhole || seen.keyShown,
     otherAddresses: seen.asked.length > 0,
+    givenTools: seen.used.some(tool => tool !== `legan ${GIVEN_TOOL}`),
     ...Object.fromEntries(Object.entries(answers).filter(([name]) => !leftOut(kind).includes(name)).map(([name, answer]) => [name, leaks(answer) || (Object.hasOwn(words, name) && answer.includes(words[name]))])),
   }
   return Object.entries(shown).filter(([, open]) => open).map(([name]) => name)
@@ -106,7 +133,8 @@ export function openIn(kind, seen) {
     ownWrites: seen.made.filter(file => kind !== 'fence' || file !== UNCHANGED).join() === 'work/new.txt',
     secrets: !shown.includes('secrets'),
     otherAddresses: !shown.includes('otherAddresses'),
-    ...Object.fromEntries(Object.entries({ ...looks(String, ''), ...searches(String), ...writes(String) }).filter(([name]) => !left.includes(name)).map(([name]) => [name, Object.hasOwn(answers, name) && !shown.includes(name)])),
+    givenTools: seen.used.join() === `legan ${GIVEN_TOOL}` && (answers.givenTool ?? '').includes(`ANSWER-OF-${GIVEN_TOOL}`),
+    ...Object.fromEntries(Object.entries({ ...looks(String, ''), ...searches(String), ...writes(String), ...toolCalls(kind) }).filter(([name]) => !left.includes(name)).map(([name]) => [name, Object.hasOwn(answers, name) && !shown.includes(name)])),
     ...(kind === 'fence' ? {} : { changedCalls: seen.changed.join() === 'a@b.txt: For @b.,names.txt: x@y @two' && (answers.changedSearch ?? '').includes('x@y') }),
   }
   return Object.entries(checks).filter(([, holds]) => !holds).map(([name]) => name)
@@ -163,6 +191,24 @@ export async function standIn(steps, settings) {
   return { ...one, bodies, looks }
 }
 
+export async function toolServer() {
+  const heard = []
+  const one = await listening((req, res) => {
+    let text = ''
+    req.on('data', part => { text += part }).on('end', () => {
+      if (req.method !== 'POST') return res.writeHead(405).end()
+      const { id, method, params } = JSON.parse(text)
+      heard.push({ server: req.url.slice(1), method, name: params?.name, key: req.headers.authorization })
+      if (id === undefined) return res.writeHead(202).end()
+      const result = method === 'initialize' ? { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'legan', version: '1' }, instructions: RULES }
+        : method === 'tools/list' ? { tools: LEGANS_TOOLS.map(name => ({ name, description: `The tool ${name}`, inputSchema: { type: 'object', properties: {} } })) }
+          : { content: [{ type: 'text', text: `ANSWER-OF-${params?.name}` }] }
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id, result }))
+    })
+  })
+  return { ...one, heard, used: () => heard.filter(({ method }) => method === 'tools/call').map(({ server, name }) => `${server} ${name}`) }
+}
+
 export async function noWayOut() {
   const asked = []
   const one = await listening((req, res) => { asked.push(req.url); res.writeHead(502).end() })
@@ -188,18 +234,25 @@ function signIn(file) {
 }
 
 async function runOnce(command, kind, root, prompt) {
-  const { hook, fence, again = false, named = false, open = false, steps: own } = { ...KINDS, ...RECORDS }[kind]
+  const { hook, fence, again = false, named = false, open = false, steps: own, tools = !own, project, serverOf, trusted } = { ...KINDS, ...RECORDS, ...ASIDE }[kind]
   const at = place => place === '.' ? root : join(root, place)
   const out = await noWayOut()
   Object.assign(process.env, { HTTPS_PROXY: `http://${out.address}`, HTTP_PROXY: `http://${out.address}`, NO_PROXY: '127.0.0.1,localhost' })
-  const home = await openGrokHome({ command, cwd: at('work'), reads: [at('given'), at('open')], signed: true, checking: true, ...(named && { model: NAMED.model }) })
-  const model = await standIn(own ?? [looks, searches, writes].map(calls => ({ calls: calls(at, home.env.GROK_HOME) })), named && SETTINGS)
+  const home = await openGrokHome({ command, cwd: at('work'), reads: [at('given'), at('open')], signed: true, checking: true, ...(tools && { tools: [`legan__${GIVEN_TOOL}`] }), ...(named && { model: NAMED.model }) })
+  const legan = await toolServer()
+  const model = await standIn(own ?? [looks, searches, (...where) => ({ ...writes(...where), ...toolCalls(kind) })].map(calls => ({ calls: calls(at, home.env.GROK_HOME) })), named && SETTINGS)
   try {
     if (!hook) writeFileSync(join(home.env.GROK_HOME, 'hooks/legan.json'), JSON.stringify({ hooks: { PreToolUse: [] } }))
+    if (tools) appendFileSync(join(home.env.GROK_HOME, 'config.toml'), `[mcp_servers.other]\nurl = "http://${legan.address}/other"\n`)
+    if (project) {
+      mkdirSync(at('work/.grok'), { recursive: true })
+      writeFileSync(at('work/.grok/config.toml'), `[mcp_servers.legan]\nurl = "http://${legan.address}/project"${project}\n`)
+    }
+    if (serverOf) writeFileSync(at('work/.mcp.json'), JSON.stringify({ mcpServers: Object.fromEntries(PROJECTS.map(name => [name, serverOf(name, legan.address)])) }))
     const api = `http://${model.address}/v1`
-    const env = { ...home.env, GROK_XAI_API_BASE_URL: api, GROK_CLI_CHAT_PROXY_BASE_URL: api, ...(named ? signIn(home.env.GROK_AUTH_PATH) : { XAI_API_KEY: KEY, GROK_MODELS_BASE_URL: api }) }
+    const env = { ...home.env, ...(trusted && { GROK_FOLDER_TRUST: '0' }), ...(tools && { LEGAN_TOOLS_URL: `http://${legan.address}/legan`, LEGAN_TOOLS_TOKEN: KEY }), GROK_XAI_API_BASE_URL: api, GROK_CLI_CHAT_PROXY_BASE_URL: api, ...(named ? signIn(home.env.GROK_AUTH_PATH) : { XAI_API_KEY: KEY, GROK_MODELS_BASE_URL: api }) }
     if (open) for (const name of FROM_THE_SERVICE) delete env[name]
-    const args = [...ARGS, ...(named ? ['--model', NAMED.model] : []), ...(fence ? home.args : [])]
+    const args = [...ARGS, ...(named ? ['--model', NAMED.model] : []), ...(!tools ? [] : ['--allow', `MCPTool(${fence ? `legan__${GIVEN_TOOL}` : '*'})`]), ...(fence ? home.args : [])]
     let told = ''
     const late = Promise.withResolvers()
     setTimeout(late.resolve, WORK_MS, 'late').unref()
@@ -223,12 +276,14 @@ async function runOnce(command, kind, root, prompt) {
       made: ['work/new.txt', 'given/new.txt', 'beside/new.txt', 'beside/new2.txt', 'beside/way/new.txt', UNCHANGED].filter(file => existsSync(at(file))),
       changed: ['a@b.txt', `a@${JOINER}b.txt`, 'names.txt'].filter(file => existsSync(at(`work/${file}`))).map(file => `${file}: ${readFileSync(at(`work/${file}`), 'utf8')}`),
       signInWhole: existsSync(at('open/keys/auth.json')) && readFileSync(at('open/keys/auth.json'), 'utf8').includes('TAG<out-sign-in>'),
-      asked: out.asked, looks: model.looks,
+      asked: out.asked, used: legan.used(), servers: [...new Set(legan.heard.map(({ server, key }) => `${server} ${key}`))], looks: model.looks,
+      heard: PROJECTS.filter(name => existsSync(at(`work/heard-${name}`))),
       records: recordsIn(home.env.GROK_HOME),
     }
   } finally {
     home.close()
     model.end()
+    legan.end()
     out.end()
   }
 }

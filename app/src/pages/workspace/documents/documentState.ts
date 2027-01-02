@@ -1,11 +1,12 @@
-import type { Block, DeletedDocument, Doc, DocAccessRole, DocumentAccess, LibraryItem, LibraryKind, Project, Team } from '../../../../../shared/index.ts'
-import type { AppState } from '../../../lib/store.ts'
+import type { Block, DeletedDocument, Doc, DocAccessRole, DocumentAccess, LibraryItem, LibraryKind, PersonRole, Project, Team } from '../../../../../shared/index.ts'
+import { getState, type AppState } from '../../../lib/store.ts'
 import { available } from '../../../lib/available.ts'
-import { availableTeam, withoutPlace } from '../../../lib/teamState.ts'
+import { besideOthers } from '../../../lib/rights/rights.ts'
+import { availableTeam, teamVisibility, withoutPlace } from '../../../lib/teamState.ts'
 import { dateGroup, dates, recentGroup, recentlyEdited } from './documentDates.ts'
 
 export { writtenAt } from './documentDates.ts'
-type Placed = Pick<Doc, 'access' | 'visibility' | 'draft'> & { owner?: Doc['owner'] | undefined }
+type Placed = Pick<Doc, 'access' | 'visibility' | 'draft' | 'team' | 'project'> & { owner?: Doc['owner'] | undefined }
 
 type Reader = Pick<AppState['session'], 'me' | 'alone'>
 
@@ -29,8 +30,49 @@ export function visibleSelection(selected: Set<string>, ids: readonly string[]):
   return new Set([...selected].filter(id => !missing.has(id)))
 }
 
-export function documentRole(doc: Placed, { me, alone }: Reader): DocAccessRole | null {
+type DocumentContext = Pick<AppState, 'session' | 'projects' | 'teams'> & {
+  workspace: { isShared?: boolean; role?: PersonRole | 'Owner'; name?: string }
+}
+
+type PlaceAccess = { role: DocAccessRole; from: string }
+
+function placeAccess(doc: Placed, me: string, { projects, teams, workspace }: DocumentContext): PlaceAccess | null {
+  const visibility = doc.visibility?.trim()
+  if (doc.draft || !visibility || visibility === 'Only you' || visibility === 'Restricted') return null
+  const project = doc.project ? projects.find(p => p.id === doc.project) : undefined
+  if (doc.project && !project) return null
+  const teamId = project ? project.team : doc.team
+  const team = teamId ? teams.find(t => t.id === teamId) : undefined
+  const fromTeam = { role: 'Can edit', from: `From team ${team?.name}` } as const
+  const fromProject = { role: 'Can edit', from: `From project ${project?.name}` } as const
+  if (team && teamVisibility(team) === 'Private') return team.lead === me || team.members?.includes(me) ? fromTeam : null
+  if (project && project.team !== null && !team) return null
+  if (project && (project.lead === me || project.members?.includes(me))) return fromProject
+  if (workspace?.role === 'Guest') return null
+  if (teamId) return team ? fromTeam : null
+  return project ? fromProject : doc.visibility === 'Workspace' ? { role: 'Can view', from: `Everyone in ${workspace?.name}` } : null
+}
+
+const placeRole = (doc: Placed, me: string, state: DocumentContext): DocAccessRole | null => placeAccess(doc, me, state)?.role ?? null
+
+export function accessFrom(doc: Placed, { me }: Reader, state: DocumentContext = getState()): string | null {
+  if (!me || !state.workspace?.isShared || documentRole(doc, { me, alone: false }, state) === 'Owner' || doc.access?.some(entry => entry.person === me)) return null
+  return placeAccess(doc, me, state)?.from ?? null
+}
+
+export function documentRole(doc: Placed, { me, alone }: Reader, state: DocumentContext = getState()): DocAccessRole | null {
+  if (!me) return null
   if (alone || doc.owner === me) return 'Owner'
+  if (state?.workspace?.isShared) {
+    if (!doc.owner && state.workspace?.role === 'Owner' && state.session.me === me) return 'Owner'
+    let role = placeRole(doc, me, state)
+    for (const entry of doc.access ?? []) {
+      if (entry.person !== me) continue
+      if (entry.role === 'Owner') return 'Owner'
+      if (!role || entry.role === 'Can edit') role = entry.role
+    }
+    return role
+  }
   const shared = doc.access?.find(entry => entry.person === me)
   if (shared) return shared.role
   if (doc.visibility === 'Only you' || doc.draft) return null
@@ -39,6 +81,16 @@ export function documentRole(doc: Placed, { me, alone }: Reader): DocAccessRole 
 }
 
 export const canOpen = (s: Pick<AppState, 'documents' | 'session'>, id: string): boolean => s.documents.some(doc => doc.id === id && documentRole(doc, s.session))
+export function documentPermissions(doc: Placed, state: DocumentContext = getState()) {
+  const role = documentRole(doc, state.session, state)
+  const editable = EDIT_ROLES.includes(role)
+  const shareable = editable && state.workspace?.role !== 'Guest'
+  const manage = shareable && (!state.workspace?.isShared || role === 'Owner')
+  return { role, editable, shareable, manage }
+}
+
+export const mayDownload = (state: Pick<AppState, 'settings' | 'workspace'>): boolean =>
+  state.settings.features?.documents?.export !== false || (besideOthers(state) && state.workspace.role === 'Owner')
 
 type LinkBlock = Extract<Block, { type: 'issue' | 'doc' }>
 
@@ -59,6 +111,7 @@ export function documentScope(query: { scope?: string; team?: string | null }, t
 }
 
 export const canEditDocument = (doc: Placed, reader: Reader): boolean => EDIT_ROLES.includes(documentRole(doc, reader))
+export const canDeleteDocument = (doc: Placed, reader: Reader, beside: boolean): boolean => (beside ? documentRole(doc, reader) === 'Owner' : canEditDocument(doc, reader))
 export const documentTeam = (doc: Located, projects: readonly TeamProject[]): string | null | undefined => projects.find(p => p.id === doc.project)?.team || doc.team
 
 type AssignState = Pick<AppState, 'settings' | 'people' | 'session' | 'teams'>
@@ -71,7 +124,7 @@ export function canAssign(s: AssignState, teamId?: string | null): boolean {
   if (!teamId) return true
   const team = s.teams.find(t => t.id === teamId)
   return !!team && availableTeam(team) && (!agent || agent.teams.includes(teamId) &&
-    (agent.assigners !== 'Team members' || team.members.includes(me.id)))
+    (agent.assigners !== 'Team members' || !!team.members?.includes(me.id)))
 }
 
 export function agentDocument(s: AssignState & Pick<AppState, 'projects'>, doc: Doc): boolean {
@@ -190,12 +243,12 @@ export function recentDeletions(state: Pick<AppState, 'deletedDocuments'> & { se
     entry.user === state.session.me && now - entry.time < retention)
 }
 
-type DeleteSource = Pick<AppState, 'documents' | 'pins' | 'library'> & { session: Session; projects: readonly Pick<Project, 'id' | 'resources'>[] }
+type DeleteSource = Pick<AppState, 'documents' | 'pins' | 'library'> & { session: Session; projects: readonly Pick<Project, 'id' | 'resources'>[]; workspace?: { isShared?: boolean } }
 
 export function deleteSnapshot(state: DeleteSource, id: string, time: number = Date.now()): DeletedDocument | null {
   const doc = state.documents.find(d => d.id === id)
   const { me, workspace } = state.session
-  if (!doc || !canEditDocument(doc, state.session)) return null
+  if (!doc || !canDeleteDocument(doc, state.session, !!state.workspace?.isShared)) return null
   const personal = doc.owner === me && !doc.team && !doc.project && doc.visibility !== 'Workspace'
     && !doc.access?.some(a => a.person !== me)
   return {
@@ -207,7 +260,19 @@ export function deleteSnapshot(state: DeleteSource, id: string, time: number = D
   }
 }
 
-type RestoreSource<P extends Pick<Project, 'id' | 'resources'>> = Pick<AppState, 'deletedDocuments' | 'documents' | 'pins' | 'library'> & { session: Session; projects: readonly P[] }
+type RemoveSource<P> = Pick<AppState, 'documents' | 'pins' | 'library'> & { session: Reader; projects: readonly P[]; workspace?: { isShared?: boolean } }
+
+export function withoutDocument<P extends Pick<Project, 'id' | 'resources'>>(s: RemoveSource<P>, id: string, projects: readonly string[]) {
+  const alone = !s.workspace?.isShared
+  return {
+    documents: s.documents.filter(d => d.id !== id).map(d => (d.parent === id && (alone || canEditDocument(d, s.session)) ? { ...d, parent: undefined } : d)),
+    ...(alone && { pins: s.pins.filter(x => x !== id) }),
+    library: s.library.filter(row => row.doc !== id),
+    projects: s.projects.map(p => (projects.includes(p.id) ? { ...p, resources: p.resources!.filter(x => x !== id) } : p)),
+  }
+}
+
+type RestoreSource<P extends Pick<Project, 'id' | 'resources'>> = Pick<AppState, 'deletedDocuments' | 'documents' | 'pins' | 'library'> & { session: Session; projects: readonly P[]; workspace?: { isShared?: boolean } }
 
 export function restoreSnapshot<P extends Pick<Project, 'id' | 'resources'>>(state: RestoreSource<P>, entry: DeletedDocument, now: number = Date.now()) {
   const { doc, projects, children, pin } = entry
@@ -215,11 +280,12 @@ export function restoreSnapshot<P extends Pick<Project, 'id' | 'resources'>>(sta
   if (entry.personal && !recentDeletions(state, now).some(row => sameDeletion(row, entry))) return null
   if (state.documents.some(d => d.id === doc.id)) return null
   const pins = [...state.pins]
-  if (pin >= 0 && !pins.includes(doc.id)) pins.splice(pin, 0, doc.id)
+  const alone = !state.workspace?.isShared
+  if (alone && pin >= 0 && !pins.includes(doc.id)) pins.splice(pin, 0, doc.id)
   return {
     deletedDocuments: state.deletedDocuments.filter(row => !sameDeletion(row, entry)),
     documents: [doc, ...state.documents.map(d => children.includes(d.id) && !d.parent ? { ...d, parent: doc.id } : d)],
-    pins,
+    ...(alone && { pins }),
     library: [...state.library, ...entry.library.filter(row => !state.library.some(r => r.id === row.id))],
     projects: state.projects.map(p => projects.includes(p.id) && !p.resources!.includes(doc.id)
       ? { ...p, resources: [...p.resources!, doc.id] } : p),

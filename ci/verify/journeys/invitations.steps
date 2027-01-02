@@ -1,0 +1,341 @@
+sign-in colleague@verify-legan.test
+invitations-open
+tab B in another browser
+sign-in
+url /workspace
+copy-link
+feature factory on
+go /projects
+drawn
+click button New project
+fill textbox Project name = Friday planning
+click button Create project
+url /project/
+drawn
+click button Write first project update
+click textbox Update line
+type Friday's agenda is ready
+click button Post update
+see Friday's agenda is ready
+server updates has Friday's agenda is ready
+shot project-update-before-inviting
+go /projects
+click cell Friday planning
+drawn
+click tab Factory
+url /factory/
+drawn
+click link Requirements
+click button New requirement
+fill textbox Requirement title = Keep Friday's agenda
+click button Create requirement
+find-no dialog New requirement
+server requirements has Keep Friday's agenda
+click link ~Keep Friday's agenda
+value textbox Requirement title = Keep Friday's agenda
+shot requirement-before-inviting
+go /documents
+click button New document
+click menuitem ~New document
+url /document/
+click textbox Title
+type Private agenda notes
+click textbox Text
+type Reserved for Taylor
+server documents has Reserved for Taylor
+server documents has Private agenda notes
+go /documents
+see Private agenda notes
+go /members
+click button Invite
+fill textbox Your name = Taylor
+fill textbox Email addresses = colleague@verify-legan.test
+click button Invite
+click button Done
+see colleague@verify-legan.test
+tab A
+open /app/invitations
+see Taylor invited you as a Member
+fill textbox Your name = Alex Birch
+click button Join
+url {path}
+go /members
+see Alex Birch
+find-no button Invite
+go /documents
+find button New document
+see-no Private agenda notes
+server people has Alex Birch
+server documents has no Private agenda notes
+go /projects
+drawn
+click cell Friday planning
+drawn
+see Friday's agenda is ready
+server updates has Friday's agenda is ready
+server requirements has no Keep Friday's agenda
+shot member-project-update
+click tab Activity
+drawn
+find-no button Update options
+click radio Update
+click textbox Update line
+type Alex added the meeting time
+click button Post update
+see Alex added the meeting time
+server updates has Alex added the meeting time
+click button Update options
+click menuitem Edit update…
+find dialog Edit update
+fill textbox Update text = Alex confirmed the meeting time
+press Escape
+find-no dialog Edit update
+click button Update options
+click menuitem Edit update…
+find dialog Edit update
+value textbox Update text = Alex confirmed the meeting time
+click button Save changes
+see Alex confirmed the meeting time
+server updates has Alex confirmed the meeting time
+click button Update options
+click menuitem Delete update…
+in alertdialog Delete this update?: click button Delete update
+see-no Alex confirmed the meeting time
+server updates has no Alex confirmed the meeting time
+tab B
+go /projects
+drawn
+click cell Friday planning
+drawn
+see Friday's agenda is ready
+reload
+drawn
+see Friday's agenda is ready
+shot project-update-after-joining
+go /requirement/REQ-1
+value textbox Requirement title = Keep Friday's agenda
+reload
+drawn
+value textbox Requirement title = Keep Friday's agenda
+shot requirement-after-joining
+go /documents
+click button New document
+click menuitem ~New document
+url /document/
+click textbox Title
+type Shared agenda
+click textbox Text
+type Topics for Friday
+server documents has Topics for Friday
+click button Share
+find dialog Share
+fill combobox Add people = outside@verify-legan.test
+see No matching workspace members.
+find-no option ~Invite
+fill combobox Add people = Alex Birch
+click option ~Alex Birch
+see Shared with Alex Birch
+press Escape
+server new documents has Can edit
+go /teams
+click button Create team
+find dialog New team
+fill textbox Team name = Quiet planning
+click button Private
+in dialog New team: click button Create team
+server teams has Quiet planning
+find cell ~Quiet planning
+tab A
+go /documents
+drawn
+reload
+click link Shared agenda
+url /document/
+see Topics for Friday
+downloads
+click button Document options
+click menuitem Download
+click menuitem Download as Word
+see-download docx
+click button Share
+find dialog Share
+see People with access
+see-no General access
+find-no button ~Move document
+find-no button ~Access for Alex
+press Escape
+click textbox Title
+press Mod+a
+type Agenda for Friday
+tab B
+server documents has Agenda for Friday
+go /documents
+see Agenda for Friday
+tab A
+go /teams
+find button Create team
+see-no Quiet planning
+server teams has no Quiet planning
+go /documents
+see Agenda for Friday
+see-no Private agenda notes
+server documents has Agenda for Friday
+server documents has no Private agenda notes
+click button ~Workspace menu for
+click menuitem ~Switch workspace
+click menuitemradio ~Owner
+url /workspace
+click button ~Workspace menu for
+click menuitem ~Switch workspace
+click menuitemradio ~Member
+url {path}
+go /issues
+click button New issue
+fill textbox Issue title = Set an agenda
+click button Create issue
+find-no dialog New issue
+click button Set an agenda
+url /issue/
+server activity has created the issue
+fill textbox Leave a comment… = Please add Friday’s topics.
+click button Comment
+server activity has Please add Friday’s topics.
+reload
+see Please add Friday’s topics.
+go /settings/members
+url /members
+find-no button Invite
+go /settings/teams
+url /teams
+find button Create team
+go /settings/workspace
+find link Members
+find link Teams
+find link Computers
+find-no link Software factory
+find-no link Import
+go /settings/documents
+find heading Documents
+find-no switch Allow export
+go /settings/factory
+see Only the workspace owner can manage Software factory settings.
+move split
+session-expires
+open /login
+mail-later colleague@verify-legan.test
+sign-in-here colleague@verify-legan.test
+go /?choose
+find heading Choose a product
+find link ~Office
+find-no link ~Factory
+see-no Factory is off
+address factory
+go /factory
+find heading You don’t have Factory
+see Ask the Owner or an Admin of
+see-no Factory is off
+move off
+address site
+go /members
+find button ~Workspace menu for
+tab B
+server issues has Set an agenda
+server activity has Please add Friday’s topics.
+go /members
+click button Member, change role for Alex Birch
+click menuitemcheckbox Admin
+see Role changed to Admin
+find button Admin, change role for Alex Birch
+click cell ~Alex Birch
+url /person/
+see Can invite people, change roles, remove members and manage teams.
+go /settings/members
+url /members
+find button Invite
+go /settings/teams
+url /teams
+find button Create team
+go /settings/workspace
+find link Software factory
+find link Import
+go /members
+tab A
+go /members
+find button Invite
+go /settings/members
+url /members
+find button Invite
+go /settings/teams
+url /teams
+find button Create team
+go /settings/workspace
+find link Members
+find-no link Software factory
+find-no link Import
+go /teams
+find button Create team
+see-no Quiet planning
+server teams has no Quiet planning
+go /documents
+find button New document
+see-no Private agenda notes
+server documents has Agenda for Friday
+server documents has no Private agenda notes
+tab B
+click button More for Alex Birch
+click menuitem Remove from workspace
+in alertdialog Remove Alex Birch?: click button Remove
+see Member removed
+find-no button More for Alex Birch
+go /projects
+drawn
+click cell Friday planning
+drawn
+see Friday's agenda is ready
+go /requirement/REQ-1
+drawn
+value textbox Requirement title = Keep Friday's agenda
+go /members
+tab A
+url /workspace
+reload
+url /workspace
+click button ~Workspace menu for
+find menuitem ~Log out
+find-no menuitem ~Switch workspace
+press Escape
+open {link}
+see This link doesn’t lead to a workspace you can open
+press Escape
+see-no This link doesn’t lead to a workspace you can open
+server-refuses {link}
+tab B
+click button Invite
+fill textbox Email addresses = colleague@verify-legan.test
+find-no textbox Your name
+click button Invite
+click button Done
+tab A
+open /app/invitations
+see Taylor invited you as a Member
+fill textbox Your name = Avery Birch
+click button Join
+url {path}
+go /members
+see Avery Birch
+find-no button Invite
+see-no Alex Birch
+go /teams
+find button Create team
+see-no Quiet planning
+server teams has no Quiet planning
+go /documents
+find button New document
+see-no Private agenda notes
+server people has Avery Birch
+server issues has Set an agenda
+server documents has no Private agenda notes
+tab B
+reload
+find button Member, change role for Avery Birch
+see-no Alex Birch

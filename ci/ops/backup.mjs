@@ -6,6 +6,7 @@ import { erasedSince, forgetErased, readErased } from './data/erased.mjs'
 import { bytes, checkCopy, copiesIn, copyRoot, isAhead, manifestPath, newestCopies, ownerOnly, pruneCopies, readManifest, sha256, sizeOf, stamp, timeOf, walk, writeManifest } from './data/files.mjs'
 import days from '../../site/src/copy-days.json' with { type: 'json' }
 import { MINUTE, downloadArgs, failure, railway, sshArgs } from './data/railway.mjs'
+import { RAILWAY_PROJECT } from './release/platform.mjs'
 import { UsageError, backupsFolder, guarded } from './data/report.mjs'
 
 export const summary = 'backup db | files | check [<folder>]: copy the live database or files to this computer, prove a copy, or show how old the newest are'
@@ -106,7 +107,7 @@ async function askThenDelete(report, env, out, args, minutes) {
 
 export async function backupDb(report, env, out, options) {
   await openBackups(out)
-  const { answer: dumped, late } = await askThenDelete(report, env, out, sshArgs(options.service, pgBackup()), 10)
+  const { answer: dumped, late } = await askThenDelete(report, env, out, sshArgs(options.service, pgBackup(), [], RAILWAY_PROJECT), 10)
   if (dumped.code !== 0 || dumped.timedOut) {
     report.step('failed', 'dump', failure(`railway ssh --service ${options.service}`, dumped, 10))
     return report.finish(1, 'No database dump was made.')
@@ -121,7 +122,7 @@ export async function backupDb(report, env, out, options) {
   const local = join(out, name)
   const partial = `${local}.partial`
   await rm(partial, { force: true })
-  const fetched = await railway(downloadArgs(options['db-volume'], `/legan-backups/${name}`, partial), { env, timeoutMs: 30 * MINUTE })
+  const fetched = await railway(downloadArgs(options['db-volume'], `/legan-backups/${name}`, partial, RAILWAY_PROJECT), { env, timeoutMs: 30 * MINUTE })
   if (fetched.code !== 0 || fetched.timedOut || !existsSync(partial)) {
     await rm(partial, { force: true })
     report.step('failed', 'download', failure('railway volume files download', fetched, 30))
@@ -156,7 +157,7 @@ export function parseRows(stdout) {
 
 export async function backupFiles(report, env, out, options) {
   await openBackups(out)
-  const { answer: queried, clockIsWrong, late } = await askThenDelete(report, env, out, sshArgs(options.service, ROWS_SCRIPT), 5)
+  const { answer: queried, clockIsWrong, late } = await askThenDelete(report, env, out, sshArgs(options.service, ROWS_SCRIPT, [], RAILWAY_PROJECT), 5)
   if (clockIsWrong) return report.finish(1, 'No files copy was made: its name would carry the wrong time.')
   const { rows, total } = parseRows(queried.stdout)
   if (queried.code !== 0 || queried.timedOut || total === null || total !== rows.length) {
@@ -170,7 +171,7 @@ export async function backupFiles(report, env, out, options) {
   await mkdir(partial, { mode: 0o700 })
   for (const account of new Set(rows.map(row => row.account))) {
     const target = join(partial, account)
-    const fetched = await railway(downloadArgs(options['files-volume'], `/files/${account}`, target), { env, timeoutMs: 60 * MINUTE })
+    const fetched = await railway(downloadArgs(options['files-volume'], `/files/${account}`, target, RAILWAY_PROJECT), { env, timeoutMs: 60 * MINUTE })
     if (fetched.code !== 0 || fetched.timedOut || !existsSync(target)) {
       await rm(partial, { recursive: true, force: true })
       report.step('failed', 'download', failure('railway volume files download', fetched, 60))

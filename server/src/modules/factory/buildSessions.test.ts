@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import { newId } from '../../platform/index.ts'
+import { fixtureMember, membersFor } from '../identity/testing/members.ts'
 import { REPO, setupBuilds } from './testing/builds.ts'
 
 type Bench = Awaited<ReturnType<typeof setupBuilds>>
@@ -9,6 +10,10 @@ type Bench = Awaited<ReturnType<typeof setupBuilds>>
 async function conversation(s: Bench, other: boolean, state: 'queued' | 'running' | 'done' | 'waiting_input', sessionId = `wo-${s.id}`) {
   const { accountId } = s.person
   const startedBy = other ? newId('acct') : accountId
+  if (other) {
+    await membersFor(s.platform.db, accountId).allowSeveral()
+    await fixtureMember(s.platform.db, accountId, startedBy)
+  }
   const on = other ? await s.computer(s.person, 'Laptop', undefined, startedBy) : s.desk
   const run = await s.runs.start(accountId, { sessionId, requestId: 'conversation', message: 'Plan tomorrow', startedBy, machineId: on.machineId, agent: 'claude' })
   if (state !== 'queued') {
@@ -74,7 +79,7 @@ for (const router of [true, false]) {
       assert.equal(ordinary.body.error?.code, 'work_order_run')
       const [build] = await s.desk.claim()
       assert.ok(build)
-      await s.desk.report(build, [{ seq: 1, type: 'question', text: 'Which files?' }])
+      await s.desk.asks(build, 'Which files?')
       const answer = await s.call<{ run: { sessionId: string } }>(s.person, 'POST', `/runs/${build.id}/answer`, { requestId: 'answer', text: 'All' })
       assert.equal(answer.body.run.sessionId, session)
       const [again] = await s.desk.claim()

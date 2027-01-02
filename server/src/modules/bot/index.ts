@@ -7,15 +7,16 @@ import { identity } from '../identity/index.ts'
 import { machines } from '../machines/index.ts'
 import { needs } from '../needs/index.ts'
 import { runs } from '../runs/index.ts'
-import { workspace } from '../workspace/index.ts'
+import { workspace, type Reader } from '../workspace/index.ts'
 import type { AgreedTitle } from './agreed.ts'
 import { commandIn, createCommands, type StopWork } from './commands.ts'
 import { createButtons, SAID, type ShowChoice } from './buttons.ts'
 import { answersWhen, readiness, toTalk } from './computers.ts'
-import { conversationFiles } from './held.ts'
+import { personalRecords } from './personalRecords.ts'
+import { readerFiles } from './held.ts'
 import { isOwnNow } from './context.ts'
 import { askedZone, ownZone, readsOf, zoneIn, type ZoneShown } from './controls.ts'
-import { APP, ERASE_LOCK, answer, arrived, byRef, card, hold, holdBack, join, lockConversation, openAmong, place, readAround, readNewer, readPage, record, repliedTo, sent, shownAt, shownEntries, UNKNOWN_PLACE, withoutFiles, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin, type Page, type RecordEntry } from './entries.ts'
+import { APP, ERASE_LOCK, answer, arrived, byRef, card, hold, holdBack, join, lockConversation, openAmong, place, readAround, readNewer, readPage, record, repliedTo, sent, shownAt, shownEntries, UNKNOWN_PLACE, withoutFiles, workspacesOf, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin, type Page, type RecordEntry } from './entries.ts'
 import { isAboutStopped, isQuestion, restartOf } from './asking.ts'
 import { createWording, shownBy } from './documentIds.ts'
 import { endsItsSend, type DropRest } from './ending.ts'
@@ -24,6 +25,7 @@ import { createFacts } from './facts.ts'
 import { readableDocuments } from './links.ts'
 import { createLive } from './live.ts'
 import { readNeeds, type NeedsReader } from './needs.ts'
+import { createHubOff } from './hubOff.ts'
 import { createNotices, type Begun, type Reach, type Tells } from './notices.ts'
 import { createReader } from './reading.ts'
 import { createRemoving, type Sent } from './removing.ts'
@@ -65,6 +67,7 @@ export type BotHandle = {
   look(): Promise<number>
   retryLink(accountId: AccountId, item: string, key: string): Promise<string | null>
   lookAtNotices(): Promise<void>
+  lookAtHubs(): Promise<void>
   begin(tx: Tx, accountId: AccountId, turnId: string): Promise<string | null>
   ended(tx: Tx, accountId: AccountId, turnId: string, outcome: Outcome, agent: AgentId): Promise<boolean>
   proposed(tx: Tx, accountId: AccountId, keys: readonly string[]): ReturnType<typeof proposed>
@@ -79,6 +82,8 @@ export type BotHandle = {
 
 const LOOK_EVERY_MS = 250
 
+const readerOf = (accountId: AccountId): Reader => ({ workspace: accountId, person: accountId })
+
 export const bot: Module<BotHandle> = {
   name: 'bot',
   migrations: new URL('./migrations/', import.meta.url),
@@ -87,16 +92,17 @@ export const bot: Module<BotHandle> = {
     const paired = use(machines)
     const computers = { list: async (accountId: AccountId, q?: Queryable) => (await paired.list(accountId, q)).filter(c => c.owner === accountId) }
     const { db, clock, config, log } = platform
-    const records = use(workspace)
+    const records = personalRecords(use(workspace))
     const every = use(needs)
     const written = use(documents)
     const work = use(runs)
-    const listed = { zone: every.zone, list: async (accountId: AccountId) => every.list(accountId, await ownZone(db, accountId)) }
+    const listed = { zone: every.zone, sharedIssueNotice: every.sharedIssueNotice, list: async (accountId: AccountId) => every.list(accountId, await ownZone(db, accountId)) }
     const readable = readNeeds({ ...listed, zone: async accountId => (await ownZone(db, accountId)) ?? every.zone(accountId) }, records, work)
     const wordingOf = createWording(db, records, written)
     const shown = shownBy(wordingOf)
-    const attachments = conversationFiles(db, records)
-    const visible = async (accountId: AccountId, entries: Page['entries']) => attachments.visible(accountId, await shownEntries(shown, accountId, entries))
+    const stored = use(files)
+    const attachments = readerFiles({ db, identity: signedIn, records, files: stored, workspacesOf })
+    const visible = async (accountId: AccountId, entries: Page['entries']) => attachments.visible(readerOf(accountId), await shownEntries(shown, accountId, entries))
     const shownPage = async (accountId: AccountId, page: Page): Promise<Page> => ({ ...page, entries: await visible(accountId, page.entries) })
     const parts: Partial<Parts> & Pick<Parts, 'needs'> = { needs: readable }
     const speak: Speak = async spoken => {
@@ -114,7 +120,7 @@ export const bot: Module<BotHandle> = {
     const typing = (accountId: AccountId, channel: string): void => {
       if (channel !== APP) parts.typing?.(accountId, channel).catch((error: unknown) => log.debug('bot.typing_failed', { accountId, error }))
     }
-    const reader = createReader({ db, records, documents: written, decks: use(decks), files: use(files), work })
+    const reader = createReader({ db, records, documents: written, decks: use(decks), files: stored, work })
     const facts = createFacts(platform, recordEntry, voice)
     const over: Over = async (tx, accountId) => parts.over?.(tx, accountId)
     const steps = createSteps(platform, records, written, voice, () => parts.takeWork ?? null, over, work)
@@ -130,6 +136,7 @@ export const bot: Module<BotHandle> = {
     const zoneShown = async (accountId: AccountId, asked: string | undefined): Promise<ZoneShown> => ({ zone: asked === undefined ? await zoneIn(db, accountId, await parts.needs.zone(accountId)) : askedZone(asked), isAsked: asked !== undefined })
     const removing = createRemoving(platform, turns, outside.thinking, () => parts.sent ?? null)
     const notices = createNotices({ platform, identity: signedIn, record: recordEntry, work, records, voice, stops, buttons, needs: listed, readable, showChoice: () => (parts.showChoice ? showChoice : null), tells: () => parts.tells ?? null, reach: () => parts.reach ?? null, begun: () => parts.begun ?? null, dropRest: () => parts.dropRest ?? null, speak: () => (parts.speak ? speak : null) })
+    const hubOff = createHubOff({ platform, identity: signedIn, record: recordEntry, voice, hubs: paired.hubsOff, work, needs: every, stops, reach: () => parts.reach ?? null, speak: () => (parts.speak ? speak : null), dropRest: () => parts.dropRest ?? null })
     const undo = createUndo(platform, signedIn, voice, buttons, () => parts.undoWork ?? null)
     const commands = createCommands({ ...outside, records, turns, pause: notices.pause, stopWork: () => parts.stopWork ?? null })
 
@@ -228,6 +235,7 @@ export const bot: Module<BotHandle> = {
       look: turns.look,
       retryLink: notices.retryLink,
       lookAtNotices: notices.look,
+      lookAtHubs: hubOff.look,
       begin: turns.begin,
       ended: turns.ended,
       proposed: (tx, accountId, keys) => proposed(records, tx, accountId, keys),
@@ -254,9 +262,9 @@ export const bot: Module<BotHandle> = {
           const accountId = await signedIn.requireAccount(ctx)
           const on = isOn(accountId)
           const until = on ? answersWhen(await chatTurns.waits(accountId), await computers.list(accountId), config.windowsTries.has(accountId))?.until ?? null : null
-          return ctx.json({ account: accountId, on, until, answering: await answering(accountId) } satisfies BotState, 200, { 'cache-control': 'no-store' })
+          return ctx.json({ account: accountId, on, until, answering: await answering(accountId), linesUp: true, ...(config.router && config.subagents.on(accountId) && { subagents: true }) } satisfies BotState, 200, { 'cache-control': 'no-store' })
         })
-        use(files).readingRoutes(app, '/bot/entries/:entry/files/:id', attachments.allows)
+        stored.readingRoutes(app, '/bot/entries/:entry/files/:id', (accountId, entry, file) => attachments.allows(readerOf(accountId), entry, file))
         app.get('/bot/history', async ctx => {
           const accountId = await signedIn.requireAccount(ctx)
           const { before, after, around } = ctx.req.query()

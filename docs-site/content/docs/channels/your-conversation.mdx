@@ -9,7 +9,7 @@ You have one conversation with Legan. Ask it a question, give it work, or read w
 
 To answer you, Legan needs Claude Code on a Mac or a Linux computer that is on. See [When your computer is off](#when-your-computer-is-off).
 
-A workspace belongs to one account. No other account sees the conversation or the issues it makes.
+<When held="invitations">A workspace belongs to one account. No other account sees the conversation or the issues it makes.</When><When open="invitations">Only you can read your conversation with Legan. If Legan makes an issue from a mail or Telegram message, anyone who can open the issue can read the message text in it.</When>
 
 ## Where to find it
 
@@ -85,6 +85,8 @@ A note that comes before the morning message, or not long after its time, takes 
 - **Pause** stops notices for a while. In Telegram, send `/pause`, `/pause week` or `/pause off`.
 - **Time zone** sets the clock for all of these.
 
+If you have a hub, Legan also writes [when it goes off](/your-computer/hub#when-legan-writes-that-your-hub-is-off). You turn that off on the hub's page.
+
 If something on a private issue needs you, Legan only says "1 more in Legan". Open the app to see which one.
 
 ## What Legan can read
@@ -137,7 +139,7 @@ Copies in Telegram and in your mailbox stay too: delete those there. The files y
 Legan thinks with Claude Code on your own computer, and answers use your Claude plan, like other work. While the computer is off, your messages wait. Legan says what it is waiting for, and answers when the computer is back. If a message has waited more than a day, Legan first asks if you still want an answer.
 
 - **Claude Code only on Windows:** your messages wait in the same way. The conversation doesn't work on Windows yet.
-- **Only Codex:** each message becomes work instead of a chat answer. Codex does it if it is your default agent. If it isn't, the work waits for Claude Code. In Telegram, a message joins your newest issue while Legan works on it or waits for your answer. A forwarded message, a quote or a file waits for Claude Code. Legan tells you once a day that it needs Claude Code to talk with you.
+- **Only Codex:** each message becomes work instead of a chat answer. Codex does it if it is your default agent. If it isn't, the work waits for Claude Code. In Telegram, a message joins your newest issue while Legan works on it or waits for your answer. A forwarded message, a quote or a file waits for Claude Code, unless Codex is your default agent and [can do such work](/your-computer/what-runs-where#how-the-agent-is-limited). Legan tells you once a day that it needs Claude Code to talk with you.
 - **Only Grok Build:** each message becomes work instead of a chat answer. Grok Build does it if it is your default agent. If it isn't, the work waits, and Legan says what to do. In Telegram, a message joins your newest issue while Legan works on it or waits for your answer. A forwarded message, a quote or a file waits for Claude Code. Legan tells you once a day that it needs Claude Code to talk with you.
 
 <Callout tone="pending" title="Check what matters">

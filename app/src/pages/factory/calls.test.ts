@@ -69,3 +69,20 @@ test('spec history reads a page and its text, and restores either place with the
     ['POST', '/factory/specs/b%201/restore', { json: { ...input, revision: 2 } }],
   ])
 })
+
+test('canceling the picker stops the read even while waiting for the run id', async () => {
+  const sent: string[] = []
+  const controller = new AbortController()
+  const calls = createCalls(async <T>(method: string, path: string) => {
+    sent.push(`${method} ${path}`)
+    controller.abort()
+    return { id: 'read-1' } as T
+  })
+  await assert.rejects(calls.readIssue('github.com/a/b', '42', controller.signal))
+  assert.deepEqual(sent, ['POST /factory/github-issues', 'POST /runs/read-1/stop'])
+})
+
+test('a server that drops a chosen GitHub issue cannot report success', async () => {
+  const calls = createCalls(async <T>() => ({ workOrder: { id: 'saved', key: 'WO-9' } }) as T)
+  await assert.rejects(calls.createWorkOrder({ requestId: 'old', issueRun: 'read-1' }), /WO-9.*without.*GitHub issue/)
+})

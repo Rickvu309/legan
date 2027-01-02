@@ -9,6 +9,7 @@ dependencies:
   - app/src/lib/places
   - app/src/lib/remote
   - app/src/lib/undo
+  - app/src/lib/rights
   - app/src/lib/uploads
   - app/src/pages/assist/kit
   - app/src/shell

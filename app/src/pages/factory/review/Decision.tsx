@@ -1,9 +1,11 @@
 import { useEffect, useRef, type KeyboardEvent } from 'react'
 import type { WorkReview } from '../../../../../shared/index.ts'
 import { Button, Field, Icon, IconButton, Textarea } from '../../../design-system/index.ts'
+import { mayDeliver } from '../kit/mayDeliver.ts'
 import { ReasonButton } from '../kit/ReasonButton.tsx'
 import { StageMark } from '../kit/marks.tsx'
 import { onGitHub } from '../kit/repository.ts'
+import { GithubPicker } from './Github.tsx'
 import { useChoices } from './SpecChange.tsx'
 import { reviewPath } from './paths.ts'
 import { UNFINISHED, type ReviewState } from './useReview.ts'
@@ -54,16 +56,17 @@ function RequestStep({ review }: { review: ReviewState }) {
   const field = useRef<HTMLTextAreaElement>(null)
   useEffect(() => field.current?.focus({ preventScroll: true }), [])
   const sent = sentBack(verdictsOf(attempt.criteria, draft))
-  const missing = draft.change?.unfinished ? UNFINISHED : draft.note.trim() || review.unmet > 0 || draft.change ? null : 'Say what should change, or mark a criterion not met.'
+  const missing = draft.change?.unfinished ? UNFINISHED : draft.note.trim() || review.unmet > 0 || draft.change || review.github.pick ? null : review.changesOnly ? 'Write a note or choose an item from GitHub.' : 'Say what should change, or mark a criterion not met.'
   return (
     <form className="fac-rv-step" aria-label="Request changes" onKeyDown={onEscape(close)} onSubmit={event => {
       event.preventDefault()
       confirm()
     }}>
       <div className="fac-rv-step-fields">
-        <Field label="What should change?" description={sent ? `The agent also gets ${sent}. The pull request says all of it too.` : 'The agent reads this first on the next attempt. The pull request says it too.'}>
+        <Field label="What should change?" description={review.changesOnly ? 'Your note comes first and appears on the pull request. It’s optional if you choose GitHub items.' : sent ? `The agent also gets ${sent}. The pull request says all of it too.` : 'The agent reads this first on the next attempt. The pull request says it too.'}>
           <Textarea ref={field} bordered autoSize rows={2} maxLength={20_000} value={draft.note} onChange={event => set({ note: event.target.value })} />
         </Field>
+        {review.changesOnly && <GithubPicker github={review.github} />}
         <div className="fac-rv-extras"><Change review={review} /><Lesson review={review} /></div>
       </div>
       <Problem text={problem} />
@@ -106,10 +109,12 @@ function Decided({ review, leave }: { review: ReviewState; leave: () => void }) 
   const { order, attempt, latest, later, overtaken, decided, reopen } = review
   if (!decided) return null
   const accepted = decided.decision === 'accepted'
-  const go = !latest ? `Go to ${order.key}` : accepted ? (order.stage === 'accepted' && onGitHub(attempt.repository) ? 'Go to deliver' : `Go to ${order.key}`) : order.stage === 'changes_requested' ? `Go to build attempt ${attempt.n + 1}` : `Go to ${order.key}`
+  const go = !latest ? `Go to ${order.key}` : accepted ? (order.stage === 'accepted' && mayDeliver(attempt) && onGitHub(attempt.repository) ? 'Go to deliver' : `Go to ${order.key}`) : order.stage === 'changes_requested' ? `Go to build attempt ${attempt.n + 1}` : `Go to ${order.key}`
   return (
     <div className="fac-rv-decided">
       <DecidedHead decided={decided} overtaken={overtaken} />
+      {review.problem && <Problem text={review.problem} />}
+      {decided.githubCount && <p className="fac-rv-hint">You chose {decided.githubCount} GitHub {decided.githubCount === 1 ? 'item' : 'items'} for the next attempt.</p>}
       {decided.note && <p className="fac-rv-note">{decided.note}</p>}
       {accepted && decided.unproved.length > 0 && (
         <div className="fac-rv-unproved">
@@ -145,7 +150,7 @@ function Measured({ review, showChecks }: { review: ReviewState; showChecks: () 
 }
 
 export function Decision({ review, leave, showChecks }: { review: ReviewState; leave: () => void; showChecks: () => void }) {
-  const { order, attempt, newer, later, overtaken, decided, judging, draft, primary, problem, press, accept, request } = review
+  const { order, attempt, newer, later, overtaken, decided, judging, draft, primary, problem, press, accept, request, changesOnly } = review
   if (newer) {
     return (
       <div className="fac-rv-decided">
@@ -172,8 +177,8 @@ export function Decision({ review, leave, showChecks }: { review: ReviewState; l
       </div>
       <Problem text={problem} />
       <div className="fac-rv-acts">
-        <Button kind={primary === 'request' ? 'primary' : 'secondary'} onClick={request} {...(primary === 'request' && { kbd: 'Mod Enter' })}>Request changes</Button>
-        <Button kind={primary === 'accept' ? 'primary' : 'secondary'} onClick={accept} loading={press.busy} {...(primary === 'accept' && { kbd: 'Mod Enter' })}>Accept</Button>
+        <Button kind={changesOnly || primary === 'request' ? 'primary' : 'secondary'} onClick={request} {...((changesOnly || primary === 'request') && { kbd: 'Mod Enter' })}>Request changes</Button>
+        {!changesOnly && <Button kind={primary === 'accept' ? 'primary' : 'secondary'} onClick={accept} loading={press.busy} {...(primary === 'accept' && { kbd: 'Mod Enter' })}>Accept</Button>}
       </div>
     </div>
   )

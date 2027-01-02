@@ -4,9 +4,11 @@ import { test } from 'node:test'
 import type { WorkSpec } from '../../../../shared/index.ts'
 import { HttpError, type AccountId, type MachineId, type Tx } from '../../platform/index.ts'
 import { waitFor } from '../../platform/testing/index.ts'
+import { testSignIn } from '../identity/index.ts'
 import { LATEST_RUNNER_VERSION } from '../machines/index.ts'
 import type { StartInput } from './index.ts'
-import { CLAUDE, newAccount, setup } from './testing/setup.ts'
+import { changedNothing } from './testing/saved.ts'
+import { CLAUDE, setup } from './testing/setup.ts'
 
 const REPO = 'github.com/acme/app'
 const BUILDER = { version: LATEST_RUNNER_VERSION, commands: true, repos: [{ key: REPO, name: 'app', defaultBranch: 'main', host: 'github' }] }
@@ -18,7 +20,7 @@ const REFUSED = { code: 'connection_ended' }
 
 async function bench() {
   const s = await setup()
-  const accountId = newAccount()
+  const { accountId } = await testSignIn(s.app, s.platform)
   const desk = await s.pair(accountId, 'Desk')
   const claim = async () => (await s.poll(desk.token, [], [CLAUDE], BUILDER)).flatMap(c => (c.type === 'run' ? [c.run] : []))
   await claim()
@@ -29,6 +31,7 @@ async function bench() {
     return Object.fromEntries(await Promise.all(tables.map(async ({ name }) => [name, (await s.platform.db.query(`select to_jsonb(t) as row from "${name}" t order by to_jsonb(t)::text`)).rows] as const)))
   }
   const leavesNothing = async (act: () => Promise<unknown>) => {
+    await waitFor('the texts of all files', async () => !JSON.stringify(await stored()).includes('"text_status":"pending"'))
     const before = await stored()
     await assert.rejects(act(), REFUSED)
     assert.deepEqual(await stored(), before)
@@ -39,6 +42,7 @@ async function bench() {
     const [spec] = await claim()
     assert.equal(spec?.id, run.id)
     assert.equal((await s.report(desk.token, run.id, spec!.leaseToken, [{ seq: 1, type: 'question', text: 'Which floor?' }])).status, 200)
+    await changedNothing(s.platform.db, run.id)
     return run
   }
   return { ...s, accountId, desk, claim, account, leavesNothing, asks }
@@ -79,9 +83,9 @@ test('a refused answer leaves the question as it was, for a chat and for a build
   const chat = await s.asks({ sessionId: 'talk' })
   const work = await s.asks(build(s.accountId, s.desk.machineId, s.account))
   for (const run of [chat, work]) {
-    await s.leavesNothing(() => s.runs.answer(s.accountId, run.id, { text: 'The third', requestId: `answer-${run.id}` }, { still: ended }))
+    await s.leavesNothing(() => s.runs.answer(s.accountId, run.id, { startedBy: s.accountId, text: 'The third', requestId: `answer-${run.id}` }, { still: ended }))
     assert.equal((await s.runs.get(s.accountId, run.id))?.state, 'waiting_input')
-    const next = await s.runs.answer(s.accountId, run.id, { text: 'The third', requestId: `answer-${run.id}` }, { still: async () => {} })
+    const next = await s.runs.answer(s.accountId, run.id, { startedBy: s.accountId, text: 'The third', requestId: `answer-${run.id}` }, { still: async () => {} })
     assert.equal(next.sessionId, run.sessionId)
     assert.deepEqual((await s.claim()).map(({ id }) => id), [next.id])
   }
@@ -175,8 +179,8 @@ test('the check comes before every other statement of its transaction, so its lo
   const acts: Record<string, () => Promise<unknown>> = {
     'start a chat': async () => started = (await s.runs.start(s.accountId, { sessionId: 'talk', startedBy: s.accountId, message: 'Go', machineId: s.desk.machineId }, { still })).id,
     'start a build': () => s.runs.start(s.accountId, work, { still }),
-    'answer a chat': () => s.runs.answer(s.accountId, chat.id, { text: 'The third' }, { still }),
-    'answer a build': () => s.runs.answer(s.accountId, built.id, { text: 'The third' }, { still }),
+    'answer a chat': () => s.runs.answer(s.accountId, chat.id, { startedBy: s.accountId, text: 'The third' }, { still }),
+    'answer a build': () => s.runs.answer(s.accountId, built.id, { startedBy: s.accountId, text: 'The third' }, { still }),
     stop: () => s.runs.stop(s.accountId, started as typeof chat.id, { still }),
   }
   for (const [name, act] of Object.entries(acts)) {

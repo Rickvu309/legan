@@ -43,9 +43,10 @@ function doneForm(event, { at, place, job }) {
 }
 
 export const SMALLEST = {
-  started: ({ sessionId, model, read }) => some({ type: 'started', sessionId, model, read }),
+  started: ({ sessionId, model, read, toolsOff }) => some({ type: 'started', sessionId, model, read, toolsOff }),
   step: ({ id }) => ({ type: 'step', id, tool: 'Legan', label: NOT_SHOWN, detail: '' }),
   stepDone: ({ id, ok }) => ({ type: 'stepDone', id, ok }),
+  code: ({ how, from, why }) => some({ type: 'code', how, from, why }),
   text: ({ id }) => some({ type: 'text', id, text: NOT_SHOWN }),
   textDelta: ({ id }) => ({ type: 'textDelta', id, text: '' }),
   writeDelta: ({ id }) => ({ type: 'writeDelta', id, text: '' }),
@@ -207,7 +208,7 @@ export function shortened(event, where, limit = EVENT_BYTES) {
 
 export function smaller(event, { computer, place, job = false }) {
   const at = named(computer)
-  const form = { seq: event.seq, ...SMALLEST[event.type](event, { at, place, job }) }
+  const form = { seq: event.seq, ...SMALLEST[event.type](event, { at, place, job }), ...some({ messages: event.messages }) }
   return isDeepStrictEqual(form, JSON.parse(JSON.stringify(event))) ? null : form
 }
 

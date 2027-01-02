@@ -3,6 +3,7 @@ import { closeSync, openSync } from 'node:fs'
 import { createServer, request } from 'node:http'
 import { request as secureRequest } from 'node:https'
 import { BlockList, connect, createServer as createRelay, isIP } from 'node:net'
+import { closeResponse } from './close-response.mjs'
 
 export const HOSTS = ['cli-chat-proxy.grok.com']
 export const UNREACHED = 'Grok Build couldn’t reach its service from this computer. Check that the computer is connected to the internet, then try again. If it is, wait a few minutes first.'
@@ -88,7 +89,7 @@ const join = (one, other) => {
   }
 }
 
-export async function openGrokDoor({ folder, ports = [], serves = true, env = process.env, onSignInEnded = () => {}, onAsked, resolve = host => lookup(host, { all: true }), connectMs, reach }) {
+export async function openGrokDoor({ folder, ports = [], tools, serves = true, env = process.env, onSignInEnded = () => {}, onAsked, resolve = host => lookup(host, { all: true }), connectMs, reach }) {
   const proxies = new Map((serves ? HOSTS : []).map(host => [host, proxyFor(host, env)]))
   const onward = reach ?? (host => proxies.get(host) ? through(proxies.get(host), `${host}:${PORT}`, connectMs) : direct(host, resolve, connectMs))
   const held = new Set()
@@ -102,7 +103,7 @@ export async function openGrokDoor({ folder, ports = [], serves = true, env = pr
     socket.on('error', () => socket.destroy())
     socket.on('close', () => held.delete(socket))
   }
-  const door = createServer((_, response) => response.writeHead(403, { Connection: 'close' }).end())
+  const door = createServer((_, response) => closeResponse(response, 403))
   door.maxConnections = MOST_OPEN
   door.on('connection', hold)
   door.on('clientError', (_, socket) => socket.destroy())
@@ -151,7 +152,13 @@ export async function openGrokDoor({ folder, ports = [], serves = true, env = pr
       servers.push(relay)
       await listenAt(relay, place(`port-${local}`))
     }
-    return { port, trouble: () => trouble, close }
+    let toolsPort = null
+    if (tools) {
+      tools.on('connection', hold)
+      servers.push(tools)
+      toolsPort = (await listenAt(tools, place('tools'))).port ?? null
+    }
+    return { port, toolsPort, trouble: () => trouble, close }
   } catch (error) {
     close()
     throw error

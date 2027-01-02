@@ -207,7 +207,7 @@ test('two files whose names are one name on this computer: the second is counted
   assert.match(copyNote({ repository: 'a/b', ...seen }), /One file is missing, because this computer takes the name for the same as another file’s/)
 })
 
-test('a file whose name or path is too long for this computer is counted, the agent is told, and the other files are there', { skip: process.platform === 'win32' && 'Windows answers long names in its own way' }, async t => {
+test('a file whose name or path is too long for this computer is counted, the agent is told, and the other files are there', { skip: { win32: 'Windows answers long names in its own way', darwin: 'The repository of this test can’t be pushed on a Mac' }[process.platform] }, async t => {
   const b = bench(t)
   const blob = run(b.folder, 'rev-parse', 'HEAD:README.md')
   const names = ['notes/plan.md', `notes/${'ế'.repeat(200)}`, `${'f'.repeat(300)}/a.md`, `${'f'.repeat(300)}/b.md`, `${'deep/'.repeat(1000)}a.md`]
@@ -243,15 +243,16 @@ const many = (b, count, folders = 100) => {
   run(b.folder, 'push', '-q', 'origin', 'main')
 }
 
-test('a copy that is stopped halfway, or can’t write a file, has no write left running and leaves nothing', async t => {
+test('a copy that is stopped halfway, or can’t write a file, comes into the task folder only whole, has no write left running and leaves nothing', async t => {
   const b = bench(t)
   many(b, 1200)
-  const part = join(b.cwd, '.legan-repository/many')
+  const part = join(b.dir, '.legan-repository-task/many')
   const halfway = copying => eventually(() => existsSync(join(part, '0/0.md')), 'the first file of the copy', undefined, { during: copying, pause: immediate })
   const stop = new AbortController()
   const stopping = b.copy({ signal: stop.signal })
-  await halfway(stopping).finally(() => stop.abort())
+  await halfway(stopping).then(() => assert.deepEqual(readdirSync(b.cwd), [])).finally(() => stop.abort())
   await assert.rejects(stopping, { name: 'AbortError' })
+  assert.ok(!existsSync(join(part, '..')))
   assert.deepEqual(readdirSync(b.cwd), [])
   const failing = b.copy()
   await halfway(failing)

@@ -26,3 +26,8 @@
 .account-bar { display: flex; align-items: center; gap: var(--space-0-5); padding-bottom: var(--space-2); }
 .account-me { flex: 1; justify-content: flex-start; min-width: 0; padding-inline: var(--space-2); font-weight: var(--weight-regular); }
 .account-mark { display: inline-flex; }
+.side-head .side-title.btn { justify-content: flex-start; min-width: 0; padding-inline: var(--space-1-5); color: var(--heading); }
+.office-side { --hover-raised: var(--hover-control); --side-scrollbar: auto; --side-head-inset: 0; --side-head-gap: var(--space-1); }
+.office-pending { margin-left: auto; width: var(--space-2); height: var(--space-2); border-radius: var(--r-pill); background: var(--caption); opacity: .65; }
+.office-links { margin-top: auto; display: flex; flex-direction: column; align-items: flex-start; padding-block: var(--space-2); }
+.office-links .btn { width: var(--control-md); padding: 0; }

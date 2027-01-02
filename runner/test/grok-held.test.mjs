@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { watchAccounts } from '../accounts.mjs'
 import { grokUse } from '../grok-account.mjs'
+import { grokHome } from '../grok-home.mjs'
 import { calls } from './fake-agents.mjs'
 import { fakeGrok as account, named } from './fake-grok.mjs'
 import { eventually, sleep } from './harness.mjs'
@@ -18,8 +19,9 @@ const ENDED = 'Legan couldn’t check whether Grok Build still uses the same acc
 const FILES = `${FINISHED} its files weren’t sent to Legan. They are still on the computer it ran on. Check the sign-in there, then try again.`
 const document = word => `${FINISHED} the document wasn’t ${word}. The finished text stays on the computer it ran on until you try again. Check the sign-in there first.`
 
-async function holding(t, { prompt = '[signs-in-report]', given, ...spec } = {}) {
+async function holding(t, { prompt = '[signs-in-report]', given, before = () => {}, ...spec } = {}) {
   const ctx = await withGrok(t)
+  before(ctx)
   const plant = plan => account(join(ctx.dir, 'account'), plan)
   let falls = null
   const wall = async ({ file, args, env, folder }) => {
@@ -81,6 +83,20 @@ test('without any answer finished work ends after ten minutes, says what became 
     assert.deepEqual([type, reason, error, sent, took > LAST - 200], ['failed', 'account_unnamed', sentence, [], true], name)
     assert.equal(readFileSync(join(home.tasks, 'one', spec.prompt ? 'note.md' : 'report.md'), 'utf8'), '# Note\n', name)
   }
+})
+
+test('a question answered from a copy while the chat has new files says nothing about files when its account can’t be checked', UNIX, async t => {
+  const first = 'b5a0c2d4-0000-4000-8000-000000000001'
+  const before = ({ home }) => {
+    const chat = join(home.tasks, 'one')
+    mkdirSync(chat, { recursive: true })
+    const talk = join(grokHome(), 'conversations', first, 'sessions', encodeURIComponent(realpathSync(chat)), first)
+    mkdirSync(talk, { recursive: true, mode: 0o700 })
+    writeFileSync(join(talk, 'chat_history.jsonl'), '{"type":"user","content":"Hello","prompt_index":0}\n')
+  }
+  const { over } = await holding(t, { before, prompt: '[signs-in]', ask: 'fork', resumeSessionId: first })
+  const { type, reason, error, sent } = await over()
+  assert.deepEqual([type, reason, error, sent], ['failed', 'account_unnamed', ENDED, []])
 })
 
 test('a stop and the end of the runner end the wait at once and send nothing', UNIX, async t => {

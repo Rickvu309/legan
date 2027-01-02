@@ -8,7 +8,7 @@ const standIns = new Map([
   ['/design-system/index.ts', 'export const statusLabel = id => id, confirmDialog = async () => true, toast = () => {}'],
   ['/lib/router.ts', 'export const getRoute = () => ({ path: "" }), navigate = () => {}'],
   ['/lib/agent/agentTransport.ts', 'export const transport = {}'],
-  ['/lib/remote/index.ts', `export { ApiError } from '${new URL('../../lib/remote/api.ts', import.meta.url).href}'; export const remote = () => null, newRequestId = () => crypto.randomUUID(), api = () => { throw Error() }, flushDocument = () => null`],
+  ['/lib/remote/index.ts', `export { ApiError } from '${new URL('../../lib/remote/api.ts', import.meta.url).href}'; export const remote = () => null, flushDrafts = () => true, newRequestId = () => crypto.randomUUID(), api = () => { throw Error() }, flushDocument = () => null`],
   ['/workspace/documents/index.ts', 'export const flushOpenEdits = () => {}'],
   ['/workspace/documents/documentBlocks.ts', 'export const blockLines = () => []'],
   ['/assist/keptUploads.ts', 'export const fileGone = () => false, filesKey = key => key, putBackFiles = () => {}, savedFiles = () => []'],
@@ -148,5 +148,13 @@ test('waiting work goes to the computer picked for it, with the account it has',
   const chat = chatOn(null)
   update({ agentSessions: [{ ...chat, runs: [{ ...chat.runs[0]!, state: 'queued' }] }] } as unknown as Parameters<typeof update>[0])
   await runAgain('ses-old', 'claude/mark/one', 'office')
-  assert.deepEqual(taken.map(input => ({ ...input, requestId: null })), [{ requestId: null, pick: { source: 'claude/mark/one', machine: 'office' }, ifWaiting: true }])
+  assert.deepEqual(taken.map(input => ({ ...input, requestId: null })), [{ requestId: null, pick: { source: 'claude/mark/one', pickedAccount: true, machine: 'office' }, ifWaiting: true }])
+})
+
+test('a job that goes on elsewhere names the account of a hub that the page showed, and that the person pressed it', async t => {
+  const { taken, server } = oldPage(t)
+  server.refuses = false
+  update({ agentSessions: [chatOn(null)] } as unknown as Parameters<typeof update>[0])
+  await runAgain('ses-old', 'claude/hub/desk', null, 'deepseek')
+  assert.deepEqual(taken.map(input => (input as { pick?: unknown }).pick), [{ source: 'claude/hub/desk', pickedAccount: true, account: 'deepseek' }])
 })

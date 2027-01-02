@@ -1,4 +1,4 @@
-import type { AccountId, Db, Log, Tx } from '../../platform/index.ts'
+import type { AccountId, Db, Log, RunId, Tx } from '../../platform/index.ts'
 
 export const WORK_CHANNEL = 'runs_work'
 
@@ -8,6 +8,12 @@ export type Wake = {
   ready(): Promise<void>
   wait(accountId: AccountId, signal: AbortSignal): Waiter
   notify(tx: Tx, accountId: AccountId): Promise<void>
+}
+
+export const EVENTS_CHANNEL = 'runs_events'
+
+export async function tellRun(tx: Tx, run: RunId): Promise<void> {
+  await tx.query('select pg_notify($1, $2)', [EVENTS_CHANNEL, run])
 }
 
 export function createWake(db: Db, log: Log): Wake {

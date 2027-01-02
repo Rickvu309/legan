@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import type { WorkEvidence } from '../../../../../shared/index.ts'
 import { getState, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { standIn } from '../api.ts'
@@ -24,6 +25,10 @@ const story = (setup: () => string) => page(PATH, { setup, beforeEach: online })
 
 const clean = () => showReview({ attempts: [attempt(1, { evidence: textOnly() })] })
 const second = () => showReview({ attempts: [attempt(1, { review: 'rvw-1' }), attempt(2, { evidence: evidence({ checks: PASSED, branch: 'legan/wo-7-attempt-2' }) })], reviews: [review(1, 'changes_requested')] })
+const goesOn = (since: WorkEvidence['since']) => () => showReview({
+  attempts: [attempt(1, { review: 'rvw-1' }), attempt(2, { builtOn: { attempt: 1, how: 'commit' }, evidence: evidence({ checks: PASSED, branch: 'legan/wo-7-attempt-2', ...(since && { since }) }) })],
+  reviews: [review(1, 'changes_requested')],
+})
 const worst = () => {
   const { files, patch } = manyFiles(300)
   const path = showReview({ attempts: [attempt(1, {
@@ -87,6 +92,45 @@ export const SummaryOfSeveralLines: Story = {
 export const SummaryOfSeveralLinesDark: Story = { ...SummaryOfSeveralLines, name: 'A summary of several lines, dark', globals: { theme: 'dark' } }
 
 export const Second: Story = { ...story(second), name: 'Second attempt' }
+
+export const NewSince: Story = { ...story(goesOn({ patch: 'text-since', files: 2 })), name: 'What is new since attempt 1' }
+
+export const NewSinceChosen: Story = {
+  ...NewSince,
+  name: 'What is new since attempt 1, chosen',
+  play: async ({ canvasElement }) => {
+    const { c, decision } = await parts(canvasElement)
+    const changed = c.getByRole('region', { name: 'Changed files' })
+    const files = within(changed)
+    await expect(files.getByRole('radio', { name: 'All changes' })).toBeChecked()
+    await expect(await files.findByRole('heading', { name: '4 files changed' })).toBeVisible()
+    await waitFor(() => expect(files.getAllByText('New changes')).toHaveLength(2))
+    await userEvent.click(files.getByRole('radio', { name: 'New since attempt 1' }))
+    await expect(await files.findByRole('heading', { name: '2 files changed' })).toBeVisible()
+    await expect(files.getAllByRole('button', { expanded: true })).toHaveLength(2)
+    await expect(changed).toHaveTextContent('Accepting takes all changes, not only these.')
+    await expect(changed).not.toHaveTextContent('didn’t list this file')
+    for (const mark of files.getAllByText('New changes')) await expect(mark).not.toBeVisible()
+    await expect(decision.getByRole('button', { name: 'Accept' })).toBeVisible()
+  },
+}
+
+export const NewSinceCut: Story = {
+  ...story(goesOn({ patch: 'text-since', files: 40, cut: true })),
+  name: 'What is new was too large to send in full',
+  play: async ({ canvasElement }) => {
+    const { c } = await parts(canvasElement)
+    const files = within(c.getByRole('region', { name: 'Changed files' }))
+    await expect(await files.findByRole('heading', { name: '4 files changed' })).toBeVisible()
+    await userEvent.click(files.getByRole('radio', { name: 'New since attempt 1' }))
+    const notice = await files.findByText('The changes were too large to send in full. 2 of 40 files are shown here, the last one maybe not in full. The rest is on Studio Mac, in legan/wo-7-attempt-2.')
+    await expect(notice).toBeVisible()
+    await userEvent.click(files.getByRole('radio', { name: 'All changes' }))
+    await expect(files.queryByText('New changes')).toBeNull()
+    await userEvent.click(files.getByRole('radio', { name: 'New since attempt 1' }))
+    await expect(await files.findByText('The diff was cut after this, so this file’s change may go on.')).toBeVisible()
+  },
+}
 
 export const NoResult: Story = { ...story(() => showReview({ attempts: [attempt(1, { evidence: null, summary: null })] })), name: 'No result came back' }
 
@@ -244,6 +288,21 @@ export const SecondAt320: Story = {
   },
 }
 
+export const NewSinceAt320: Story = {
+  ...inFrame('pages-factory-review--new-since', 320, 'What is new since attempt 1 on a small phone'),
+  name: 'What is new since attempt 1, at 320',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-review--new-since', found => found.querySelector('.fac-rv-switch'))
+    const c = within(doc.body)
+    await userEvent.click(c.getByRole('radio', { name: 'Files' }))
+    await waitFor(() => expect(c.getByRole('radiogroup', { name: 'Changes shown' })).toBeVisible())
+    const group = c.getByRole('radiogroup', { name: 'Changes shown' })
+    await expect(inside(group, doc.body)).toBe(true)
+    for (const choice of within(group).getAllByRole('radio')) await expect(choice.scrollWidth, 'no choice is cut').toBeLessThanOrEqual(choice.clientWidth)
+    await expect(doc.documentElement.scrollWidth, 'the page never scrolls sideways').toBeLessThanOrEqual(320)
+  },
+}
+
 export const At390: Story = {
   ...inFrame('pages-factory-review--ordinary', 390, 'A review on a phone'),
   name: 'Ordinary at 390',
@@ -317,7 +376,15 @@ export const Keys: Story = {
     await userEvent.keyboard('{Control>}{Enter}{/Control}')
     const note = await decision.findByRole('textbox', { name: 'What should change?' })
     await waitFor(() => expect(note).toHaveFocus())
-    await userEvent.keyboard('Chỉ gửi một lần.{Control>}{Enter}{/Control}')
+    await userEvent.keyboard('Chỉ gửi một lần.')
+    const body = canvasElement.querySelector<HTMLElement>('.fac-rv-body')!
+    const root = within(canvasElement).getByRole('region', { name: 'Decision' }).closest('.fac-rv-root')
+    body.style.width = '390px'
+    await waitFor(() => expect(root).toHaveAttribute('data-side', 'judge'))
+    await expect(note).toHaveFocus()
+    await expect(note).toHaveValue('Chỉ gửi một lần.')
+    body.style.removeProperty('width')
+    await userEvent.keyboard('{Control>}{Enter}{/Control}')
     await waitFor(() => expect(getState().workReviews?.at(-1)?.note).toBe('Chỉ gửi một lần.'))
     await expect(getState().workReviews?.at(-1)?.criteria).toEqual([{ id: 'c1', verdict: 'unmet', note: 'Gửi hai lần.' }, { id: 'c2', verdict: 'met' }])
   },
@@ -591,3 +658,41 @@ export const LongChangeReason: Story = {
     await expect(remove.getBoundingClientRect().right).toBeLessThanOrEqual(canvasElement.clientWidth)
   },
 }
+
+function resolutionStory(empty: boolean, missing = false): Story {
+  return {
+    ...story(() => {
+      const resolution = { versions: 'versions', sides: [empty ? 'target' as const : 'both' as const], empty, target: 'main' }
+      const route = showReview({ attempts: [attempt(1, { onto: { number: 128, head: 'b'.repeat(40), resolve: true, target: 'main' }, evidence: evidence({ conflicts: ['server/schedule.ts'], resolution, checks: PASSED, files: empty ? [] : [{ path: 'server/schedule.ts', change: 'modified', added: 1, removed: 1 }], patch: 'resolution-patch' }) })] })
+      const target = 'schedule(reminder, zone)'
+      const result = empty ? target : 'schedule(reminder, delay, zone)'
+      storedTexts.put('versions', missing ? null : JSON.stringify([{ pull: 'schedule(reminder, delay)', target, result }]))
+      storedTexts.put('resolution-patch', empty ? '' : `diff --git a/server/schedule.ts b/server/schedule.ts
+--- a/server/schedule.ts
++++ b/server/schedule.ts
+@@ -1 +1 @@
+-${target}
++${result}
+`)
+      return route
+    }),
+    play: async ({ canvasElement }) => {
+      const { c } = await parts(canvasElement)
+      if (missing) await waitFor(() => expect(c.getByText('The review is incomplete. The conflict versions couldn’t be loaded.')).toBeVisible())
+      if (empty) await waitFor(() => expect(c.getByText('The pull request would change nothing')).toBeVisible())
+      await userEvent.click(await c.findByRole('button', { name: 'Compare the versions' }))
+      await waitFor(() => expect(c.getByText('Files that had conflicts')).toBeVisible())
+      if (missing) {
+        await waitFor(() => expect(c.getByText(/Couldn’t read the versions/)).toBeVisible())
+        return
+      }
+      await userEvent.click(await c.findByRole('button', { name: 'server/schedule.ts' }))
+      await waitFor(() => expect(c.getByText('schedule(reminder, delay)')).toBeVisible())
+      await waitFor(() => expect(c.getByText(empty ? /The result keeps main/ : 'schedule(reminder, delay, zone)', { selector: empty ? 'p' : 'pre' })).toBeVisible())
+    },
+  }
+}
+
+export const ResolvedConflicts: Story = resolutionStory(false)
+export const KeepsMain: Story = resolutionStory(true)
+export const MissingVersions: Story = resolutionStory(false, true)

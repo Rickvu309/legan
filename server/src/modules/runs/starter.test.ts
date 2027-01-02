@@ -2,14 +2,64 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorkSpec } from '../../../../shared/index.ts'
 import type { AccountId, HttpError, Tx } from '../../platform/index.ts'
-import { outboxMessages } from '../../platform/testing/index.ts'
+import { isOutboxClaim, outboxMessages } from '../../platform/testing/index.ts'
+import { testSignIn } from '../identity/index.ts'
+import { membersFor } from '../identity/testing/members.ts'
 import { setPollHold } from '../machines/index.ts'
 import { HUB_GUESTS_FROM } from '../machines/testing/install.ts'
-import type { StartInput } from './index.ts'
-import { AGENTS, MARK, OTHER, REPO, SHARED, account, bench, type Paired } from './testing/router.ts'
+import type { RunsHandle, StartInput } from './index.ts'
+import { AGENTS, MARK, OTHER, REPO, SHARED, account, bench, joined, joinedFactory, type Paired } from './testing/router.ts'
 import { newAccount } from './testing/setup.ts'
 
 type Bench = Awaited<ReturnType<typeof bench>>
+
+type NeedsPerson<F, Args extends unknown[]> = F extends (...args: Args) => unknown ? false : true
+type Id = Parameters<RunsHandle['answer']>[1]
+const required: {
+  start: NeedsPerson<RunsHandle['start'], [AccountId, { sessionId: string }]>
+  answer: NeedsPerson<RunsHandle['answer'], [AccountId, Id, { text: string }]>
+  rerun: NeedsPerson<RunsHandle['rerun'], [AccountId, Id, {}]>
+  resolve: NeedsPerson<RunsHandle['resolve'], [AccountId, { kind: 'chat' }]>
+} = { start: true, answer: true, rerun: true, resolve: true }
+
+for (const alone of [true, false]) {
+  test(`the named person resolves, starts, answers and retries work ${alone ? 'alone' : 'as a colleague'}`, async t => {
+    const s = await bench({ router: true })
+    const workspace = s.person.accountId
+    const person = alone ? workspace : newAccount()
+    const on = await s.computer('Desk', undefined, undefined, person)
+    const { db } = s.platform
+    const { tx, query } = db
+    let count = 0
+    const measure = (connection: Pick<Tx, 'query'>): Tx['query'] => (sql, params) => {
+      if (!isOutboxClaim(sql)) count++
+      return connection.query(sql, params)
+    }
+    db.query = measure({ query: query.bind(db) })
+    db.tx = run => tx.call(db, inner => run({ ...inner, query: measure(inner) })) as ReturnType<typeof run>
+    t.after(() => Object.assign(db, { tx, query }))
+    const check = async <T>(name: keyof typeof required, action: () => Promise<T>) => {
+      count = 0
+      const result = await action()
+      t.diagnostic(`${name} ${count} queries`)
+      return result
+    }
+    const pick = { source: SHARED, machine: on.machineId }
+    const preview = await check('resolve', () => s.runs.resolve(workspace, { kind: 'chat', pick }, { person }))
+    assert.equal(preview.chosen?.machine, on.machineId)
+    const start = await check('start', () => s.start({ startedBy: person, pick }))
+    const ask = async (id: string) => {
+      const [spec] = await s.claim(on)
+      assert.equal(spec?.id, id)
+      await s.finish(on, id, spec!.leaseToken, { type: 'question', text: 'Which floor?' })
+    }
+    await ask(start.id)
+    const next = await check('answer', () => s.runs.answer(workspace, start.id, { startedBy: person, text: 'Third' }))
+    await ask(next.id)
+    const retry = await check('rerun', () => s.runs.rerun(workspace, next.id, { startedBy: person }))
+    for (const run of [start, next, retry]) assert.ok(await s.runs.startedBy(workspace, run.id, person))
+  })
+}
 
 const notYours = (error: HttpError) => error.status === 403 && error.code === 'not_your_source'
 const theirsIn = (s: Bench, owner = newAccount(), accounts?: unknown[]) => s.computer('Theirs', accounts, undefined, owner)
@@ -96,8 +146,9 @@ for (const router of [true, false]) {
   test(`${named}: a delivery goes to the computer that built it when it belongs to the starter`, async () => {
     const s = await bench({ router })
     const desk = await s.computer('Desk')
-    const work = { sessionId: 'wo', machineId: desk.machineId, work: delivery }
-    await assert.rejects(s.start({ ...work, startedBy: newAccount() }), { code: 'machine_revoked' })
+    const person = await joinedFactory(s)
+    const work = { sessionId: 'wo', projectId: 'portal', machineId: desk.machineId, work: delivery }
+    await assert.rejects(s.start({ ...work, startedBy: person }), { code: 'machine_revoked' })
     const run = await s.start({ ...work, startedBy: s.person.accountId })
     assert.deepEqual((await s.claim(desk)).map(r => r.id), [run.id])
   })
@@ -133,7 +184,7 @@ test('a page that asks where work would run hears that it is not the person’s 
   const s = await bench()
   await s.computer('Mine')
   await theirsIn(s, undefined, [account('claude', OTHER)])
-  const { refused, chosen } = await s.runs.resolve(s.person.accountId, { kind: 'chat', pick: { source: `claude/mark/${OTHER}` } })
+  const { refused, chosen } = await s.runs.resolve(s.person.accountId, { kind: 'chat', pick: { source: `claude/mark/${OTHER}` } }, { person: s.person.accountId })
   assert.deepEqual([refused?.reason, chosen], ['not_your_source', null])
 })
 
@@ -197,7 +248,7 @@ test('a build that finds its repository only on somebody else’s computer never
   await theirsIn(s, undefined, [account('claude', OTHER)])
   await s.set({ machine: mine.machineId })
   await s.poll(mine, undefined, [], AGENTS, { repos: [] })
-  const looked = async () => (await s.runs.resolve(s.person.accountId, { kind: 'build', repository: REPO })).refused
+  const looked = async () => (await s.runs.resolve(s.person.accountId, { kind: 'build', repository: REPO }, { person: s.person.accountId })).refused
   assert.deepEqual([(await looked())?.reason, (await looked())?.machine], ['cannot_start', mine.machineId])
   const second = await s.pair(s.person.accountId, 'Second')
   await s.poll(second, [], [], [])
@@ -235,9 +286,9 @@ type Door = 'page' | 'build' | 'Factory chat'
 async function question(router: boolean, door: Door, own = false) {
   const s = await bench({ router })
   const mine = await s.computer('Mine')
-  const starter = own ? s.person.accountId : newAccount()
+  const starter = own ? s.person.accountId : door === 'page' ? newAccount() : await joinedFactory(s)
   const on = own ? mine : await theirsIn(s, starter, [account('claude', OTHER)])
-  const input: Partial<StartInput> = { startedBy: starter, agent: 'claude' }
+  const input: Partial<StartInput> = { startedBy: starter, agent: 'claude', ...(!own && door !== 'page' && { projectId: 'portal' }) }
   if (door === 'Factory chat') input.factory = { record: null }
   if (door === 'build') {
     const { id, source } = await s.keyOf(on, 'claude')
@@ -277,7 +328,7 @@ for (const router of [true, false]) {
     test(`${named}: the question waits for the person who started the work (${door})`, async () => {
       const { s, first } = await question(router, door)
       const sent = await s.post(`/api/runs/${first.id}/answer`, answer)
-      assert.deepEqual([sent.status, sent.body.error?.message], [403, onlyStarter])
+      assert.deepEqual([sent.status, sent.body.error?.message], door === 'page' ? [403, onlyStarter] : [404, 'Nothing is here.'])
       assert.deepEqual((await s.platform.db.query('select id, state from runs_runs')).rows, [{ id: first.id, state: 'waiting_input' }])
     })
 
@@ -344,23 +395,36 @@ const issueId = 'ISS-1'
 const noIssue = 'Only the person who started this work can try it again. You can send a new request instead.'
 const failed = { type: 'failed', error: 'Try later.' }
 
-test('an answer and “Try again” run on the computers and hubs of the person who sends them', async () => {
+test('only the workspace owner can start, answer and retry work through a hub', async () => {
   const open = new Set<string>()
   const s = await bench({ router: true, hub: { mode: 'list', accounts: open } })
   const { accountId } = s.person
   open.add(accountId)
-  const [created] = await s.records.mutate<string>(accountId, 'browser', [{ mutationId: 'create', collection: 'issues', id: issueId, op: 'put', data: { title: 'Plans' } }])
-  assert.equal(created?.status, 'applied')
-  const setup = async (name: string, mark: string) => {
-    const person = newAccount()
+  const created = await s.records.mutate<string>(accountId, 'browser', [
+    { mutationId: 'team', collection: 'teams', id: 'all', op: 'put', data: { name: 'All', access: 'open', members: [] } },
+    { mutationId: 'create', collection: 'issues', id: issueId, op: 'put', data: { title: 'Plans', team: 'all', project: null } },
+  ])
+  assert.deepEqual(created.map(result => result.status), ['applied', 'applied'])
+  const member = await testSignIn(s.app, s.platform)
+  assert.equal((await s.post('/api/auth/workspace', { name: 'Studio' })).status, 201)
+  const members = membersFor(s.platform.db, accountId)
+  await members.allowSeveral()
+  await members.join(member.accountId, 'Member')
+  const setup = async (person: AccountId, name: string, mark: string) => {
     const on = await s.pair(accountId, name, undefined, person)
     const uses = { name, mark, state: 'answers', forms: [{ form: 'anthropic', kind: 'key' }] }
     const poll = async () => (await s.poll(on, [], [], AGENTS, { version: HUB_GUESTS_FROM, hub: { rev: null, state: null, uses } })).flatMap(c => c.type === 'run' ? [c.run] : [])
     await poll()
     return { on, poll, mark, input: { startedBy: person, pick: { machine: on.machineId, source: `claude/hub/${mark}` } } }
   }
-  const starter = await setup('Desk', 'guest_anna')
-  const presser = await setup('Laptop', 'guest_bo')
+  const starter = await setup(accountId, 'Desk', 'guest_anna')
+  const presser = await setup(member.accountId, 'Laptop', 'guest_bo')
+  const headers = { ...member.headers, 'x-legan-workspace': accountId }
+  const resolve = await s.request('POST', '/api/runs/resolve', { headers, body: { kind: 'chat', pick: presser.input.pick } })
+  assert.equal((await resolve.json() as { refused: { reason: string } }).refused.reason, 'source_unknown')
+  const start = await s.request('POST', '/api/runs', { headers, body: { requestId: 'asked', sessionId: 'plan', message: 'Plan', pick: presser.input.pick } })
+  assert.equal(start.status, 422)
+  assert.deepEqual(await presser.poll(), [])
   const first = await s.start({ issueId, ...starter.input })
   const [asked] = await starter.poll()
   assert.equal(asked?.id, first.id)
@@ -405,15 +469,13 @@ test('an answer and “Try again” run on the computers and hubs of the person 
   await s.finish(starter.on, next.id, answered!.leaseToken, failed)
   const retry = await check(starter, () => s.runs.rerun(accountId, next.id, starter.input))
   assert.equal(retry.sessionId, first.sessionId)
+  const moved = await s.runs.rerun(accountId, retry.id, { ...starter.input, ifWaiting: true })
+  assert.equal(moved.id, retry.id)
   const [retried] = await starter.poll()
   assert.deepEqual([retried?.id, retried?.hub?.join], [retry.id, starter.mark])
   await s.finish(starter.on, retry.id, retried!.leaseToken, failed)
-  const fresh = await check(presser, () => s.runs.rerun(accountId, retry.id, presser.input))
-  assert.notEqual(fresh.sessionId, first.sessionId)
-  const moved = await check(presser, () => s.runs.rerun(accountId, fresh.id, { ...presser.input, ifWaiting: true }))
-  assert.equal(moved.id, fresh.id)
-  const [again] = await presser.poll()
-  assert.deepEqual([again?.id, again?.hub?.join], [fresh.id, presser.mark])
+  await assert.rejects(s.runs.rerun(accountId, retry.id, presser.input), { code: 'source_unknown' })
+  assert.deepEqual(await presser.poll(), [])
   const build = await s.start({
     ...starter.input, prompt: 'Build it.', machineId: starter.on.machineId,
     work: { action: 'build', order: 'wor_1', key: 'WO-1', attempt: 1, title: 'Add it', repository: REPO, branch: 'legan/wo-1', from: null, account: starter.input.pick.source, proxy: null },
@@ -426,14 +488,17 @@ test('an answer and “Try again” run on the computers and hubs of the person 
   assert.deepEqual([result?.id, result?.hub?.join], [continued.id, starter.mark])
 })
 
-async function atIssue(router: boolean) {
+async function atIssue(router: boolean, { isMember = false } = {}) {
   const s = await bench({ router })
   const { accountId } = s.person
-  const starter = newAccount()
+  const starter = isMember ? await joined(s) : newAccount()
   const mine = await s.computer('Mine')
   const theirs = await theirsIn(s, starter, [account('claude', OTHER)])
-  const [created] = await s.records.mutate<string>(accountId, 'browser', [{ mutationId: 'create', collection: 'issues', id: issueId, op: 'put', data: { title: 'Original plan' } }])
-  assert.equal(created?.status, 'applied')
+  const created = await s.records.mutate<string>(accountId, 'browser', [
+    { mutationId: 'team', collection: 'teams', id: 'all', op: 'put', data: { name: 'All', access: 'open', members: [] } },
+    { mutationId: 'create', collection: 'issues', id: issueId, op: 'put', data: { title: 'Original plan', team: 'all', project: null } },
+  ])
+  assert.deepEqual(created.map(result => result.status), ['applied', 'applied'])
   const start = (more: Partial<StartInput> = {}) => s.start({ issueId, startedBy: starter, sessionId: 'planning', ...more })
   const take = async (id: string) => {
     const [spec] = await s.claim(theirs)
@@ -484,7 +549,7 @@ for (const router of [true, false]) {
       }
       const before = await stored()
       const messages = await outboxMessages(s.platform)
-      await assert.rejects(s.runs.rerun(accountId, first.id, { requestId: 'tap:1', unlessMoved: true }), { status: 409, code })
+      await assert.rejects(s.runs.rerun(accountId, first.id, { startedBy: accountId, requestId: 'tap:1', unlessMoved: true }), { status: 409, code })
       assert.deepEqual(await stored(), before)
       assert.deepEqual(await outboxMessages(s.platform), messages)
     })
@@ -539,15 +604,17 @@ for (const router of [true, false]) {
   })
 
   test(`${named}: another person starts from the current issue in a conversation of their own`, async () => {
-    const { s, accountId, mine, theirs, start, take, press } = await atIssue(router)
+    const { s, accountId, mine, theirs, start, take, press } = await atIssue(router, { isMember: true })
     const doc = 'doc-orchard'
     const quotation = 'doc-river'
-    const file = await s.files.put(accountId, { name: 'cedar.txt', body: new TextEncoder().encode('Cedar figures'), source: 'channel' })
+    const file = await s.files.put(accountId, { name: 'cedar.txt', body: new TextEncoder().encode('Cedar figures'), source: 'upload', uploader: accountId })
     const rows = await s.records.mutate<string>(accountId, 'browser', [
-      { mutationId: 'orchard', collection: 'documents', id: doc, op: 'put', data: { title: 'Orchard figures', body: [] } },
-      { mutationId: 'river', collection: 'documents', id: quotation, op: 'put', data: { title: 'River notes', body: [] } },
+      { mutationId: 'orchard', collection: 'documents', id: doc, op: 'put', data: { title: 'Orchard figures', body: [], owner: accountId, visibility: 'Workspace' } },
+      { mutationId: 'river', collection: 'documents', id: quotation, op: 'put', data: { title: 'River notes', body: [], owner: accountId, visibility: 'Workspace' } },
+      { mutationId: 'timing', collection: 'issues', id: 'PLAN-7', op: 'put', data: { title: 'Timing', team: 'all', project: null } },
+      { mutationId: 'figures', collection: 'activity', id: 'figures', op: 'put', data: { issue: 'PLAN-7', kind: 'comment', who: accountId, text: 'See this', at: s.platform.clock.now().toISOString(), replies: [], attach: [{ fileId: file.id, path: 'cedar.txt', name: 'cedar.txt' }] } },
     ])
-    assert.deepEqual(rows.map(row => row.status), ['applied', 'applied'])
+    assert.deepEqual(rows.map(row => row.status), rows.map(() => 'applied'))
     const before = await start({ message: 'Plan the visit.' })
     const asked = await take(before.id)
     assert.equal((await s.report(theirs.token, before.id, asked.leaseToken, [{ seq: 1, type: 'started' }, { seq: 2, type: 'question', text: 'Which entrance?' }])).status, 200)
@@ -571,7 +638,7 @@ for (const router of [true, false]) {
     for (const id of [doc, quotation, 'PLAN-7']) assert.ok(given.includes(id), id)
     await s.finish(theirs, first.id, spec.leaseToken, failed)
     const changed = await s.records.mutate<string>(accountId, 'browser', [
-      { mutationId: 'project', collection: 'projects', id: 'p-new', op: 'put', data: { name: 'Autumn project' } },
+      { mutationId: 'project', collection: 'projects', id: 'p-new', op: 'put', data: { name: 'Autumn project', team: 'all', members: [] } },
       { mutationId: 'revise', collection: 'issues', id: issueId, op: 'patch', data: { title: 'Updated plan', project: 'p-new' } },
     ])
     assert.deepEqual(changed.map(row => row.status), ['applied', 'applied'])

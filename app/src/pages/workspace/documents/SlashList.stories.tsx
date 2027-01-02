@@ -24,7 +24,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 const ASK = 'Ask Legan to draft'
-const INSERTS = ['Heading 1', 'Heading 2', 'Heading 3', 'Bulleted list', 'Numbered list', 'Checklist', 'Quote', 'Code block', 'Callout', 'Table', 'Picture', 'Link an issue', 'Link a document']
+const INSERTS = ['Heading 1', 'Heading 2', 'Heading 3', 'Bulleted list', 'Numbered list', 'Checklist', 'Quote', 'Code block', 'Design preview', 'Callout', 'Table', 'Picture', 'Link an issue', 'Link a document']
 const PAGE = 'pages-slash-list--slash-page'
 
 const settle = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))

@@ -22,7 +22,7 @@ const holding = async () => {
   const build = (more: object = {}) => {
     const at = ++n
     s.platform.clock.advance(1)
-    return s.start({ sessionId: `wo-${at}`, machineId: laptop.machineId, work: { action: 'build', order: `wor_${at}`, key: `WO-${at}`, attempt: 1, title: 'Add it', repository: REPO, from: null, account: source, proxy: null, ...more } as WorkSpec })
+    return s.start({ sessionId: `wo-${at}`, machineId: laptop.machineId, prompt: 'Build it.', work: { action: 'build', order: `wor_${at}`, key: `WO-${at}`, attempt: 1, title: 'Add it', repository: REPO, from: null, account: source, proxy: null, ...more } as WorkSpec })
   }
   const held = new Set<string>()
   const asked: Asked[] = []
@@ -57,7 +57,7 @@ const workspaceBeside = async (s: Awaited<ReturnType<typeof holding>>) => {
   const other = await s.beside()
   const desk = await other.computer('Desk')
   const { id: source } = await other.keyOf(desk, 'claude')
-  const { id } = await other.start({ sessionId: 'wo-1', machineId: desk.machineId, work: { action: 'build', order: 'wor_1', key: 'WO-1', attempt: 1, title: 'Add it', repository: REPO, from: null, account: source, proxy: null } as WorkSpec })
+  const { id } = await other.start({ sessionId: 'wo-1', machineId: desk.machineId, prompt: 'Build it.', work: { action: 'build', order: 'wor_1', key: 'WO-1', attempt: 1, title: 'Add it', repository: REPO, from: null, account: source, proxy: null } as WorkSpec })
   const ids = async () => (await other.poll(desk)).flatMap(command => (command.type === 'run' ? [command.run.id] : []))
   return { other, id, ids }
 }
@@ -143,8 +143,8 @@ test('only builds are asked about, with the builds that stopped at the limit in 
   const waits = await s.build({ attempt: 3 })
   s.held.add(waits.id)
   await s.ids()
-  const waiting = [{ run: waits.id, order: 'wor_3', attempt: 3, account: s.source }]
-  assert.deepEqual(s.asked.at(-1), { waiting, limited: [{ run: limited.id, order: 'wor_1', attempt: 1, account: s.source, endedAt, resetsAt }] })
+  const waiting = [{ run: waits.id, order: 'wor_3', attempt: 3, account: s.source, model: null }]
+  assert.deepEqual(s.asked.at(-1), { waiting, limited: [{ run: limited.id, order: 'wor_1', attempt: 1, account: s.source, model: null, endedAt, resetsAt, window: 'five_hour' }] })
   s.platform.clock.advance(10 * 60_000)
   await s.ids()
   assert.deepEqual(s.asked.at(-1), { waiting, limited: [] })

@@ -335,7 +335,7 @@ test('trying again after the work failed gives the document as it is then', asyn
   const { run, spec } = await s.start()
   assert.equal(await s.send(spec, { type: 'failed', error: 'It broke.' }), 200)
   await s.edit('doc-rules', 'Open at eight on Monday.')
-  await s.runs.rerun(s.accountId, run.id)
+  await s.runs.rerun(s.accountId, run.id, { startedBy: s.accountId })
   const again = await s.claim()
   const given = await s.read(again, RULES)
   assert.match(given, /Open at eight on Monday\./)
@@ -442,11 +442,11 @@ for (const chosen of [true, false]) test(`work from the app that is tried again 
   assert.equal(await s.textOf('doc-rules'), AFTER)
 })
 
-for (const chosen of [true, false]) test(`the answer to a question of the work ${chosen ? 'keeps' : 'does not give'} the right to change the document`, async t => {
+for (const edited of [false, true]) for (const chosen of [true, false]) test(`the answer to a question of the work, ${edited ? 'also an edited message, ' : ''}${chosen ? 'keeps' : 'does not give'} the right to change the document`, async t => {
   const s = await setup(t)
   const { run, spec } = await s.start({ chosen: chosen ? ['doc-rules'] : [] })
   assert.equal(await s.send(spec, { type: 'question', text: 'From when?' }), 200)
-  const next = await s.post(`/${run.id}/answer`, { requestId: 'answer-1', text: 'From Monday' })
+  const next = await s.post(`/${run.id}/answer`, { requestId: 'answer-1', text: 'From Monday', ...(edited && { insteadOf: ['waited'] }) })
   if (!chosen) return unchanged(s, next.spec)
   await s.finish(next.spec, { [RULES]: nine(await s.read(next.spec, RULES)) })
   assert.equal(await s.textOf('doc-rules'), AFTER)
@@ -578,8 +578,10 @@ for (const [what, end, next] of [
   ['the work failed and the message holds text from someone else', (s, spec) => s.send(spec, FAILS), { quoted: [[0, 3]] }],
   ['the work failed and another person had started it', async (s, spec) => {
     await s.send(spec, FAILS)
-    await markRun(s.platform.db, spec.id, { startedBy: 'acc_another' })
-  }, {}],
+    const other = await testSignIn(s.app, s.platform)
+    await markRun(s.platform.db, spec.id, { startedBy: other.accountId })
+    await assert.rejects(s.runs.start(s.accountId, { startedBy: s.accountId, sessionId: 'ses-1', agent: 'claude', ...NEXT }), { status: 404, code: 'not_found' })
+  }, { sessionId: 'ses-2' }],
   ['the work failed and the message is about another issue', (s, spec) => s.send(spec, FAILS), { issueId: 'ISS-1' }],
   ['the work failed and the message brings the document along itself', (s, spec) => s.send(spec, FAILS), { sources: ['doc-rules'] }],
   ['the work failed and a new proposal was agreed to', (s, spec) => s.send(spec, FAILS), { chosen: [] }],
@@ -587,7 +589,7 @@ for (const [what, end, next] of [
   const s = await setup(t)
   await s.write('issues', 'ISS-1', 'put', { title: 'Open later' })
   await end(s, (await s.start()).spec)
-  const run = await s.runs.start(s.accountId, { sessionId: 'ses-1', agent: 'claude', ...NEXT, ...next })
+  const run = await s.runs.start(s.accountId, { startedBy: s.accountId, sessionId: 'ses-1', agent: 'claude', ...NEXT, ...next })
   assert.deepEqual(run.chosen, [])
 })
 
@@ -630,7 +632,7 @@ for (const [what, change] of [['closed to Legan', s => s.write('documents', 'doc
 test('of two messages at once after work that failed, one gets the right to change the document', async t => {
   const s = await setup(t)
   await s.send((await s.start()).spec, FAILS)
-  const both = await Promise.allSettled(['one', 'two'].map(requestId => s.runs.start(s.accountId, { sessionId: 'ses-1', requestId, agent: 'claude', ...NEXT })))
+  const both = await Promise.allSettled(['one', 'two'].map(requestId => s.runs.start(s.accountId, { startedBy: s.accountId, sessionId: 'ses-1', requestId, agent: 'claude', ...NEXT })))
   assert.deepEqual(both.flatMap(one => (one.status === 'fulfilled' ? one.value.chosen : [])), ['doc-rules'])
   assert.equal(both.filter(({ status }) => status === 'rejected').length, 1)
 })

@@ -46,6 +46,20 @@ test('the default agent and a saved setting count for the person they belong to,
   }
 })
 
+test('the default for sub-agents counts for exactly what a row of Router counts for', async t => {
+  codexByChoice(t)
+  const closed: Door = { openAgents: async () => () => false, agentClosed: () => ({ reason: 'agent_not_open', error: 'Not open.' }) as unknown as ReturnType<Door['agentClosed']> }
+  const values: unknown[] = [{ agent: 'codex' }, { agent: 'codex', source: 'codex/mark/written' }, { agent: 'claude' }, { source: 'codex/mark/written' }, { agent: 7 }, { on: true, not: ['codex'] }, 'codex', null, []]
+  const seen = new Set<string | null>()
+  for (const value of values) for (const person of [me, colleague]) for (const at of [door, closed]) {
+    const reason = async (settings: object): Promise<string | null> => (await asksFirst(nothing, { accountId: me, person, settings: { agent: 'claude', ...settings }, door: at }, 'codex', TAKEN))?.reason ?? null
+    const inRouter = await reason({ routes: { chat: value } })
+    assert.equal(await reason({ subagents: value }), inRouter, JSON.stringify([value, person === me, at === door]))
+    seen.add(inRouter)
+  }
+  assert.deepEqual([...seen].toSorted(), ['agent_not_chosen', 'agent_not_open', null])
+})
+
 test('settings of another shape count as no choice', async t => {
   codexByChoice(t)
   for (const settings of [null, undefined, 'codex', [], { agent: 7 }, { routes: 'codex' }, { routes: { chat: null, build: 'codex' } }]) assert.equal(await reasonOf(nothing, me, settings, TAKEN), 'agent_not_chosen')

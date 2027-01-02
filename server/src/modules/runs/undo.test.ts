@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentSession, Stored } from '../../../../shared/index.ts'
+import { testSignIn } from '../identity/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import type { Mutation } from '../workspace/index.ts'
 import { newAccount, setup } from './testing/setup.ts'
@@ -11,7 +12,7 @@ const CLI = '0a1b2c3d-0000-4000-8000-000000000001'
 
 async function chatting() {
   const s = await setup()
-  const accountId = newAccount()
+  const { accountId } = await testSignIn(s.app, s.platform)
   const { token } = await s.pair(accountId)
   let n = 0
   const browser = async (...changes: Omit<Mutation, 'mutationId'>[]) =>
@@ -111,7 +112,7 @@ test('what the browser sends for the server’s fields is never taken over, and 
   const s = await chatting()
   await s.answer(await s.ask('Which room?'), 'The large one.')
   const held = (await s.chat())!
-  const invented = { ...held, title: 'Rooms', activities: [{ id: 'x', type: 'response', body: 'Invented.' }], runs: [{ id: 'run_x', state: 'running' }], plan: [{ text: 'Invented' }], sessionId: 'someone-else', folder: '../elsewhere', documents: ['doc-x'] }
+  const invented = { ...held, title: 'Rooms', activities: [{ id: 'x', type: 'response', body: 'Invented.' }], runs: [{ id: 'run_x', state: 'running' }], plan: [{ text: 'Invented' }], sessionId: 'someone-else', folder: '../elsewhere', documents: ['doc-x'], wishes: ['wish_x'], talks: [{ id: 'ask-x', rev: 1 }] }
   await s.remove()
   const put = { mutationId: 'undo-invented', collection: 'agentSessions', id: SESSION, op: 'put' as const, data: invented }
   const [answer] = await s.records.mutate(s.accountId, 'browser', [put])
