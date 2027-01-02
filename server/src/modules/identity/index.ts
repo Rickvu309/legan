@@ -99,11 +99,13 @@ export type IdentityHandle = {
   isShared(tx: Queryable, accountId: AccountId): Promise<boolean>
   requireAccount(c: Context<Env>): Promise<AccountId>
   confirmedLately(c: Context<Env>): Promise<boolean>
+  workspacesOf(person: AccountId): Promise<{ id: AccountId; slug: string; name: string; role: Membership['role']; factory: boolean; old: string[] | null }[]>
   openAgents(reader: Reader, q?: Queryable): Promise<(agent: string) => boolean>
   agentClosed(agent: string): { reason: 'agent_not_open'; text: string }
-  canBeSeen(text: string): boolean
   requireReader(c: Context<Env>): Promise<Reader>
+  canBeSeen(text: string): boolean
   opensOwn(q: Queryable, reader: Reader): Promise<boolean>
+  isReaderIn(tx: Tx, reader: Reader, options?: { held: true }): Promise<boolean>
   membershipIn(tx: Tx, reader: Reader, options?: { forUpload: true }): Promise<Membership | null>
   workspaceToStore(tx: Tx, workspace: AccountId): Promise<AccountId | 'erased' | null>
   membersIn(tx: Tx, workspace: AccountId): Promise<{ person: AccountId; role: Membership['role']; sole: boolean }[]>
@@ -278,7 +280,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
   const factoryLost: Parameters<IdentityHandle['onFactoryLost']>[0][] = []
   const departed: Departure = {
     async beforeMembers(tx, workspace, person) {
-      for (const hooks of departing.toReversed()) await hooks.beforeMembers?.(tx, workspace, person)
+      for (const hooks of departing) await hooks.beforeMembers?.(tx, workspace, person)
     },
     async beforeLeaving(tx, workspace, person, rehearse) {
       const checks: Array<() => Promise<void>> = []
@@ -519,9 +521,8 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     return (await readerFor(db, await requireAccount(c), claimOf(c))).reader
   }
 
-  async function workspaces(c: Context<Env>) {
-    const person = await requireAccount(c)
-    const { rows } = await db.query<{ id: AccountId; slug: string; name: string; role: Membership['role']; factory: boolean; old: string[] | null }>(
+  async function workspacesOf(person: AccountId) {
+    return (await db.query<Awaited<ReturnType<IdentityHandle['workspacesOf']>>[number]>(
       `select w.account_id as id, w.slug, w.name, m.role, m.factory,
          case when w.account_id = $1 then array(
            select slug from identity_slugs where account_id = $1 and slug <> w.slug order by slug
@@ -530,8 +531,12 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
        join identity_workspaces w on w.account_id = m.account_id
        where m.person_id = $1 and m.role <> 'Guest' order by w.name, w.account_id`,
       [person],
-    )
-    const entries = rows.map(({ old, factory, ...fields }) => {
+    )).rows
+  }
+
+  async function workspaces(c: Context<Env>) {
+    const person = await requireAccount(c)
+    const entries = (await workspacesOf(person)).map(({ old, factory, ...fields }) => {
       const given = fields.role !== 'Owner' && hasFactory(platform.config.factoryMembersFor, fields.id, { role: fields.role, factory })
       const row = { ...fields, ...(given && { factory: true }) }
       return row.id === person ? { ...row, own: true, oldSlugs: old } : row
@@ -772,6 +777,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     },
     requireAccount,
     confirmedLately: confirmation.lately,
+    workspacesOf,
     async hasAutomaticName(q, person, name) {
       const [account] = (await q.query<{ email: string }>('select email from identity_accounts where id = $1', [person])).rows
       return !!account && automaticName(name, account.email)
@@ -780,8 +786,13 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       return !(await tx.query('select 1 from identity_accounts a left join identity_workspaces w on w.account_id = a.id where a.id = $1 and w.shared_at is null', [accountId])).rowCount
     },
     requireReader,
+    canBeSeen: text => VISIBLE.test(text),
     async opensOwn(q, { workspace, person }) {
       return isOpen(person, workspace, await placeOf(q, person, workspace))
+    },
+    async isReaderIn(tx, { workspace, person }, options) {
+      if (options?.held) await tx.query('select 1 from identity_members where account_id = $1 and person_id = $2 for share', [workspace, person])
+      return isOpen(person, workspace, await placeOf(tx, person, workspace))
     },
     async membershipIn(tx, { workspace, person }, options) {
       const { rows } = await tx.query<Omit<Membership, 'factory'> & { granted: boolean }>(
@@ -844,7 +855,6 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
         return result.rows.length === 1
       })
     },
-    canBeSeen: text => VISIBLE.test(text),
     agentClosed: agent => ({ reason: 'agent_not_open', text: `${nameOf(agent)} isn’t open to you yet. Choose another agent.` }),
     onWorkspaceCreated: fill => void fills.push(fill),
     async accountIds({ after = null, limit }) {

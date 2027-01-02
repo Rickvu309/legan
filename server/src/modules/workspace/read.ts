@@ -477,6 +477,18 @@ export async function readLastData(q: Queryable, accountId: AccountId, collectio
   return new Map(rows.map(({ id, data }) => [id, data]))
 }
 
+export async function readLastChanges(q: Queryable, accountId: AccountId, collection: string, ids: readonly string[]): Promise<ReadonlyMap<string, { at: Date; seq: number }>> {
+  if (!ids.length) return new Map()
+  const { rows } = await q.query<{ id: string; at: Date; seq: string }>(
+    `select asked.id, last.created_at as at, last.seq from unnest($2::text[]) as asked(id)
+     cross join lateral (
+       select created_at, seq from workspace_changes where account_id = $1 and collection = '${collection}' and id = asked.id order by seq desc limit 1
+     ) as last`,
+    [accountId, ids],
+  )
+  return new Map(rows.map(({ id, at, seq }) => [id, { at, seq: Number(seq) }]))
+}
+
 export const UNKNOWN_ORIGIN = 'unknown'
 
 async function hadPrivateIssue(q: Queryable, accountId: AccountId): Promise<boolean> {
@@ -685,9 +697,11 @@ export async function readClosedRefs<R extends Ref>(q: Queryable, accountId: Acc
     await readClosedDocuments(q, accountId, ids, deletions),
     await readGivenAgain(q, accountId, ids),
   ]
+  const lastAgain = new Map<string, number>()
+  for (const { id, at } of again) lastAgain.set(id, Math.max(at.getTime(), lastAgain.get(id) ?? -Infinity))
   const countDeleted = includeDeletedDocuments === true || (includeDeletedDocuments === 'ifAllDeleted' && !ids.some(id => deletions?.get(id) === false))
   return refs.flatMap(ref => {
-    const isOld = again.some(({ id, at }) => id === ref.id && ref.at < at)
+    const isOld = ref.at.getTime() < (lastAgain.get(ref.id) ?? -Infinity)
     const deleted = countDeleted && deletions?.get(ref.id) === true
     return isOld || deleted || (ref.id === UNKNOWN_ORIGIN && mayBePrivate) || issues.has(ref.id) || documents.has(ref.id) ? [{ ...ref, gone: isOld || deleted || gone.has(ref.id), again: isOld }] : []
   })
