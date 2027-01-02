@@ -347,11 +347,12 @@ test('app shell responses attach Link preload headers for scripts, styles and pr
 
 test('the app shell preloads only the chunks of the page it was asked for and never sends the route table', async () => {
   const table = {
-    routes: [['/team/:id/issues', 'issues-list'], ['/team/:id', 'org'], ['/issues', 'issues-list'], ['/settings/:section', 'settings']],
+    routes: [['/team/:id/issues', 'issues-list'], ['/team/:id', 'org'], ['/issues', 'issues-list'], ['/router', 'router'], ['/settings/:section', 'settings']],
     packs: {
       'issues-list': { scripts: ['issues-list-A1b2C3d4.js', 'Board-E5f6G7h8.js'], styles: ['issues-list-I9j0K1l2.css'] },
       org: { scripts: ['org-M3n4O5p6.js'], styles: [] },
-      settings: { scripts: ['settings-Q7r8S9t0.js', '../evil.js'], styles: [] },
+      router: { scripts: ['router-R1s2T3u4.js'], styles: ['router-V5w6X7y8.css'] },
+      settings: { scripts: ['settings-Q7r8S9t0.js', '../evil.js'], styles: ['settings-Z9a0B1c2.css'] },
     },
   }
   assets.bodies.set('/assets/app/', [
@@ -366,7 +367,8 @@ test('the app shell preloads only the chunks of the page it was asked for and ne
     '/acme/issues': [shell, '</assets/app/issues-list-A1b2C3d4.js>; rel=modulepreload; crossorigin', '</assets/app/Board-E5f6G7h8.js>; rel=modulepreload; crossorigin', '</assets/app/issues-list-I9j0K1l2.css>; rel=preload; as=style; crossorigin'],
     '/acme/team/mkt/issues?tab=all': [shell, '</assets/app/issues-list-A1b2C3d4.js>; rel=modulepreload; crossorigin', '</assets/app/Board-E5f6G7h8.js>; rel=modulepreload; crossorigin', '</assets/app/issues-list-I9j0K1l2.css>; rel=preload; as=style; crossorigin'],
     '/acme/team/mkt': [shell, '</assets/app/org-M3n4O5p6.js>; rel=modulepreload; crossorigin'],
-    '/acme/settings/labels': [shell, '</assets/app/settings-Q7r8S9t0.js>; rel=modulepreload; crossorigin'],
+    '/acme/router': [shell, '</assets/app/router-R1s2T3u4.js>; rel=modulepreload; crossorigin', '</assets/app/settings-Q7r8S9t0.js>; rel=modulepreload; crossorigin', '</assets/app/router-V5w6X7y8.css>; rel=preload; as=style; crossorigin', '</assets/app/settings-Z9a0B1c2.css>; rel=preload; as=style; crossorigin'],
+    '/acme/settings/labels': [shell, '</assets/app/settings-Q7r8S9t0.js>; rel=modulepreload; crossorigin', '</assets/app/settings-Z9a0B1c2.css>; rel=preload; as=style; crossorigin'],
     '/acme': [shell],
     '/acme/': [shell],
     '/acme/no/such/page': [shell],

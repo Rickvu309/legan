@@ -110,13 +110,29 @@ function backendHeaders(from, request, env, url) {
   return headers
 }
 
-async function lookup(request, env, url) {
+async function pickWorkspace(origin, headers, preferred) {
+  const res = await fetch(new URL('/api/auth/workspaces', origin), { headers, redirect: 'manual', signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS) })
+  if (res.status !== 200) return null
+  const body = await res.json()
+  if (!Array.isArray(body?.workspaces)) return null
+  if (!body.workspaces.length) return { workspace: null }
+  const found = (preferred && body.workspaces.find(w => w?.slug === preferred || (Array.isArray(w?.oldSlugs) && w.oldSlugs.includes(preferred))))
+    || body.workspaces.find(w => w?.own)
+    || body.workspaces[0]
+  return slugShaped(found?.slug) ? { workspace: { slug: found.slug, name: found.name } } : null
+}
+
+async function lookup(request, env, url, preferred = '') {
   if (!hasSession(request)) return null
   const origin = (env.BACKEND_ORIGIN || '').trim()
   if (!origin) return null
   const headers = backendHeaders({ accept: 'application/json', cookie: request.headers.get('cookie') }, request, env, url)
   try {
     const res = await fetch(new URL('/api/auth/session', origin), { headers, redirect: 'manual', signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS) })
+    if (res.status === 409) {
+      const body = await res.json()
+      return body?.error?.code === 'workspace_needed' ? await pickWorkspace(origin, headers, preferred) : null
+    }
     if (res.status !== 200) return null
     const body = await res.json()
     if (!body?.account) return null
@@ -326,7 +342,7 @@ async function appLogin(request, env, url, at, kind) {
   const asked = nextIn(params.get('next'), url.origin)
   const origin = asked && elsewhere(at, url.origin, new URL(asked, url).pathname)
   if (origin) return moveTo(origin, url, kind, '#')
-  const session = await lookup(request, env, url)
+  const session = await lookup(request, env, url, asked?.split('/')[1])
   if (session?.workspace) return leaveLogin(url, asked ? outOfApp(asked, session.workspace.slug) : homeOf(at, session.workspace.slug))
   if (request.method === 'GET' && !params.has('here')) return leaveLogin(url, withNext(HANDOVER + 'begin', asked))
   return loginPage(env, url, 'again')
@@ -336,14 +352,15 @@ async function login(request, env, url, at, kind) {
   if (at.app) return appLogin(request, env, url, at, kind)
   if (url.searchParams.has('mail')) return loginPage(env, url)
   const asked = nextIn(url.searchParams.get('next'), url.origin)
+  const preferred = asked?.split('/')[1]
   const place = at.hub && signInAt(url.searchParams.get('app'), asked?.split(/[?#]/)[0], env)
   if (place) {
-    if (url.searchParams.has('open') || (await lookup(request, env, url))?.workspace) return leaveLogin(place.origin, withNext(place.page, asked))
+    if (url.searchParams.has('open') || (await lookup(request, env, url, preferred))?.workspace) return leaveLogin(place.origin, withNext(place.page, asked))
     return loginPage(env, url)
   }
   const origin = asked && elsewhere(at, url.origin, new URL(asked, url).pathname)
   if (origin) return moveTo(origin, url, kind, '#')
-  const session = await lookup(request, env, url)
+  const session = await lookup(request, env, url, preferred)
   if (session?.workspace) return leaveLogin(url, asked ? outOfApp(asked, session.workspace.slug) : homeOf(at, session.workspace.slug))
   return loginPage(env, url)
 }
@@ -418,15 +435,19 @@ const fitsPattern = (pattern, path) => {
   return want.length === have.length && want.every((segment, i) => segment.startsWith(':') || segment === have[i])
 }
 
+const COMPANION_PACKS = { router: ['settings'] }
+
 function routeLinks({ routes, packs }, path) {
   if (path === '/') return ''
   const owner = routes.find(([pattern]) => fitsPattern(pattern, path))?.[1]
-  const files = owner && packs[owner]
-  if (!files) return ''
+  if (!owner || !packs[owner]) return ''
   const safe = name => typeof name === 'string' && /^[\w.-]+$/.test(name)
+  const needed = [owner, ...(COMPANION_PACKS[owner] || [])].map(name => packs[name]).filter(Boolean)
+  const scripts = [...new Set(needed.flatMap(files => (files.scripts || []).filter(safe)))]
+  const styles = [...new Set(needed.flatMap(files => (files.styles || []).filter(safe)))]
   return [
-    ...(files.scripts || []).filter(safe).map(name => `<${APP_ASSETS}${name}>; rel=modulepreload; crossorigin`),
-    ...(files.styles || []).filter(safe).map(name => `<${APP_ASSETS}${name}>; rel=preload; as=style; crossorigin`),
+    ...scripts.map(name => `<${APP_ASSETS}${name}>; rel=modulepreload; crossorigin`),
+    ...styles.map(name => `<${APP_ASSETS}${name}>; rel=preload; as=style; crossorigin`),
   ].join(', ')
 }
 

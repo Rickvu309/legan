@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { useMemo } from 'react'
 import type { Computer, HubPlan } from '../../../../../shared/index.ts'
 import { Button, EmptyState, Icon } from '../../../design-system/index.ts'
 import { actions } from '../../../shell/actions.ts'
@@ -10,7 +10,7 @@ import { useTailscale, useTailscaleBook } from '../tailscaleAsking.ts'
 import { blocksJoining } from '../tailscaleSignIn.ts'
 import { HubSignIn, signInLead, type SignInWay } from './HubSignIn.tsx'
 import type { TableDoes } from './HubTable.tsx'
-import { px } from './HubThings.tsx'
+import { Intro } from './HubThings.tsx'
 import { useKeepsFocus } from './keepsFocus.ts'
 import type { Next } from './nextStep.ts'
 import { askAgain, endPlan, useAsking, type Asking } from './planAsking.ts'
@@ -18,16 +18,7 @@ import { firstStepOf, othersLine, reasonOf } from './planFacts.ts'
 import { shapeOf, shortName, stepsOf, type Choice, type HubTable, type Step } from './tableFacts.ts'
 import { smallToChoose, smallToSignIn, type Room } from './tableLayout.ts'
 
-export function Intro({ title, follows, still, wide, width, children }: { title: string; follows?: string | null; still?: boolean; wide?: boolean; width?: number; children?: ReactNode }) {
-  const ref = useRef<HTMLHeadingElement>(null)
-  useEffect(() => { if (!still && document.activeElement === document.body) ref.current?.focus({ preventScroll: true }) }, [title, follows, still])
-  return (
-    <div className="hubt-intro" data-wide={wide || undefined} style={width === undefined ? undefined : { maxWidth: px(width) }}>
-      <h1 ref={ref} tabIndex={-1}>{title}</h1>
-      {children}
-    </div>
-  )
-}
+export { Intro }
 
 function StepRow({ step: { ok, name, says, act }, main, does, bringIn }: { step: Step; main: boolean; does: TableDoes; bringIn: (machine: string) => void }) {
   const keeps = useKeepsFocus<HTMLLIElement>()

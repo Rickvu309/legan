@@ -152,7 +152,7 @@ export function HubTable({ table, room, news, on, main, does, flows, lit: hovere
           {(!small || table.says.tone) && (table.says.tone ? <Dot tone={table.says.tone}>{time(table.says.text)}</Dot> : <span className="hubt-says">{table.says.text}</span>)}
         </div>
       </div>
-      {!small && <Caption x={tiles[0]!.x - 33 * tiles[0]!.k} y={caption} icon="server">{accounts.length ? `Kept on ${holder}, never in Legan` : `Keys stay on ${holder}, never in Legan`}</Caption>}
+      {!small && <Caption x={Math.min(tiles[0]!.x - 33 * tiles[0]!.k, width - 220)} y={caption} icon="server">{accounts.length ? `Kept on ${holder}, never in Legan` : `Keys stay on ${holder}, never in Legan`}</Caption>}
       <ul className="hubt-list" aria-label="AI accounts on the hub" data-accounts tabIndex={-1}>
         {accounts.map((account, i) => <Account key={account.id} account={account} lights={lights} spot={tiles[i]!} layout={layout} on={on} />)}
         <LastTile more={moreAccounts} spot={tiles.at(-1)!} layout={layout} does={does} />

@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Badge, Button, Icon, useDesignSystem } from '../../../design-system/index.ts'
 import type { Week } from './onWeek.ts'
 import { pictureBox, type Shape, type Slab as Place, type Spot } from './tableLayout.ts'
@@ -13,7 +13,10 @@ export const around = (width: number, height: number, up: number): CSSProperties
 
 function Picture({ name, shown }: { name: string; shown: boolean }) {
   const [loaded, setLoaded] = useState(false)
-  return <img src={PICTURES[`./pictures/${name}.webp`]} alt="" decoding="async" fetchPriority="low" draggable={false} data-shown={(shown && loaded) || undefined} onLoad={() => setLoaded(true)} />
+  const ready = (img: HTMLImageElement | null) => {
+    if (img?.complete && img.naturalWidth > 0) setLoaded(true)
+  }
+  return <img ref={ready} src={PICTURES[`./pictures/${name}.webp`]} alt="" decoding="async" draggable={false} data-shown={(shown && loaded) || undefined} onLoad={() => setLoaded(true)} />
 }
 
 export function Sprite({ shape, k, on = true }: { shape: Shape | 'tile'; k: number; on?: boolean }) {
@@ -30,11 +33,8 @@ export function Sprite({ shape, k, on = true }: { shape: Shape | 'tile'; k: numb
   )
 }
 
-const cutOut = ({ left, right, top, bottom }: Place, { width, height }: { width: number; height: number }): string =>
-  `inset(${px(top)} ${px(width - right)} ${px(height - bottom)} ${px(left)} round 34px / 22px)`
-
-export function Slab({ place, width, height }: { place: Place; width: number; height: number }) {
-  return <div className="hubt-slab" aria-hidden="true"><div style={{ clipPath: cutOut(place, { width, height }) }} /></div>
+export function Slab({ place: { left, right, top, bottom } }: { place: Place; width: number; height: number }) {
+  return <div className="hubt-slab" aria-hidden="true" style={{ left: px(left), top: px(top), width: px(right - left), height: px(bottom - top) }} />
 }
 
 export function Outline({ place: { left, right, top, bottom } }: { place: Place }) {
@@ -56,6 +56,17 @@ export const WeekStrip = ({ week: { boxes, dayEnds } }: { week: Week }) => (
     {boxes.map((on, i) => <i key={i} data-on={on || undefined} data-unknown={on === null || undefined} data-day={dayEnds[i] || undefined} />)}
   </span>
 )
+
+export function Intro({ title, follows, still, wide, width, children }: { title: string; follows?: string | null; still?: boolean; wide?: boolean; width?: number; children?: ReactNode }) {
+  const ref = useRef<HTMLHeadingElement>(null)
+  useEffect(() => { if (!still && document.activeElement === document.body) ref.current?.focus({ preventScroll: true }) }, [title, follows, still])
+  return (
+    <div className="hubt-intro" data-wide={wide || undefined} style={width === undefined ? undefined : { maxWidth: px(width) }}>
+      <h1 ref={ref} tabIndex={-1}>{title}</h1>
+      {children}
+    </div>
+  )
+}
 
 export function MoreComputers({ count, spot, drop, label, onOpen }: { count: number; spot: Spot; drop: number; label: number; onOpen: () => void }) {
   return (
