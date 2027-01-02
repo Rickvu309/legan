@@ -110,7 +110,7 @@ function deciderIn({ records, runs }: Sources, tx: Tx, grant: Grant) {
   const isChosen = projects !== 'all'
 
   async function lookAt({ issues, documents, projects: asked }: Record<Collection, readonly string[]>) {
-    const listed = isChosen ? [] : asked
+    const listed = isChosen ? projects : asked
     const isReadable = await records.openRunSources(tx, grant, [...new Set([...issues, ...documents, ...asked, ...listed])])
     const places = new Set(listed.filter(id => isReadable(id, 'projects')))
     const [privateIssues, privateDocuments] = [await records.closedIssues(workspace, issues, { tx }), await records.closedDocuments(workspace, documents, { tx })]

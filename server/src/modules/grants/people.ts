@@ -45,7 +45,7 @@ export const createPeople = ({ db, clock }: Pick<Platform, 'db' | 'clock'>): Peo
     return db.tx(async tx => {
       const { rowCount } = await tx.query(`select 1 from grants_grants g where ${OF_READER} and g.id = $3`, [workspace, person, id])
       if (rowCount) await endGrant(tx, id, clock.now())
-      return false
+      return rowCount > 0
     })
   },
 
