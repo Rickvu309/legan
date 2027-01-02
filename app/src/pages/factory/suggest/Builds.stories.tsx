@@ -343,10 +343,14 @@ export const TogetherStopped: Story = {
   ...open({ ...TOGETHER, subagent: 'stopped', state: 'stopped', withChat: true, change: () => {
     patch('workOrders', 'wor-11', { line: null })
     inState('stopped')()
+    patch('workOrders', 'wor-9', { stage: 'failed' })
   } }),
   name: 'After a stop the chat names the sub-agent and the builds that ended with it',
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByText('You stopped Legan, 1 sub-agent and 2 builds.')).toBeVisible()
+    const c = await blockIn(canvasElement)
+    await expect(c.getByText('Stopped')).toBeVisible()
+    await expect(c.queryByText('Building')).toBeNull()
   },
 }
 
