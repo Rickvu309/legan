@@ -5,8 +5,8 @@ import { available } from '../../lib/available.ts'
 import { api } from '../../lib/remote/index.ts'
 import { useTime } from '../../lib/presentation.ts'
 import { recentText, whenText } from '../../lib/when.ts'
-import { Badge, Button, Callout, SettingsCard, SettingsRow, SettingsSection, Spinner, Stack, toast } from '../../design-system/index.ts'
-import { confirmDialog } from './kit.tsx'
+import { Badge, Button, Callout, SettingsRow, SettingsSection, Spinner, Stack, toast } from '../../design-system/index.ts'
+import { Card, confirmDialog } from './kit.tsx'
 
 const HOUR = 3600000
 const RETRY = 'Check your connection, then try again.'
@@ -65,7 +65,7 @@ function SessionList({ load, sessions, onRetry, onLogOut, onLogOutOthers }: Sess
           <Stack gap={2} align="start">{RETRY}<Button size="sm" onClick={onRetry}>Try again</Button></Stack>
         </Callout>
       ) : (
-        <div ref={section} tabIndex={-1} className="s-sessions-list"><SettingsCard>
+        <div ref={section} tabIndex={-1} className="s-sessions-list"><Card>
           {load === 'loading' ? <Stack align="center" padding={6}><Spinner size="sm" label="Loading where you’re logged in" /></Stack>
             : sessions.toSorted(byUse).map(s => (
               <SettingsRow key={s.id} label={nameOf(s)}
@@ -73,7 +73,7 @@ function SessionList({ load, sessions, onRetry, onLogOut, onLogOutOthers }: Sess
                 control={s.current ? s.browser && <Badge>This browser</Badge>
                   : <Button aria-label={`Log out ${nameOf(s)}. ${loggedIn(s)}`} onClick={() => void askOne(s)}>Log out</Button>} />
             ))}
-        </SettingsCard></div>
+        </Card></div>
       )}
     </SettingsSection>
   )

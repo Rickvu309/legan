@@ -1,6 +1,6 @@
 import type { AgentSettings } from '../../../../shared/index.ts'
 import { useStore } from '../../lib/store.ts'
-import { available } from '../../lib/available.ts'
+import { available, officeOpen } from '../../lib/available.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { Toggle, Select, SettingsSection, SettingsCard, SettingsRow, Button, LeganLogo } from '../../design-system/index.ts'
 import { Page, Go, Val, MenuRow, Bar, setIn } from './kit.tsx'
@@ -24,10 +24,11 @@ export function Agents() {
   const plan = useStore(s => s.settings.billing.plan)
   const limit = (PLANS[plan] || PLANS.Team).drafts
   const set = (c: Partial<AgentSettings>) => setIn('agent', c)
-  const access = available('agentAccess')
+  const office = useStore(officeOpen)
+  const access = office && available('agentAccess')
   return (
-    <Page title={"AI & agents"} sub={available('reviews') ? 'Agents prepare private drafts. A person approves every send.' : undefined}>
-      <SettingsSection className="s-section" title="Installed agents">
+    <Page title={"AI & agents"} about="What agents may read and start when they work for you." sub={available('reviews') ? 'Agents prepare private drafts. A person approves every send.' : undefined}>
+      {office && <SettingsSection className="s-section" title="Installed agents">
         <SettingsCard flush>
           <SettingsRow href={access ? hrefTo('/settings/agents/legan') : undefined} icon={<LeganLogo size={16} />} label="Legan" description="Emails, summaries and project updates from linked items.">
             {access && <><Val>{a.enabled ? 'Enabled' : 'Paused'}</Val><Go /></>}
@@ -35,10 +36,10 @@ export function Agents() {
           {access && <MenuRow icon="people" label="Who can assign work" help={ASSIGNERS[a.assigners]} value={a.assigners} width={200}
             items={ASSIGNER_NAMES.map(v => ({ id: v, label: v, checked: a.assigners === v, onSelect: () => set({ assigners: v }) }))} />}
         </SettingsCard>
-      </SettingsSection>
+      </SettingsSection>}
       <OtherChatsSetting />
       <SubagentSettings />
-      {(access || available('usage')) && <SettingsSection className="s-section" title="Usage">
+      {(access || (office && available('usage'))) && <SettingsSection className="s-section" title="Usage">
         <SettingsCard flush>
           {available('usage') && <SettingsRow label="Drafts this month" description={`${a.draftsUsed} of ${limit} included in the ${plan} plan`}>
             <Bar value={(a.draftsUsed / limit) * 100} />
@@ -50,8 +51,8 @@ export function Agents() {
       </SettingsSection>}
       <SettingsSection className="s-section" title="Rules for every agent">
         <SettingsCard flush>
-          <SettingsRow href={available('security') ? hrefTo('/settings/security') : undefined} label="Read linked items" description="Only issues, documents and files linked to the work"><Val>{access ? a.sources : 'Linked only'}</Val></SettingsRow>
-          {available('reviews') && <SettingsRow label="Send email" description="For 50+ recipients, a second person checks the list first."><Val>{a.sendThrough === 'Drafts only' ? 'Drafts only' : 'Approval required'}</Val></SettingsRow>}
+          <SettingsRow href={available('security') ? hrefTo('/settings/security') : undefined} label="Read linked items" description={office ? 'Only issues, documents and files linked to the work' : 'Only documents and files linked to the work.'}><Val>{access ? a.sources : 'Linked only'}</Val></SettingsRow>
+          {office && available('reviews') && <SettingsRow label="Send email" description="For 50+ recipients, a second person checks the list first."><Val>{a.sendThrough === 'Drafts only' ? 'Drafts only' : 'Approval required'}</Val></SettingsRow>}
         </SettingsCard>
       </SettingsSection>
     </Page>

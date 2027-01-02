@@ -103,9 +103,11 @@ export function ImportPage() {
   const workspace = () => openDialog(close => <WorkspaceImport close={close} />)
   const cancel = () => { update({ importJob: null }); toast('Import canceled') }
   const running = job?.status === 'running'
+  const office = useStore(officeOpen)
+  const workspaceName = useStore(s => s.workspace.name)
 
   return (
-    <Page title="Import" sub={`Bring issues and documents into ${getState().workspace.name}. Imported issues stay private until you share them with Legan or add them to a project.`}>
+    <Page title="Import" about={`Bring tasks from a CSV file into ${workspaceName}. They wait as private issues until Office opens.`} sub={`Bring issues and documents into ${getState().workspace.name}. Imported issues stay private until you share them with Legan or add them to a project.`}>
       {job && (
         <SettingsSection className="s-section" title={running ? 'Import in progress' : 'Last import'}>
           <SettingsCard flush>
@@ -128,7 +130,7 @@ export function ImportPage() {
 
       <SettingsSection className="s-section" title="Import from">
         <SettingsCard flush>
-          <SettingsRow label="CSV file" description="Issues with title, owner, team and due date." style={fileError ? { paddingBottom: 0 } : undefined}>
+          <SettingsRow label="CSV file" description={office ? 'Issues with title, owner, team and due date.' : 'One task in each row, with its title, owner, team and due date.'} style={fileError ? { paddingBottom: 0 } : undefined}>
             <Button style={{ width: 100 }} disabled={running} aria-describedby={fileError ? 'import-file-error' : undefined} onClick={() => fileRef.current?.click()}>Choose file</Button>
           </SettingsRow>
           {fileError && (

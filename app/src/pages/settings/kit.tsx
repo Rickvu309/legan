@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useRef, useState, type ComponentProps, type ComponentType, type ReactNode, type Ref } from 'react'
 import type { Settings } from '../../../../shared/index.ts'
-import { ActionMenu, DataTable, SettingsPage, SettingsRow, Icon, Button, Menu, PrefixInput, confirmDialog as confirmWithDesignSystem, usePopover, toast } from '../../design-system/index.ts'
-import { update, getState } from '../../lib/store.ts'
+import { ActionMenu, DataTable, SettingsCard, SettingsPage, SettingsRow, Icon, Button, Menu, PrefixInput, confirmDialog as confirmWithDesignSystem, usePopover, toast } from '../../design-system/index.ts'
+import { officeOpen } from '../../lib/available.ts'
+import { update, getState, useStore } from '../../lib/store.ts'
 import { downloadText } from '../../lib/csv/csv.ts'
 import { hrefTo } from '../../lib/router.ts'
 import { docsUrl, type DocsPage } from '../../lib/docs/docs.ts'
@@ -33,19 +34,25 @@ export function download(name: string, text: string, type = 'text/csv') {
 }
 export { csvCell } from '../../lib/csv/csv.ts'
 
+export const LICENCES = '/assets/app/licences.txt'
+
 type Crumbs = { to: string; label: ReactNode; icon?: string; current?: string }
 
-type PageProps = { title?: ReactNode; sub?: ReactNode; docs?: DocsPage; icon?: ReactNode; crumbs?: Crumbs | undefined; actions?: ReactNode; children?: ReactNode }
+type PageProps = { title?: ReactNode; sub?: ReactNode; about?: ReactNode; docs?: DocsPage; icon?: ReactNode; crumbs?: Crumbs | undefined; actions?: ReactNode; children?: ReactNode }
 
 function LearnMore({ page }: { page: DocsPage }) {
   return <a className="s-learn" href={docsUrl(page)} target="_blank" rel="noreferrer">Learn more</a>
 }
 
-export function Page({ title, sub, docs, icon, crumbs, actions, children }: PageProps) {
-  const description = docs ? <>{sub}{sub ? ' ' : null}<LearnMore page={docs} /></> : sub
+export const Card = (props: ComponentProps<typeof SettingsCard>) => <SettingsCard flush={!useStore(officeOpen)} {...props} />
+
+export function Page({ title, sub, about, docs, icon, crumbs, actions, children }: PageProps) {
+  const office = useStore(officeOpen)
+  const says = office ? sub : about ?? sub
+  const description = docs ? <>{says}{says ? ' ' : null}<LearnMore page={docs} /></> : says
   return (
     <SettingsPage className="s-page" title={title || undefined} description={description ?? undefined}
-      icon={icon} actions={actions} above={crumbs && (
+      icon={icon} actions={actions} above={office && crumbs && (
         <a className="s-backlink" href={hrefTo(crumbs.to)}><Icon name="sBack" />{crumbs.label}</a>
       )}>
       {children}
