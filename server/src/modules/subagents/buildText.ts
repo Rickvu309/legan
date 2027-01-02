@@ -51,6 +51,7 @@ export function whyInLine(why: LineReason | null): string {
   if (why?.kind === 'refused') return `It waits in line. Legan couldn’t start it at the last try, and tries again by itself. The reason: ${quoted(why.text)}`
   if (why?.kind === 'merge') return 'It waits in line, because work that it needs is not merged yet. It starts by itself after that.'
   if (why?.kind === 'not_merged') return 'It waits in line for a work order that ended without a merge, so it does not start by itself. The person can build it anyway, or take it out of the line.'
+  if (why?.kind === 'unseen') return 'It waits in line. Legan can’t see whether work that it needs was merged, so it does not start by itself. If it was merged, the person can build it anyway.'
   if (why?.kind === 'reviews') return 'It waits in line, because results wait for the review of the person. It starts by itself after that.'
   return 'It waits in line.'
 }

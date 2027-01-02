@@ -67,7 +67,7 @@ function itemOf(row: BuildRow, attempt: Attempt | undefined, line: Line | undefi
   }
   const { press, why, leftBy } = line!
   const isRefused = why?.kind === 'refused'
-  const isStuck = isRefused || why?.kind === 'not_merged'
+  const isStuck = isRefused || why?.kind === 'not_merged' || why?.kind === 'unseen'
   const id = idOf({ press })
   if (isWaiting) return { ...item, attempt: null, run: null, isLive: true, dueAt: isStuck ? new Date(row.at.getTime() + CANT_START_MS) : null, progress: synthetic({ ...base, id }, { state: 'queued', goesOn: true, ...(isStuck && { cause: 'agent_not_ready' as const }), waits: whyInLine(why) }) }
   return { ...item, attempt: null, run: null, isLive: false, progress: synthetic({ ...base, id }, { state: isRefused ? 'failed' : 'stopped', endedAt: row.at, ...(isRefused ? { reason: 'work_refused', waits: refusedText(why.text) } : !row.stoppedBy && { waits: leftText(leftBy, row.startedBy) }) }) }

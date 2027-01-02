@@ -13,6 +13,7 @@ export type UnsentDoor = {
   send(result: TestResult): Promise<unknown>
   arrived(id: string): Promise<unknown>
   refused(one: Unsent): void
+  gone(result: TestResult): boolean
   later(fn: () => void, ms: number): () => void
 }
 
@@ -20,7 +21,7 @@ const PREFIX = 'factory:result-unsent:'
 export const TRY_AGAIN_MS = 10_000
 export const LONGEST_WAIT_MS = 300_000
 const FINAL: ReadonlySet<number> = new Set([400, 413, 422])
-const ONE_ONLY: ReadonlySet<number | string> = new Set([500, 'not_saved'])
+const ONE_ONLY: ReadonlySet<number | string> = new Set([500, 'not_saved', 'not_found'])
 const TROUBLES_IN_A_ROW = 3
 const FINAL_CODES: ReadonlySet<string> = new Set(['run_ended', 'run_archived', 'result_exists'])
 
@@ -111,12 +112,14 @@ export function createUnsent(door: UnsentDoor) {
         await door.send(result)
       } catch (error) {
         const { status, code, message } = answerOf(error)
-        if (ONE_ONLY.has(status) || ONE_ONLY.has(code)) {
-          held.add(result.id)
-          troubles.set(result.id, (troubles.get(result.id) ?? 0) + 1)
-          if (++row < TROUBLES_IN_A_ROW) continue
+        if (!FINAL.has(status) && !FINAL_CODES.has(code) && !(code === 'not_found' && door.gone(result))) {
+          if (ONE_ONLY.has(status) || ONE_ONLY.has(code)) {
+            held.add(result.id)
+            troubles.set(result.id, (troubles.get(result.id) ?? 0) + 1)
+            if (++row < TROUBLES_IN_A_ROW) continue
+          }
+          return waitLonger()
         }
-        if (!FINAL.has(status) && !FINAL_CODES.has(code)) return waitLonger()
         const refused = { code, message }
         door.keep(key, result.undoes ? '' : writtenIn({ result, refused }))
         door.refused({ key, result, refused })

@@ -18,7 +18,7 @@ export function SaveNote({ edits }: { edits: Edits }) {
   )
 }
 
-const FIELD: Record<string, string> = { title: 'title', body: 'text', criteria: 'acceptance criteria', requirements: 'linked requirements', outOfScope: 'part about what is out of scope', repository: 'repository', target: 'computer and account' }
+const FIELD: Record<string, string> = { title: 'title', body: 'text', criteria: 'acceptance criteria', requirements: 'linked requirements', outOfScope: 'part about what is out of scope', repository: 'repository', target: 'computer and account', preconditions: 'text under “Before you start”', also: 'second criterion', cases: 'test cases', workOrders: 'linked work orders', archivedAt: 'archive date', completedAt: 'end date', completedBy: 'name of who ended it' }
 
 const listed = new Intl.ListFormat('en', { type: 'conjunction' })
 

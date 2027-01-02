@@ -74,11 +74,18 @@ export function FeedbackRecord({ item: saved, themes, sources, onTheme, onDismis
 function FromRow({ value, onChange }: { value: string; onChange: (from: string) => void }) {
   const [text, setText] = useState(value)
   const before = useRef<string | null>(null)
-  useEffect(() => { if (before.current === null) setText(value) }, [value])
+  const sent = useRef(value)
+  useEffect(() => {
+    if (sent.current === value) return
+    sent.current = value
+    if (before.current !== null) before.current = value
+    setText(value)
+  }, [value])
   const cleaned = (typed: string) => oneLine(typed).slice(0, 320)
   const type = (typed: string) => {
     setText(typed)
-    if (cleaned(typed) !== value) onChange(cleaned(typed))
+    sent.current = cleaned(typed)
+    if (sent.current !== value) onChange(sent.current)
   }
   return (
     <div className="fb-prop">
