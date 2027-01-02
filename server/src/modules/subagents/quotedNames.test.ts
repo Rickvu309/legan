@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { AccountId, FileId, Queryable, RunId } from '../../platform/index.ts'
 import { createAi } from './ai.ts'
 import { asItWasText, checkedText, forThePerson, messagedAgainText, messagedText, startedText, waitsAgainText, waitsText, stoppedText, type Checked } from './answers.ts'
-import { buildText, checkedBuilds, refusedText, startedText as startedBuild, type BuildRead } from './buildText.ts'
+import { buildText, checkedBuilds, refusedText, startedText as startedBuild, whyInLine, type BuildRead } from './buildText.ts'
 import { computersText, whatItIs, type Choices } from './computersText.ts'
 import { oneLine, quoted, sameName, uniqueNames } from './names.ts'
 import { NotStarted } from './refused.ts'
@@ -79,6 +79,7 @@ const ONE: Record<string, (name: string) => string> = {
   'a computer that did not tell its models': name => refusedBy([computer(name, { agents: [choice({ models: [] })] })], { agent: 'codex', model: 'gpt-nine' }).split(', so')[0]!,
   'a model that is not known': model => refusedBy([computer('Studio', { agents: [choice({ models: [] })] })], { agent: 'codex', model }).split('whether it has')[1]!,
   'the reason why an order was not built': refusedText,
+  'the reason why an order still waits in line': text => whyInLine({ kind: 'refused', reason: 'no', text }),
   'the title of a build': title => builds({ title }),
   'the computer of a build': at => builds({ computer: at }),
   'the computer that a build moves to': movesTo => builds({ movesTo }),

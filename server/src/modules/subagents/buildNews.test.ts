@@ -111,6 +111,38 @@ test('an order that the line takes back tells the chat why, and the person’s o
   }
 })
 
+test('an order that could not be started at one try is told as one that still waits, and its result comes once', async () => {
+  const s = await inLine()
+  await s.post(`/factory/work-orders/${s.waits.id}/links`, { requestId: 'free', blockedBy: [] })
+  s.platform.clock.advance(10 * 60_000)
+  await s.look()
+  await s.look()
+  const [early, ...others] = await s.wakes(s.main)
+  assert.deepEqual(others, [])
+  const told = early!.prompt.split('About the builds')[1]!
+  assert.match(told, new RegExp(`${s.waits.key} can’t start yet\\. It waits in line\\. Legan couldn’t start it at the last try, and tries again by itself\\. The reason: “[^”]+”`))
+  assert.doesNotMatch(told, /was not built|failed|has ended/)
+  const res = await s.app.request(`/api/subagents/chats/${await s.sessionOf(s.main)}`, { headers: s.person.headers })
+  assert.deepEqual((await res.json() as { main: { builds: unknown[] } }).main.builds, [{ order: s.waits.id, attempt: null, line: 'waits', stops: true }])
+  const turn = await s.works(early!.id)
+  assert.match(await s.says(turn, 'check_builds'), /tries again by itself/)
+  await s.done(turn)
+  await s.later(60_000)
+  await s.built(s.waits)
+  assert.deepEqual((await s.wakes(s.main)).slice(1).map(({ prompt }) => /is built/.test(prompt)), [true])
+})
+
+test('an order whose building was closed is told once as not built, also while the order still shows its line', async () => {
+  const s = await inLine()
+  s.platform.mayBuild(s.me, false)
+  await s.later(60_000)
+  await s.later(60_000)
+  const prompts = (await s.wakes(s.main)).map(({ prompt }) => prompt.split('About the builds')[1]!)
+  assert.equal(prompts.length, 1)
+  assert.match(prompts[0]!, /was not built\. The reason: “/)
+  assert.doesNotMatch(prompts[0]!, /tries again/)
+})
+
 test('what a build that may not be read in this chat brought is not in it, and its end is', async () => {
   const s = await waiting()
   const spec = await s.specOf(s.order)
