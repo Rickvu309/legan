@@ -10,7 +10,7 @@
 @container (max-width: 560px) { :root[data-look="factory"] .crumb-parent { --crumb-parent-min: 0; } }
 .crumb-label { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
 .crumb-label > span:only-child { max-width: 100%; vertical-align: middle; }
-.crumb a.crumb-label { padding: var(--space-0-5) var(--space-1); margin: calc(-1 * var(--space-0-5)) calc(-1 * var(--space-1)); border-radius: var(--r-item); transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
+.crumb a.crumb-label { min-height: var(--control-sm); padding: var(--space-1-5) var(--space-1); margin: calc(-1 * var(--space-1-5)) calc(-1 * var(--space-1)); border-radius: var(--r-item); transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
 .crumb a:hover { color: var(--muted); background: var(--hover-control); transition-duration: var(--speed-highlight-in), var(--speed-highlight-in); }
 .crumb .sep { font-size: var(--crumb-mark, inherit); color: var(--crumb-ink, var(--muted)); }
 .crumb .sep::after { content: var(--crumb-separator, none); font-size: var(--text-sm); }
