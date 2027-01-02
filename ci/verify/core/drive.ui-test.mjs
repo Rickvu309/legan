@@ -18,7 +18,7 @@ const PAGE = `<!doctype html><html><head><title>Fake Legan</title></head><body>
 <main><h1>Notes</h1>
 <label>Title <input id="title"></label>
 <button id="save">Save version</button><button>Cancel</button><button id="run">Start run</button>
-<p id="said"></p></main>
+<p id="said"></p><a href="mailto:support@legan.app">support@legan.app</a></main>
 <script>
 document.getElementById('save').addEventListener('click', async () => {
   const title = document.getElementById('title').value
@@ -35,7 +35,7 @@ const TEAMS = `<!doctype html><html><head><title>Fake Legan</title><style>
 <main aria-label="Teams"><h1>Teams</h1>
 <button id="open">New team</button><button id="behind">Create team</button>
 <button>Archive</button><button>Archive</button>
-<p id="said"></p></main>
+<p id="said"></p><a href="mailto:support@legan.app">support@legan.app</a></main>
 <script>
 const said = text => { document.getElementById('said').textContent = text }
 document.getElementById('behind').addEventListener('click', () => said('The page button took it'))
@@ -96,7 +96,7 @@ main { padding: 24px }
 <section class="pane" aria-label="Pane"></section>
 <div class="spin" role="status" aria-label="Spinner"></div>
 <section class="calm" aria-label="Calm"></section>
-<section id="cards" aria-label="Cards"><div class="card" id="card"></div></section><p id="said"></p></main>
+<section id="cards" aria-label="Cards"><div class="card" id="card"></div></section><p id="said"></p><a href="mailto:support@legan.app">support@legan.app</a></main>
 <script>
 const said = text => { document.getElementById('said').textContent = text }
 document.getElementById('note').addEventListener('click', () => said('Noted'))
@@ -114,7 +114,7 @@ document.getElementById('close').addEventListener('click', () => {
 
 const NET = `<!doctype html><html><head><title>Fake Legan</title></head><body>
 <main><h1>Net</h1><label>Title <input id="title"></label><button id="save">Save version</button>
-<p id="line"></p><p id="wide"></p><p id="said"></p></main>
+<p id="line"></p><p id="wide"></p><p id="said"></p><a href="mailto:support@legan.app">support@legan.app</a></main>
 <script>
 const show = (id, text) => { document.getElementById(id).textContent = text }
 const line = () => show('line', navigator.onLine ? 'Connected' : 'Disconnected')
@@ -137,7 +137,7 @@ main { padding: 24px; min-height: 1400px }
 </style></head><body>
 <main aria-label="Annotate"><div role="toolbar" aria-label="View"><button>Filter</button><button>Display</button><button>Sort</button><button>Group</button></div>
 <label>Title <input id="title"></label> <button id="open">Open</button>
-<p id="said"></p></main>
+<p id="said"></p><a href="mailto:support@legan.app">support@legan.app</a></main>
 <script>
 const state = () => JSON.stringify({ focus: document.activeElement && document.activeElement.id, x: scrollX, y: scrollY, boxes: [...document.querySelectorAll('button, input, label')].map(b => JSON.stringify(b.getBoundingClientRect())) })
 let before = null
@@ -224,7 +224,10 @@ test('the live form drives a site with the cookie from a file, and never prints 
   assert.ok(results.every(r => r.ok))
   assert.ok(results.find(r => r.step === 'click button Save version').calls.includes('POST /api/notes 201'))
   assert.ok(existsSync(join(dir, '01-saved.png')) && existsSync(join(dir, '01-saved.aria.txt')))
-  assert.match(readFileSync(join(dir, '01-saved.aria.txt'), 'utf8'), /button "Save version"/)
+  const aria = readFileSync(join(dir, '01-saved.aria.txt'), 'utf8')
+  assert.match(aria, /button "Save version"/)
+  assert.match(aria, /link "\[support email\]"/)
+  assert.doesNotMatch(aria, /support@legan\.app/)
   assert.doesNotMatch(done.text, new RegExp(SECRET))
   for (const file of filesUnder(out).filter(f => !f.includes('cookie'))) assert.doesNotMatch(readFileSync(file).toString('latin1'), new RegExp(SECRET), file)
 })
