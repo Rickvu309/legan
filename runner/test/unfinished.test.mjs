@@ -75,7 +75,7 @@ for (const [what, happens] of Object.entries(NOT_STARTED)) test(`a build that ${
   assert.deepEqual([b.backend.unfinished.asked.filter(one => one.why).length, b.refs()], [1, []])
 })
 
-test('only a build whose agent never started says so without looking, also when it is given out again', async t => {
+test('only a build whose agent never started says so without looking, also when it is given out again', LIMITED, async t => {
   const b = await builder(t)
   const { folder } = repository(b.dir, 'given')
   const head = commit(folder, { 'half.js': 'x' }, 'built')
