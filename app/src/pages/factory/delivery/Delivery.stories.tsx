@@ -731,18 +731,29 @@ export const ChecksFailedAt320: Story = {
 }
 
 const failedUpdate = (lost: boolean): Story => ({
-  ...at({ stage: 'delivery_failed', onto: { number: 128, head: HEAD }, delivery: { state: 'failed', reason: 'pull_request_closed', pullRequest: pullRequest({ state: lost ? 'open' : 'closed', ...(lost && { lost: true }), branch: 'legan/wo-1-attempt-1', pushed: 'e'.repeat(40) }), endedAt: ago(5) } }),
+  ...at({ stage: lost ? 'delivery_failed' : 'closed', onto: { number: 128, head: HEAD }, delivery: { state: 'failed', reason: 'pull_request_closed', pullRequest: pullRequest({ state: lost ? 'open' : 'closed', ...(lost && { lost: true }), branch: 'legan/wo-1-attempt-1', pushed: 'e'.repeat(40) }), endedAt: ago(5) } }),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     await expect(await canvas.findByRole('button', { name: 'Check GitHub' })).toBeVisible()
     await expect(canvas.queryByRole('button', { name: 'Deliver again' })).toBeNull()
     await expect(within(await section(canvasElement)).getByText('legan/wo-1-attempt-1')).toBeVisible()
     if (lost) await expect(canvas.getByText(/Restore commit eeeeeee/)).toBeVisible()
+    else await expect(canvas.getByRole('button', { name: 'Build again' })).toBeVisible()
   },
 })
 
 export const ClosedDuringUpdate = failedUpdate(false)
 export const LostDuringUpdate = failedUpdate(true)
+
+export const ClosedBeforeUpdate: Story = {
+  ...at({ stage: 'closed', onto: { number: 128, head: HEAD }, delivery: { attempt: 'wor-1:1', state: 'delivered', pullRequest: pullRequest({ state: 'closed' }), endedAt: ago(5) } }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByRole('button', { name: 'Build again' })).toBeVisible()
+    await expect(canvas.queryByRole('button', { name: 'Update pull request' })).toBeNull()
+    await expect(canvas.getByText('Closed without a merge', { selector: '.callout-title' })).toBeVisible()
+  },
+}
 
 export const MergedBeforeUpdate: Story = {
   ...at({ stage: 'delivered', onto: { number: 128, head: HEAD }, delivery: { attempt: 'wor-1:1', state: 'delivered', pullRequest: pullRequest({ state: 'merged' }), endedAt: ago(5) } }),

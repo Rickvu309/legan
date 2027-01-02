@@ -234,7 +234,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     const knownPull = lastDelivery?.pullRequest ?? null
     if (followsPull(knownPull, lastDelivery, latestAttempt) && knownPull?.state === 'merged') throw new HttpError(409, 'work_order_delivered', `Pull request #${knownPull.number} was merged. Make a new work order for more changes.`)
     const pull = followOnto(knownPull, lastDelivery, latestAttempt)
-    const resolving = asked.resolve || order.continuesResolution
+    const resolving = asked.resolve || (order.continuesResolution && (asked.moves || knownPull?.state !== 'closed'))
     if (resolving && !pull) throw new HttpError(409, 'pull_request_closed', 'Open the pull request again before resolving conflicts.')
     const onto = pull && { ...pull, ...(resolving && { resolve: true as const }) }
     if (asked.moves && resolving && (!latestAttempt?.onto?.resolve || !knownPull || !startsOn(latestAttempt.onto, knownPull))) throw new HttpError(409, 'pull_request_moved', 'The pull request changed. Build again to keep its new commits.')
