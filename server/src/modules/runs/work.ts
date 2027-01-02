@@ -132,10 +132,11 @@ const pagePictures = z.object({ path: z.string().max(4096), wide: pageShots, pho
 
 const pageWords = (max: number) => z.string().transform(text => shortened(text, max)).pipe(z.string().min(1)).optional().catch(undefined)
 
-const pages = z.union([
-  z.object({ shown: z.array(pagePictures).min(1).max(10), more: leftCount, used: pageWords(200) }).transform(({ shown, more, used }) => ({ shown, ...(more && { more }), ...(used && { used }) })),
-  z.object({ none: z.enum(['no_page', 'no_browser', 'no_mac_browser', 'no_sandbox', 'not_here', 'not_served', 'same', 'failed']), used: pageWords(200), said: pageWords(300) }).transform(({ none, used, said }) => ({ none, ...(used && { used }), ...(said && { said }) })),
-])
+const shownPages = z.object({ shown: z.array(pagePictures).min(1).max(10), more: leftCount, used: pageWords(200) }).transform(({ shown, more, used }) => ({ shown, ...(more && { more }), ...(used && { used }) }))
+
+const noPages = z.object({ none: z.enum(['no_page', 'no_browser', 'no_mac_browser', 'no_sandbox', 'not_here', 'not_served', 'same', 'failed']), used: pageWords(200), said: pageWords(300) }).transform(({ none, used, said }) => ({ none, ...(used && { used }), ...(said && { said }) }))
+
+const pages = z.union([shownPages, noPages])
 
 const filesOf = (found: WorkPages | undefined) => found && 'shown' in found ? found.shown.flatMap(({ wide, phone }) => [wide.before, wide.after, phone.before, phone.after]).flatMap(shot => shot ? [shot.file] : []) : []
 
