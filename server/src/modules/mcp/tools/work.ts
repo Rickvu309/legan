@@ -33,7 +33,7 @@ const toolsFor = ({ targets, identity: { canBeSeen }, runs: { chats: { messageLi
   }
   const start: WriteTool<typeof startInput> = {
     ...labels, name: 'start_work', title: 'Start work', destructive: false, input: startInput, answer: tells('start'),
-    words: `Start or find the thread of one issue.${builds ? ' Or build a work order, queuing batches by project. Builds write code.' : ''} Uses personal settings. Give agent with model or computer (id or name).`,
+    words: `Start or find the thread of one issue, for answers and documents. It has no repository and opens no pull request.${builds ? ' For code, build a work order: plan it first with save_record. Batches queue by project.' : ''} Uses personal settings. Give agent with model or computer (id or name).`,
     write: ({ kind: asked, ids, agent = null, model = null, computer = null }, call) => targetOf(asked).start({ ids, agent, model, computer }, call),
   }
 
