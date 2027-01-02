@@ -118,6 +118,27 @@ export const WithoutBlueprint: Story = {
   },
 }
 
+export const EmptyTitleSaysSo: Story = {
+  ...page(LIST),
+  name: 'An empty title moves to the title and says what is missing',
+  play: async ({ canvasElement }) => {
+    const dialog = await open(canvasElement)
+    const title = dialog.getByRole('textbox', { name: 'Work order title' })
+    await userEvent.click(dialog.getByRole('button', { name: 'Create work order' }))
+    await expect(title).toHaveFocus()
+    await expect(title).toHaveAttribute('aria-invalid', 'true')
+    await expect(dialog.getByText('Give it a title.')).toBeVisible()
+    await expect(title).toHaveAccessibleDescription('Give it a title.')
+    await expect(dialog.getByRole('button', { name: 'Create work order' })).toBeEnabled()
+    await userEvent.type(title, 'Say when')
+    await expect(title).not.toHaveAttribute('aria-invalid')
+    await expect(dialog.queryByText('Give it a title.')).toBeNull()
+    await userEvent.clear(title)
+    await userEvent.keyboard('{Control>}{Enter}{/Control}')
+    await expect(title).toHaveAccessibleDescription('Give it a title.')
+  },
+}
+
 export const DraftLosesWhatIsGone: Story = {
   ...page(LIST),
   name: 'A kept draft drops a phase and a parent that are gone',

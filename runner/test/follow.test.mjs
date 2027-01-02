@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { deliver } from '../deliver.mjs'
 import { invalidJob } from '../work.mjs'
 import { FIX, SLOW_BUILD, UNIX, builder, plainly } from './builder.mjs'
+import { fakeAgent } from './fake-agents.mjs'
 import { fakeGitHub } from './fake-github.mjs'
 import { commit, repository, run } from './git-fixture.mjs'
 import { eventually, setup } from './harness.mjs'
@@ -112,6 +113,61 @@ test('a head other than the one the person saw is refused before an agent starts
   assert.equal(run(b.folder, 'for-each-ref', 'refs/heads/legan'), '')
 })
 
+const SEEN = `fs.appendFileSync('../../../agent-runs', 'x'); ${ADD}`
+const agentRan = b => existsSync(join(b.home.home, 'agent-runs'))
+
+for (const state of ['CLOSED', 'MERGED']) for (const carried of [false, true]) test(`a ${state} pull stops a follow-up build ${carried ? 'that goes on from an earlier attempt ' : ''}before the agent starts`, UNIX, async t => {
+  const { b, head, hub } = await pulled(t)
+  const onto = { number: 1, head }
+  const from = carried ? (await b.last(b.order(ADD, { onto }), SLOW_BUILD)).evidence.head : null
+  hub.set(({ prs }) => ({ prs: prs.map(pr => ({ ...pr, state })) }))
+  const done = await b.last(b.order(SEEN, { attempt: 2, from, onto }), SLOW_BUILD)
+  assert.equal(done.reason, 'pull_request_closed', JSON.stringify(done))
+  assert.equal(done.error, `Pull request #1 is ${state.toLowerCase()}, so Legan left it alone.`)
+  assert.equal(agentRan(b), false)
+})
+
+test('a pull merged with a last commit is called merged, not changed', UNIX, async t => {
+  const { b, head, hub } = await pulled(t)
+  run(b.bare, 'update-ref', 'refs/pull/1/head', b.first)
+  hub.set(({ prs }) => ({ prs: prs.map(pr => ({ ...pr, state: 'MERGED' })) }))
+  const done = await b.last(b.order(SEEN, { onto: { number: 1, head } }), SLOW_BUILD)
+  assert.equal(done.reason, 'pull_request_closed', JSON.stringify(done))
+  assert.match(done.error, /is merged/)
+  assert.equal(agentRan(b), false)
+})
+
+test('a follow-up build goes on when GitHub says nothing about its pull request', UNIX, async t => {
+  const { b, head, hub } = await pulled(t)
+  const onto = { number: 1, head }
+  const gh = b.commands.gh
+  const troubles = [
+    ['unreachable', () => hub.set(() => ({ trouble: { all: [1, 'dial tcp: lookup api.github.com: no such host'] } }))],
+    ['signed out', () => hub.set(() => ({ trouble: { all: [4, 'To get started with GitHub CLI, please run:  gh auth login'] } }))],
+    ['missing', () => { b.commands.gh = join(b.dir, 'no-gh') }],
+    ['empty answer', () => { b.commands.gh = fakeAgent(b.dir, 'empty', "console.log('{}')") }],
+    ['never answers', () => { b.commands.gh = fakeAgent(b.dir, 'silent', 'setInterval(() => {}, 1000)') }],
+  ]
+  for (const [index, [what, arrange]] of troubles.entries()) {
+    b.commands.gh = gh
+    hub.set(() => ({ trouble: {} }))
+    arrange()
+    const done = await b.last(b.order(ADD, { attempt: index + 2, onto }), SLOW_BUILD)
+    assert.equal(done.type, 'done', `${what}: ${done.error}`)
+  }
+})
+
+test('the look at the pull request runs while its files are fetched', UNIX, async t => {
+  const { b, head, hub } = await pulled(t)
+  const beside = join(b.dir, 'beside')
+  const helper = join(b.dir, 'upload-pack')
+  writeFileSync(helper, `#!/bin/sh\nfor i in $(seq 200); do grep -q '"view"' ${JSON.stringify(join(hub.dir, 'github.json'))} && { touch ${JSON.stringify(beside)}; break; }; sleep 0.05; done\nexec git-upload-pack "$@"\n`)
+  chmodSync(helper, 0o755)
+  run(b.folder, 'config', 'remote.origin.uploadpack', helper)
+  const done = await b.last(b.order(`if (!fs.existsSync(${JSON.stringify(beside)})) throw new Error('after the fetch'); ${ADD}`, { onto: { number: 1, head } }), SLOW_BUILD)
+  assert.equal(done.type, 'done', JSON.stringify(done))
+})
+
 test('a follow-up build starts from the pull request files, and what is new is only the new work', UNIX, async t => {
   const { b, head, base } = await pulled(t, { install: 'true', checks: ['grep -q "from the team" team.txt', 'grep -q new agent.txt'] })
   const done = await b.last(b.order(ADD, { onto: { number: 1, head } }), SLOW_BUILD)
@@ -178,6 +234,18 @@ test('a second attempt updates the same pull request and the push is a fast-forw
   assert.equal(hub.remote(`refs/heads/${hub.branch}`), follow)
   assert.equal(hub.read().prs.length, 1)
   assert.equal(hub.read().created.length, 1)
+})
+
+test('after a rename on GitHub, a follow-up still updates its pull request', only, async t => {
+  const hub = fakeGitHub(t)
+  const first = await send(hub)
+  hub.rename('Acme/renamed')
+  const branch = 'legan/wo-1-attempt-3'
+  const head = keep(hub, fileCommit(hub, { 'agent.txt': 'new\n' }, 'Second', [hub.base]), branch)
+  const event = await send(hub, { attempt: 3, branch, head, onto: { number: 1, head: first.pullRequest.head } })
+  assert.equal(event.type, 'done', event.error)
+  assert.equal(event.pullRequest.url, 'https://github.com/acme/app/pull/1')
+  assert.equal(hub.remote(`refs/heads/${hub.branch}`), event.pullRequest.pushed)
 })
 
 test('a follow-up names the commit it pushed while GitHub still lists the one before', only, async t => {
