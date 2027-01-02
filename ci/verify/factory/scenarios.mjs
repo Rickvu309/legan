@@ -1193,7 +1193,8 @@ const OUTSIDE = {
   async restart({ w, agent }) {
     const question = await startedBy(agent, await w.order('ask,fail,bad'))
     await reached(agent, question, 'waiting_input')
-    await agent.use('save_document', { title: 'Stock notes', text: 'Shelf', request_id: 'notes' })
+    const { id: project } = await agent.use('save_project', { name: 'Shelf' })
+    await agent.use('save_document', { project, title: 'Stock notes', text: 'Shelf', request_id: 'notes' })
     const first = await w.order('stall')
     const second = await w.order('good')
     const order = await agent.read(second)
