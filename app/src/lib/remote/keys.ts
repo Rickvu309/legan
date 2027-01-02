@@ -1,4 +1,4 @@
-import type { InboxItem, SyncedKinds, SyncedValues } from '../../../../shared/index.ts'
+import type { InboxItem, SyncedKey, SyncedKinds, SyncedValues } from '../../../../shared/index.ts'
 import { nextWake, unreadCount } from '../inbox.ts'
 
 export const SYNCED: SyncedKinds = {
@@ -134,6 +134,9 @@ export const ASKED: Partial<Record<string, readonly string[]>> = {
   factoryPhases: ['name'],
   documents: ['title', 'status'],
 }
+
+export const ASKED_ON_PAGE: ReadonlySet<string> = new Set<SyncedKey>(['requirements', 'blueprints', 'workOrders', 'testCases', 'testRuns', 'feedback', 'feedbackThemes'])
+export const NEVER_ASKED: ReadonlySet<string> = new Set(['order', 'updatedAt'])
 
 export const TOGETHER: Partial<Record<string, { by: string; fields: readonly string[] }>> = {
   issues: { by: 'dueDate', fields: ['due', 'dueFull', 'dueSort', 'dueDate'] },

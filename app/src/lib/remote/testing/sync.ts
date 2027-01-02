@@ -2,6 +2,7 @@ import type { startRemote } from '../index.ts'
 import type { Data } from '../records.ts'
 
 export { createClient, type ClientOptions } from '../client.ts'
+export { keepChanges } from '../kept.ts'
 
 type Options = NonNullable<Parameters<typeof startRemote>[0]>
 

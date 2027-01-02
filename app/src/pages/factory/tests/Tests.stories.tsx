@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { TestAgentRun, TestResult, TestRun } from '../../../../../shared/index.ts'
 import { saveDraft } from '../../../lib/drafts.ts'
+import { getRoute } from '../../../lib/router.ts'
 import { getState, patch, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { access, factoryApi, standIn } from '../api.ts'
@@ -159,6 +160,18 @@ export const CommentOnACase: Story = {
     await expect(await canvas.findByText('12 void invoices are on staging.')).toBeVisible()
     await expect(getState().factoryComments?.at(-1)?.on).toEqual({ kind: 'testCase', id: 'tcs-3' })
     await expect(now('trn-2', 'tcs-3')).toBeNull()
+  },
+}
+
+export const CaseChangedByTwoPeople: Story = {
+  ...CaseOverTheList,
+  name: 'A test case two people change at once asks which text to keep',
+  play: async ({ canvasElement }) => {
+    const before = await within(canvasElement).findByRole('textbox', { name: 'Before you start' })
+    await userEvent.type(before, ' Use the test account.')
+    const shown = getState().testCases!.find(one => `/test-case/${one.key}` === getRoute().path)!
+    patch('testCases', shown.id, { preconditions: 'Two invoices are open.' })
+    await expect(await within(canvasElement).findByText(/Your text under “Before you start” can’t be saved until you choose/, {}, { timeout: 3000 })).toBeVisible()
   },
 }
 

@@ -220,6 +220,16 @@ export const FactoryRequirementTwoTabs: Story = {
   },
 }
 
+export const FactoryRequirementTitleByOther: Story = {
+  ...page('/requirement/REQ-1', { now }),
+  name: 'Requirement, title changed by someone else while the cursor is in it',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await titleOf(canvasElement))
+    change('REQ-1', { title: 'Remind clients a week before an invoice is due' })
+    await waitFor(async () => expect(await titleOf(canvasElement)).toHaveValue('Remind clients a week before an invoice is due'))
+  },
+}
+
 export const FactoryRequirementTooLong: Story = {
   ...page('/requirement/REQ-1', { now }),
   name: 'Requirement, a title too long to save',
