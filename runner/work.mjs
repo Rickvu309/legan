@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { AGENTS, questionOf } from './agents.mjs'
 import { firstPart, lastPart } from './cut.mjs'
 import { holds, namesOf, newTests, rulesOf, touchedBy } from './facts.mjs'
-import { checkPullTarget } from './deliver.mjs'
+import { checkPullTarget, lookAtPull } from './deliver.mjs'
 import { conflictTree, checkResolution, resolutionPrompt } from './conflicts.mjs'
 import { trialMerges } from './fits.mjs'
 import { findCode, startAsked } from './code-start.mjs'
@@ -661,10 +661,20 @@ export async function build(asked, context) {
     const contain = blocked ? uncontained : contained
     const { base, start, defaultBranch, place, resolution } = await step(context, 'ready', `Getting ${repo.key} ready`, async () => {
       const onto = job.onto && { ...job.onto, key: job.key, attempt: job.attempt }
-      const { base, start, defaultBranch, resolution, merged } = await startingPoint(repo, job.from, signal, log, job.code?.unfinished, onto, context, tip)
+      const looking = onto && !onto.resolve && lookAtPull(onto, context)
+      const stopIfEnded = async () => {
+        const ended = await looking
+        if (ended) throw ended
+      }
+      const { base, start, defaultBranch, resolution, merged } = await startingPoint(repo, job.from, signal, log, job.code?.unfinished, onto, context, tip).catch(async error => {
+        if (error.reason === 'pull_request_moved') await stopIfEnded()
+        throw error
+      })
       const problem = await unsupported(repo.path, start)
       if (problem) throw new WorkError('repo_unsupported', problem)
-      return { base, start, defaultBranch, resolution, place: await checkout(repo, dir, { base, start, earlier: merged }, wanted, { signal, contain, reads: tools }) }
+      const place = await checkout(repo, dir, { base, start, earlier: merged }, wanted, { signal, contain, reads: tools })
+      await stopIfEnded()
+      return { base, start, defaultBranch, resolution, place }
     })
     const packages = await packagesFor(job, base, place, kept, context, start)
     const agentHome = packages && await place.giveAgentHome(packages, agent)

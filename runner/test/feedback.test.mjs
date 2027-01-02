@@ -233,6 +233,22 @@ test('comments past the limit are counted, and a pull request from another repos
   assert.match((await ask(closed)).error, /closed/i)
 })
 
+test('after a rename on GitHub, comments and failed checks are still read, and comments keep the address the work order knows', async t => {
+  const moved = url => url.replace('/acme/app/', '/Acme/renamed/')
+  const answer = body => ({ data: { repository: { nameWithOwner: 'Acme/renamed', pullRequest: { ...body.data.repository.pullRequest, url: moved(body.data.repository.pullRequest.url) } } } })
+  const comment = note(1, 'rename me', { url: 'https://github.com/Acme/renamed/pull/7#issuecomment-1' })
+  const hub = use(t, [answer(identity()), answer(page({ notes: [comment] })), answer(identity())], {
+    [`repos/Acme/renamed/commits/${HEAD}/check-runs`]: { total_count: 1, check_runs: [{ name: 'test', conclusion: 'failure', details_url: 'https://github.com/Acme/renamed/actions/runs/10/job/5', app: { slug: 'github-actions' } }] },
+    [`repos/Acme/renamed/commits/${HEAD}/status`]: { statuses: [] },
+    'repos/Acme/renamed/actions/jobs/5': job(5, 'test'),
+    'repos/Acme/renamed/actions/jobs/5/logs': { raw: 'boom' },
+  })
+  const event = await ask(hub)
+  assert.equal(event.type, 'done', JSON.stringify(event))
+  assert.deepEqual(event.feedback.comments.map(item => item.url), ['https://github.com/acme/app/pull/7#issuecomment-1'])
+  assert.equal(event.feedback.checks[0].log, 'boom')
+})
+
 test('a stop ends the read, and the hourly limit uses the reset time', async t => {
   const hanging = use(t, 'hang')
   const controller = new AbortController()

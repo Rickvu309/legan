@@ -235,7 +235,7 @@ export function createDeliveries(factory: Factory): Lane {
 
   const learnBuild = async (accountId: AccountId, run: RunView): Promise<void> => {
     const { work } = run
-    if (work?.action !== 'build' || !work.onto || run.state !== 'failed' || (run.reason !== 'pull_request_moved' && !(work.onto.resolve && (run.reason === 'no_conflicts' || run.reason === 'pull_request_closed')))) return
+    if (work?.action !== 'build' || !work.onto || run.state !== 'failed' || (run.reason !== 'pull_request_moved' && run.reason !== 'pull_request_closed' && !(work.onto.resolve && run.reason === 'no_conflicts'))) return
     await db.tx(async tx => {
       const order = await orders.lock(tx, accountId, work.order)
       const attempt = await fact(accountId, 'workAttempts', idOfAttempt(work.order, work.attempt), tx)

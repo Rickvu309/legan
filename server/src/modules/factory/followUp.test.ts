@@ -336,6 +336,27 @@ test('a follow-up delivery that finds new commits asks for a build again once th
   assert.equal('code' in next, false)
 })
 
+for (const [state, stage] of [['merged', 'delivered'], ['closed', 'failed']] as const) test(`a follow-up build that finds its pull request ${state} has it read, and the work order says so`, async () => {
+  const t = await opened()
+  assert.equal((await changes(t, t.attemptId, 'review-1')).status, 200)
+  assert.equal((await t.press(request())).status, 200)
+  await t.desk.report(await t.claimed(), [{ seq: 1, type: 'failed', error: `Pull request #7 is ${state}, so Legan left it alone.`, reason: 'pull_request_closed' }])
+  const check = await t.claimed()
+  assert.equal(job(check, 'deliver').pullRequest, 7)
+  assert.equal(job(check, 'deliver').quiet, true)
+  await t.desk.report(check, [{ seq: 1, type: 'done', text: '', pullRequest: pullRequest({ state, seenAt: seenAt(t) }) }])
+  assert.equal((await t.delivery())?.pullRequest?.state, state)
+  assert.equal((await attemptOf(t, 2)).reason, 'pull_request_closed')
+  assert.equal((await t.order()).stage, stage)
+  const pressed = await t.press(request())
+  if (state === 'merged') {
+    assert.deepEqual([pressed.status, faultOf(pressed.body).code], [409, 'work_order_delivered'])
+    return
+  }
+  assert.equal(pressed.status, 200, faultOf(pressed.body).message)
+  assert.equal('onto' in job(await t.claimed(), 'build'), false)
+})
+
 test('a follow-up build that finds new commits asks for a build again once they have been read', async () => {
   const t = await opened()
   assert.equal((await changes(t, t.attemptId, 'review-1')).status, 200)

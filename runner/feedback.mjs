@@ -5,6 +5,7 @@ import { clean, safeText, terminalText, visible } from './githubText.mjs'
 import { firstPart } from './cut.mjs'
 import { WINDOWS, killTree, resolveCommand } from './launch.mjs'
 import { hiding, redact } from './redact.mjs'
+import { renamedTo } from './deliver.mjs'
 
 export { hideHtml } from './githubText.mjs'
 
@@ -46,7 +47,7 @@ const OFFLINE = /could not resolve host|failed to connect|couldn't connect|conne
 const RATE = /api rate limit|rate limit exceeded|secondary rate limit|too many requests/i
 const HOURLY = wait => `GitHub's hourly limit is used up. Wait up to ${wait}, then try again.`
 const UNREADABLE = name => `GitHub's answer about the pull request on ${name} wasn't one Legan could read. Try again.`
-const IDENTITY = 'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number url state headRefOid}}}'
+const IDENTITY = 'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){nameWithOwner pullRequest(number:$number){number url state headRefOid}}}'
 const COMMENTS = 'query($owner:String!,$name:String!,$number:Int!,$threads:String,$reviews:String,$notes:String){repository(owner:$owner,name:$name){pullRequest(number:$number){number url reviewThreads(first:20,after:$threads){totalCount pageInfo{hasNextPage endCursor}nodes{isResolved isOutdated path line comments(first:100){totalCount pageInfo{hasNextPage endCursor}nodes{databaseId body createdAt url author{login __typename}authorAssociation viewerDidAuthor}}}}reviews(first:20,after:$reviews){totalCount pageInfo{hasNextPage endCursor}nodes{databaseId body state submittedAt url author{login __typename}authorAssociation viewerDidAuthor}}comments(first:20,after:$notes){totalCount pageInfo{hasNextPage endCursor}nodes{databaseId body createdAt url author{login __typename}authorAssociation viewerDidAuthor}}}}}'
 
 class Failed extends Error {
@@ -285,6 +286,12 @@ function groupsOf(pull, name, secrets) {
   return { comments: sent, left }
 }
 
+function knownAs(url, now, name) {
+  const address = new URL(url)
+  address.pathname = `/${name}${address.pathname.slice(now.length + 1)}`
+  return address.href
+}
+
 function jobIdOf(raw, name) {
   const text = httpsUrl(raw, [])
   if (!text) return null
@@ -403,7 +410,7 @@ async function feedbackWork(work, { repo, commands, signal, onStep, checkAccess,
   if (!name) throw new Failed('not_github', `Legan opens pull requests on GitHub only, and this work order uses ${work.repository}.`)
   if (!repo || repo.key.toLowerCase() !== work.repository.toLowerCase()) throw new Failed('repo_missing', `${name} isn't added on this computer.`)
   if (!Number.isSafeInteger(work.pullRequest) || work.pullRequest < 1) throw refused(name)
-  const [owner, repoName] = name.split('/')
+  let [owner, repoName] = name.split('/')
   const deadline = performance.now() + timeoutMs
   const left = () => Math.max(0, deadline - performance.now())
   const gh = commands.gh ?? 'gh'
@@ -450,11 +457,14 @@ async function feedbackWork(work, { repo, commands, signal, onStep, checkAccess,
 
   const identity = await graphql(IDENTITY, {})
   if (identity.code !== 0) throw problemOf({ stdout: identity.body, stderr: identity.stderr, code: identity.code, missing: false, timedOut: false }, name) ?? refused(name)
-  const pull = parsed(identity.body)?.data?.repository?.pullRequest
+  const repository = parsed(identity.body)?.data?.repository
+  const now = renamedTo(name, repository?.nameWithOwner)
+  ;[owner, repoName] = now.split('/')
+  const pull = repository?.pullRequest
   const number = Number(pull?.number)
   const head = String(pull?.headRefOid ?? '').toLowerCase()
   const url = String(pull?.url ?? '')
-  const expected = `https://github.com/${name}/pull/${work.pullRequest}`
+  const expected = `https://github.com/${now}/pull/${work.pullRequest}`
   if (number !== work.pullRequest || url.toLowerCase() !== expected.toLowerCase() || !COMMIT.test(head)) throw refused(name)
 
   requireOpen(pull)
@@ -488,7 +498,7 @@ async function feedbackWork(work, { repo, commands, signal, onStep, checkAccess,
       }
       if (!again) break
     }
-    return groupsOf({ ...pullPage, ...merged }, name, secrets)
+    return groupsOf({ ...pullPage, ...merged }, now, secrets)
   }
 
   async function failedChecks() {
@@ -506,10 +516,10 @@ async function feedbackWork(work, { repo, commands, signal, onStep, checkAccess,
       if (!run || !CHECK_FAILED.has(String(run.conclusion))) continue
       const nameOf = checkName(run.name, secrets) || 'Unnamed check'
       const address = httpsUrl(run.details_url ?? run.html_url, secrets)
-      const kind = actionsOf(run.details_url ?? run.html_url, run.app, name)
+      const kind = actionsOf(run.details_url ?? run.html_url, run.app, now)
       if (kind === 'other') checks.push({ name: nameOf, ...(address && { url: address }), why: 'not_actions' })
       else if (kind === 'unreadable') checks.push({ name: nameOf, ...(address && { url: address }), why: 'not_readable' })
-      else checks.push({ name: nameOf, url: address, id: jobIdOf(address, name) })
+      else checks.push({ name: nameOf, url: address, id: jobIdOf(address, now) })
     }
     const statusList = Array.isArray(statuses?.json?.statuses) ? statuses.json.statuses : []
     for (const status of statusList) {
@@ -622,7 +632,7 @@ async function feedbackWork(work, { repo, commands, signal, onStep, checkAccess,
     number: work.pullRequest,
     head,
     readAt: new Date().toISOString(),
-    comments: commentsRead?.comments ?? [],
+    comments: (commentsRead?.comments ?? []).map(comment => ({ ...comment, url: knownAs(comment.url, now, name) })),
     checks: checksRead?.checks ?? [],
     ...((commentsRead?.left || checksRead?.left) && { more: { ...(commentsRead?.left ? { comments: commentsRead.left } : {}), ...(checksRead?.left ? { checks: checksRead.left } : {}) } }),
     ...(unread.length && { unread }),
