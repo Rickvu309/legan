@@ -38,7 +38,7 @@
 .ni-chips { display: flex; flex: 1 1 0; flex-wrap: wrap; align-items: center; gap: inherit; min-width: 0; }
 .ni-chip-tail { display: inline-flex; align-items: center; gap: inherit; min-width: 0; max-width: 100%; white-space: nowrap; }
 .ni-chip-label { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
-.ni-chip > :not(.ni-chip-label), .ni-chip-tail > :first-child ~ * .ni-chip, .ni-chip-tail > .ni-chip { flex: none; }
+.ni-chip > :not(.ni-chip-label), .ni-chip-tail > :not(:first-child) .ni-chip, .ni-chip-tail > .ni-chip { flex: none; }
 .ni-submit { display: inline-flex; flex: none; align-items: center; gap: inherit; margin-left: auto; }
 .ni-foot .ni-drop, .ni-files .ni-file {
   max-width: 100%; min-height: var(--control-sm); height: auto; white-space: normal; overflow-wrap: anywhere;

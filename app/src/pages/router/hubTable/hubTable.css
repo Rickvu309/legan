@@ -92,7 +92,7 @@
 .hubt-acc b { display: flex; align-items: baseline; gap: 7px; min-width: 0; font: var(--weight-semibold) var(--text-md)/19px var(--font-sans); color: var(--heading); white-space: nowrap; }
 .hubt-acc b { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
 .hubt-acc b > span { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
-.hubt-acc b > span + span { flex-shrink: 99; font: var(--weight-normal) var(--text-xs)/17px var(--font-sans); color: var(--muted); }
+.hubt-acc b > span:where(:not(:first-child)) { flex-shrink: 99; font: var(--weight-normal) var(--text-xs)/17px var(--font-sans); color: var(--muted); }
 .hubt-acc .hubt-dot { font-size: var(--text-xs); line-height: 17px; }
 .hubt-acc[data-tight] { inset-inline-start: 40px; }
 .hubt-acc[data-small] { inset-inline-start: 0; inset-block-start: -66px; width: max-content; transform: translateX(-50%); justify-items: center; gap: 0; }

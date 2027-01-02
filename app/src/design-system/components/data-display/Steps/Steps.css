@@ -8,5 +8,5 @@
 .step-title { grid-column: 2; grid-row: 1; align-self: center; margin: 0; font: var(--type-section); color: var(--heading); text-wrap: balance; }
 .step-body { grid-column: 2; margin-top: var(--space-1-5); color: var(--body); text-wrap: pretty; }
 .step-body > * { margin-block: 0; }
-.step-body > * + * { margin-top: var(--space-2-5); }
+.step-body > :where(:not(:first-child)) { margin-top: var(--space-2-5); }
 .step-body b, .step-body strong { font-weight: var(--weight-semibold); color: var(--heading); }

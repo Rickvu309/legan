@@ -40,7 +40,7 @@
 }
 .actfeed-body { font: var(--type-reading); color: var(--body); overflow-wrap: anywhere; }
 .actfeed-body > * { margin: 0; }
-.actfeed-body > * + * { margin-top: var(--space-2); }
+.actfeed-body > :where(:not(:first-child)) { margin-top: var(--space-2); }
 .actfeed-body ul, .actfeed-body ol { padding-left: var(--space-5); }
 .actfeed-body li + li { margin-top: var(--space-0-5); }
 .actfeed-body strong { font-weight: var(--weight-semibold); color: var(--heading); }
