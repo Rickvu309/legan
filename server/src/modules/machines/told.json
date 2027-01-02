@@ -154,7 +154,8 @@
       "models": "their versions and models",
       "forks": "whether it can answer a question from a copy of a chat",
       "takesMessages": "whether it can take a message while it works",
-      "messagesStay": "whether a message stays with the agent once handed over"
+      "messagesStay": "whether a message stays with the agent once handed over",
+      "takesPictures": "whether it can be given the pictures of a build"
     }
   },
   "poll.ts repoSchema": {

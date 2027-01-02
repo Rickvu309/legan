@@ -75,6 +75,7 @@ import { BEGAN, heldBefore, ownTokens, reportedTokens, shownTokens, type JobBefo
 import { AGENT_UNKNOWN, COMPUTERS_PAGES, buildsAgain, computersPage, endsUnnamed, isAddress, onlyWith, saysChoose, saysLine, saysWaiting, waitsForAgent, waitsForClosed, waitsOnWindows, waitsUnnamed } from './waits.ts'
 import { EVENTS_CHANNEL, type Wake } from './wake.ts'
 import { UNREADABLE, answeredPrompt, hasAgent, plannedBy, ranBy, saidBy, workResult, type BuildSpec } from './work.ts'
+import { cannotSee } from './pictures.ts'
 
 export type Agent = AgentId
 export type { RunState }
@@ -766,8 +767,8 @@ function workedMs(row: RunRow): number | null {
 const RECORD_INPUT_BYTES = 64_000
 const NOT_KEPT = 'not_kept' as FileId
 
-function shownInput({ fileId, path, text, document }: RunFile): RunFile {
-  return { fileId, path, ...(text && { text }), ...(document && { document }) }
+function shownInput({ fileId, path, text, document, withheld }: RunFile): RunFile {
+  return { fileId, path, ...(text && { text }), ...(document && { document }), ...(withheld && { withheld }) }
 }
 
 function recordInputs(inputs: RunFile[]): { inputs?: RunFile[] } {
@@ -1043,9 +1044,16 @@ function withoutOrder(work: Extract<WorkSpec, { proxy: unknown }>) {
 
 type SharedRun = { shared: { starter: string }; requestedBy?: string }
 
+function withheldNote(inputs: readonly RunFile[]): string | null {
+  const names = inputs.flatMap(file => (file.withheld ? [file.path.split('/').at(-1)!] : []))
+  return names.length ? `These files under pictures were not sent with this build, so don’t guess what they show: ${names.join(', ')}.` : null
+}
+
 function spec(row: RunRow, leaseToken: string, moved: readonly RunFile[], agents: readonly ComputerAgent[], version: string | null, { tools, proxy, signIn, hub, own, material, later, checkFactoryAccess, shared }: { checkFactoryAccess?: boolean; later: readonly LaterMessage[]; tools: RunTools | null; proxy: WorkProxy | null; signIn: RunSpec['signIn']; hub: Omit<NonNullable<RunSpec['hub']>, 'kind'> | null; own: string | null; material: string | null; shared?: SharedRun | null }): RunSpec {
   const search = searchOf(row, tools)
-  const prompt = [promptOf(row, version, tools), material].filter(Boolean).join('\n\n')
+  const unsent = withheldNote(row.inputs)
+  const prompt = [promptOf(row, version, tools), material, unsent].filter(Boolean).join('\n\n')
+  const otherPrompt = row.other_prompt && unsent ? `${row.other_prompt}\n\n${unsent}` : row.other_prompt
   return {
     id: row.id,
     leaseToken,
@@ -1056,7 +1064,7 @@ function spec(row: RunRow, leaseToken: string, moved: readonly RunFile[], agents
     ...skillsFor(row, prompt, later.flatMap(({ by, message }) => (by ? [] : message))),
     ...(row.resume_session_id && { resumeSessionId: row.resume_session_id }),
     folder: row.folder,
-    inputs: [...row.inputs, ...moved].map(({ fileId, path, sha256: sha, size }) => ({ fileId, path, ...(sha && size !== undefined && { sha256: sha, size }) })),
+    inputs: [...row.inputs.filter(file => !file.withheld), ...moved].map(({ fileId, path, sha256: sha, size }) => ({ fileId, path, ...(sha && size !== undefined && { sha256: sha, size }) })),
     streams: ['textDelta', 'writeDelta'],
     ...(tools && { tools: { ...tools, ...(search && { search }) } }),
     ...(signIn && { signIn }),
@@ -1064,7 +1072,7 @@ function spec(row: RunRow, leaseToken: string, moved: readonly RunFile[], agents
     ...(row.factory && { closed: true as const }),
     ...(own && { source: own }),
     ...(row.read && reads(row.read) && { read: { repository: row.read.repository } }),
-    ...(row.work && { work: shared || hasAgent(row.work) ? { ...(hasAgent(row.work) ? { ...withCode(withoutOrder(row.work), row.other_prompt), proxy } : row.work), ...shared } : row.work }),
+    ...(row.work && { work: shared || hasAgent(row.work) ? { ...(hasAgent(row.work) ? { ...withCode(withoutOrder(row.work), otherPrompt), proxy } : row.work), ...shared } : row.work }),
     ...(hub && { hub: { ...hub, kind: kindOf(row) } }),
     ...((shared || checkFactoryAccess) && { checkFactoryAccess: true as const }),
     ...askSpec(row),
@@ -1352,6 +1360,7 @@ export type WorkInput = {
   message: string
   prompt: string
   otherPrompt?: string | null | undefined
+  inputs?: RunFile[] | undefined
   agent: Agent | null
   model: string | null
   machineId: MachineId
@@ -3384,7 +3393,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   }
 
   async function handOver(tx: Tx, row: RunRow, proposed: boolean): Promise<RunFile[]> {
-    if (row.ask) return []
+    if (row.ask || row.work) return []
     const { files, missing, overflow } = await movedFiles(tx, row)
     if (proposed) row.prompt = withoutGoingOn(row.prompt, row.message)
     if (row.resume_session_id) {
@@ -3952,9 +3961,9 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       tx,
       `insert into runs_runs (id, account_id, session_id, request_id, project_id, agent, model, message, prompt, inputs, folder, machine_id, state, queued_reason, queued_cause, created_at, work,
          kind, source, source_label, source_reason, computer_reason, bound, started_by, other_prompt, rev, shown_at, picked_account, quote)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, '[]', $10, $11, 'queued', $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, 1, $14, $24, $25) returning ${COLUMNS}`,
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $26, $10, $11, 'queued', $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, 1, $14, $24, $25) returning ${COLUMNS}`,
       [id, accountId, input.sessionId, input.requestId, input.projectId, agent, model, input.message, input.prompt,
-        folderFor(input.sessionId), input.machineId, waiting?.text ?? null, waiting?.cause ?? null, clock.now(), JSON.stringify({ ...input.work, ...(byOrder && { byOrder }), ...(chosen?.bound?.noneWith !== undefined && { noneWith: chosen.bound.noneWith }), ...(kind === 'build' && model !== null && chosen?.bound?.model === model && { modelChosen: true }) }), kind, sharedAddress?.source ?? source, label, reason, because, bound && JSON.stringify(bound), input.startedBy, input.otherPrompt ?? null, picked, writer && JSON.stringify([writer])],
+        folderFor(input.sessionId), input.machineId, waiting?.text ?? null, waiting?.cause ?? null, clock.now(), JSON.stringify({ ...input.work, ...(byOrder && { byOrder }), ...(chosen?.bound?.noneWith !== undefined && { noneWith: chosen.bound.noneWith }), ...(kind === 'build' && model !== null && chosen?.bound?.model === model && { modelChosen: true }) }), kind, sharedAddress?.source ?? source, label, reason, because, bound && JSON.stringify(bound), input.startedBy, input.otherPrompt ?? null, picked, writer && JSON.stringify([writer]), JSON.stringify(input.inputs ?? [])],
     )
     if (!inserted) throw new Error('A work run was not written.')
     await showNew(tx, inserted, { ask: true, message: input.message, quoted: null, inputs: [], title: input.title }, false)
@@ -3996,7 +4005,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     return queueWork(tx, accountId, {
       ...(answer.writtenBy && { writtenBy: answer.writtenBy }),
       sessionId: last.session_id, requestId: answer.requestId, projectId: last.project_id, title: null, message: answer.text,
-      prompt: last.prompt, agent: last.agent, model: last.model, machineId: machine, work: same, pick: null, startedBy: person,
+      prompt: last.prompt, inputs: last.inputs, agent: last.agent, model: last.model, machineId: machine, work: same, pick: null, startedBy: person,
     }, { ...from, resume })
   }
 
@@ -4546,6 +4555,13 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     return { takes_messages: opens || null, messages_stay: stays || null }
   }
 
+  async function sendable(tx: Tx, row: RunRow, { agents, version }: PollRequest, os: string | null, elsewhere: boolean) {
+    if (row.work?.action !== 'build' || !row.inputs.length) return
+    const why = cannotSee(holdsIn(row.account_id), row.agent, { agents, os, runnerVersion: version }, elsewhere)
+    row.inputs = row.inputs.map(({ withheld: _, ...file }) => (why ? { ...file, withheld: why } : file))
+    await tx.query('update runs_runs set inputs = $2 where id = $1', [row.id, JSON.stringify(row.inputs)])
+  }
+
   const laterOf = async (tx: Tx, row: RunRow): Promise<LaterMessage[]> => (row.repeats ? laterIn(tx, row.account_id, { attemptsOf: row.id }) : [])
 
   async function toolsFor(tx: Tx, row: RunRow, poll: PollRequest, computer: Partial<Pick<Computer, 'name' | 'os' | 'notTaken' | 'updateCommand'>> | null, later: readonly LaterMessage[]): Promise<RunTools | null> {
@@ -4984,6 +5000,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
           continue
         }
         const taking = await takes(tx, row, poll)
+        await sendable(tx, row, poll, builder?.data?.os ?? null, !!grant?.proxy.address)
         await holdWorkspace(tx, row)
         if (taking.takes_messages ? await forgetReasons(tx, row.account_id, row.session_id) : await backInLine(tx, platform, row.id)) await showLine(tx, row)
         if (await changedAtStart(tx, row, left)) {
@@ -5173,6 +5190,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
             lookAgain = true
             continue
           }
+          await sendable(tx, row, poll, builder?.data?.os ?? null, !!grant?.proxy.address)
           const next = lease()
           const signIn = signInUsed(row, signInOf(row))
           const onPlan = own ? false : signIn && (await machines.account(tx, row.account_id, signIn))?.plan

@@ -63,6 +63,30 @@ test('a build starts from the remote, commits on its own branch, and returns the
   assert.ok(!types(b.backend.events(task.id)).includes('textDelta'))
 })
 
+test('a build gets its pictures as files beside the code, which the agent can read and Git never sees', UNIX, async t => {
+  const b = await builder(t, { checks: ['test ! -e pictures && test ! -e ../pictures/1-hero.png || true'] })
+  b.backend.files.set('file_hero', { bytes: Buffer.from('A drawing that says: Your first time on the sea') })
+  const LOOK = "const where = prompt.split('are in this folder: ').at(-1).trim(); const added = process.argv[process.argv.indexOf('--add-dir') + 1]; if (added !== where) throw new Error('not opened'); fs.writeFileSync('heading.txt', fs.readFileSync(require('node:path').join(where, '1-hero.png'), 'utf8')); done('Used the drawing.')"
+  const done = await b.last(b.order(LOOK, {}, { inputs: [{ fileId: 'file_hero', path: 'pictures/1-hero.png' }] }), SLOW_BUILD)
+  assert.equal(done.type, 'done', JSON.stringify(done))
+  assert.deepEqual(done.evidence.files.map(file => file.path), ['heading.txt'])
+  assert.equal(run(b.folder, 'show', `${done.evidence.head}:heading.txt`), 'A drawing that says: Your first time on the sea')
+  assert.equal(run(b.folder, 'ls-tree', '-r', '--name-only', done.evidence.head).includes('hero'), false)
+  assert.equal(b.backend.downloads(), 1)
+})
+
+test('a build takes only pictures from what it is sent, and never writes one outside its folder', UNIX, async t => {
+  const b = await builder(t)
+  b.backend.files.set('file_hero', { bytes: Buffer.from('x') })
+  const send = (path, attempt) => b.last(b.order(FIX, { attempt }, { inputs: [{ fileId: 'file_hero', path }] }), SLOW_BUILD)
+  for (const [i, path] of ['pictures/../escaped.png', 'pictures/deeper/x.png'].entries()) {
+    const last = await send(path, i + 1)
+    assert.deepEqual([last.type, last.reason], ['failed', 'bad_input'], path)
+  }
+  for (const [i, path] of ['../escaped.png', 'report.md'].entries()) assert.equal((await send(path, i + 3)).type, 'done', path)
+  assert.equal(b.backend.downloads(), 0)
+})
+
 test('a second attempt starts from the first one’s files, and is one commit on the same base', UNIX, async t => {
   const b = await builder(t)
   const first = (await b.last(b.order(FIX))).evidence

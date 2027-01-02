@@ -800,6 +800,7 @@ export function createRunner({
       emit: event => emit(run, event), log: line => log(`run ${run.id}: ${line}`),
       askCode: () => retrying(run, () => api.codeFor(run.id, run.leaseToken, run.work.signal)), getCode: options => getCommit({ api, ...network, ...options }),
       send: (path, full) => retrying(run, () => sendFile(run, { path, full })),
+      pictures: run.inputs, fetchPicture: (input, folder, name) => retrying(run, async () => writeInput(await api.input(run.id, input.fileId, run.work.signal), folder, name, promised(input))),
     }
   }
 
@@ -1755,7 +1756,7 @@ export function createRunner({
   function facts(more) {
     hideKeys()
     const sources = reportSources(home, { managed })
-    const shown = agents?.filter(agent => isKnown(agent) && agent.version).map(({ windowsSandbox: _windows, noSandbox: _closed, ownProvider: _own, held: _held, unsure: _unsure, ...agent }) => ({ ...agent, ...(!agent.problem && notChecked(agent) && { problem: 'unchecked' }), ...(forks({ ...agent, noSandbox: _closed }) && { forks: true }), ...(takesMessages({ ...agent, noSandbox: _closed }) && { takesMessages: true, ...(AGENTS[agent.id].open.messagesStay && { messagesStay: true }) }) }))
+    const shown = agents?.filter(agent => isKnown(agent) && agent.version).map(({ windowsSandbox: _windows, noSandbox: _closed, ownProvider: _own, held: _held, unsure: _unsure, ...agent }) => ({ ...agent, ...(!agent.problem && notChecked(agent) && { problem: 'unchecked' }), ...(forks({ ...agent, noSandbox: _closed }) && { forks: true }), ...(AGENTS[agent.id]?.takesPictures && { takesPictures: true }), ...(takesMessages({ ...agent, noSandbox: _closed }) && { takesMessages: true, ...(AGENTS[agent.id].open.messagesStay && { messagesStay: true }) }) }))
     const agentsHeld = namesHeld() ? agents?.filter(agent => !isKnown(agent)).map(({ id }) => id) : []
     return pollReport({ agents: shown, ...(agentsHeld?.length && { agentsHeld }), accounts: accounts.report(isKnown), ...(sources?.length && !sourcesOpen ? { sourcesHeld: true } : { sources: sources?.filter(isKnown) }), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), proxy: host.reported(), hub: { ...hub.facts(), ...visit?.uses() }, ...(gitHub && { github: gitHub }), closes: true, ...more }, secrets, unnamed(log))
   }

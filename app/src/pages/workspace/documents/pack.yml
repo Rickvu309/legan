@@ -24,6 +24,7 @@ door:
     documentView.ts: [useSurfaceView]
     runReview.ts: [requestReview, useRunChangeCount]
     SlideRow.tsx: [SlideRow]
+    PictureBlock.tsx: [StillPicture]
   pages.ts:
     Documents.tsx: [DeletedDocuments, Documents]
     NewDocumentMenu.tsx: [useNewDocumentItems]
@@ -47,4 +48,4 @@ dependencies:
   - app/src/pages/assist/kit
   - app/src/pages/workspace/kit
   - app/src/pages/web-access
-max_public_names: 39
+max_public_names: 40

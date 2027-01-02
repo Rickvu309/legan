@@ -14,6 +14,8 @@ export type CalloutBlock = BlockBase & InlineText & { type: 'callout' }
 export type CodeBlock = BlockBase & { type: 'code'; text: string }
 export type TableBlock = BlockBase & { type: 'table'; chartKind?: ChartKind; rows: string[][]; cellHtml?: (string | null)[][]; text?: '' }
 export type ChartKind = 'column' | 'bar' | 'line'
+export type MaxPictureBytes = 10_000_000
+
 export type PictureBlock = BlockBase & { type: 'picture'; file: string; alt: string; width: number; height: number }
 export type IssueLinkBlock = BlockBase & { type: 'issue'; ref: string }
 export type DocLinkBlock = BlockBase & { type: 'doc'; ref: string }

@@ -396,7 +396,7 @@ export function createSuggestionLane(factory: Factory): Lane {
     if (kind === 'requirement') return createRequirementIn(factory, tx, accountId, { ...text, criteria: withLastingIds(record.criteria, []), parent: links.parent, section: requirementSection.parse(record.section) })
     if (kind === 'blueprint') return createBlueprintIn(factory, tx, accountId, { ...text, requirements: links.requirements, parent: links.parent, section: blueprintSection.parse(record.section) })
     if (kind === 'testCase') return makeTestCase(tx, accountId, { ...record, project })
-    return createWorkOrderIn(factory, tx, accountId, person, { ...text, criteria: withLastingIds(record.criteria, await approvedCriteria(tx, accountId, record)), outOfScope: record.outOfScope ?? '', blueprint: record.blueprint || undefined, blockedBy: links.blockedBy, tests: tests && { ...tests, cases: await madeCases(tx, accountId, tests.cases) } })
+    return createWorkOrderIn(factory, tx, { workspace: accountId, person }, { ...text, criteria: withLastingIds(record.criteria, await approvedCriteria(tx, accountId, record)), outOfScope: record.outOfScope ?? '', blueprint: record.blueprint || undefined, blockedBy: links.blockedBy, tests: tests && { ...tests, cases: await madeCases(tx, accountId, tests.cases) } })
   }
 
   const decideRecord = async (tx: Tx, accountId: AccountId, person: AccountId, suggestion: FactorySuggestion, decision: 'accept' | 'reject', seen: string | undefined, done: Done): Promise<Answer> => {

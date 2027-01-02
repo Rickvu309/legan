@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 import type { AccountId, Tx } from '../../platform/index.ts'
 import type { Rule } from './documentWrites.ts'
 import type { MutationResult, Reader } from './index.ts'
-import { filesOf, recordFiles } from './recordFiles.ts'
+import { filesOf, marksHeld, recordFiles } from './recordFiles.ts'
 
 export type FileLinks = Exclude<ReturnType<typeof recordFiles>, false | null>
 export type LinkedFiles = {
@@ -30,6 +30,6 @@ export function fileLinksIn(tx: Tx, reader: Reader, files: readonly LinkedFiles[
 }
 
 export async function noteLinked(tx: Tx, workspace: AccountId, files: readonly LinkedFiles[], results: readonly MutationResult[]): Promise<void> {
-  const ids = [...new Set(results.flatMap(result => (result.status === 'applied' ? filesOf(result.record.collection, result.record.data).ids : [])))]
+  const ids = [...new Set(results.flatMap(result => (result.status === 'applied' && marksHeld(result.record.collection) ? filesOf(result.record.collection, result.record.data).ids : [])))]
   if (ids.length) for (const one of files) await one.linked(tx, workspace, ids)
 }

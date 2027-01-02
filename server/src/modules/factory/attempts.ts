@@ -4,9 +4,10 @@ import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { HttpError, takesUpTo, type AccountId, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
 import { pageAgents } from '../../platform/pageAgents/pageAgents.ts'
+import { holdsFor } from '../../platform/holders/holders.ts'
 import type { Block, Criterion, PullFeedback, WorkAttempt, WorkAttemptContent, WorkFeedback, WorkOrder, WorkReview, WorkSaid, WorkTarget } from '../../../../shared/index.ts'
 import { modelName } from '../machines/index.ts'
-import type { RunView } from '../runs/index.ts'
+import { cannotSee, type RunView } from '../runs/index.ts'
 import type { Policy, Reader, WorkspaceHandle } from '../workspace/index.ts'
 import type { Builder } from './actor.ts'
 import { stepOf } from './agentSteps.ts'
@@ -20,6 +21,7 @@ import { firstPart } from './firstPart.ts'
 import { copies } from './githubReviews.ts'
 import { cut, publicTitle } from './githubText.ts'
 import { everHeldKey, factIn, feedbackFor, keptGuidance, NOT_CLEAR, readLogs, resultsOf } from './feedback.ts'
+import { asTaken, pictureInputs, picturesOf } from './pictures.ts'
 import { unmergedOf, waitsText } from './line.ts'
 import { followOnto, followsPull, reading, startsOn, stillReading } from './follow.ts'
 import { pullOf } from './pulls.ts'
@@ -274,7 +276,8 @@ export function createStarts({ platform, records, files, documents, machines, ru
     const written = prepared?.written
     if (written instanceof HttpError) throw written
     if (!prepared || !written || prepared.last !== (earlier?.attempt ?? null) || !isDeepStrictEqual(bodiesOf(inputs), written.bodies)) throw new HttpError(409, CHANGED, `${order.key} changed just now. Build it again.`)
-    const told = { inputs, resolving: !!onto?.resolve, checks, feedback: open, answers, guidance: await keptGuidance(records, tx, accountId, order.project), questionPrefix: runs.questionPrefix, list: atLeast(computer?.data?.runnerVersion ?? null, LISTS_FROM) }
+    const pictures = await picturesOf({ records, files }, tx, { workspace: accountId, person }, inputs, cannotSee(holdsFor(platform.config, accountId), target.agent, { agents: computer?.data?.agents ?? [], os: computer?.data?.os ?? null, runnerVersion: computer?.data?.runnerVersion ?? null }, target.accountMachine !== target.machine))
+    const told = { inputs, pictures, resolving: !!onto?.resolve, checks, feedback: open, answers, guidance: await keptGuidance(records, tx, accountId, order.project), questionPrefix: runs.questionPrefix, list: atLeast(computer?.data?.runnerVersion ?? null, LISTS_FROM) }
     const leftBehind = goesOn?.attempt.n ?? previous
     const fallback = onto ? { onto, ...(leftBehind && { leftBehind }) } : {}
     const kept = onto ? { keeps: onto.number } : {}
@@ -298,7 +301,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     await by?.mayBuild?.(tx, { order: id, project: order.project, repository, ...(press && { press }) })
     const run = await builds.start({
       startedBy: person, openBuilds: own.openBuilds, sessionId: own.sessionId, requestId: `attempt:${attemptId(id, n)}`, projectId: order.project, title: firstPart(`${order.key} ${title}`, 200), message: `Attempt ${n}`, prompt, otherPrompt,
-      pick, agent: target.agent, model, machineId: target.machine as MachineId,
+      pick, agent: target.agent, model, machineId: target.machine as MachineId, inputs: pictureInputs(pictures),
       work: {
         action: 'build', order: id, key: order.key, attempt: n, title: publicTitle(subject), repository, branch: branchFor(order.key, n, id), account: target.account, proxy: null,
         ...(onto && { onto }), ...(!following && { from }), ...(!goesOn && (from || otherPrompt) && earlier?.accepted && { acceptUnchanged: true }), ...(otherPrompt && code && { code }),
@@ -311,6 +314,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
       ...(github && { github }),
       ...(unmerged.length && { startedBefore: unmerged.map(one => one.id) }),
       ...(onto && { onto }),
+      ...(pictures.length && { pictures }),
       builtOn, review: null, ...(startedBy && { startedBy }), startedAt: run.createdAt, ...outcomeOf(run),
     }
     if (bytesOf(attempt) > MAX_INPUT_BYTES) throw tooLong(order.key, { criteria: bytesOf(criteria), feedback: bytesOf(feedback) })
@@ -339,7 +343,8 @@ export const createFollow = ({ records, runs, orders }: Pick<Factory, 'records' 
     })
   }
   const builtOn = builtOnNow(attempt.builtOn, run)
-  await orders.record(tx, accountId, { attempt: { ...facts, builtOn, ...outcomeOf(run, saidOf(run, attempt.criteria)), ...(attempt.evidence?.again && { evidence: attempt.evidence }), ...(hold && run.state === 'queued' && { hold }) } })
+  const pictures = asTaken(attempt.pictures, run)
+  await orders.record(tx, accountId, { attempt: { ...facts, ...(pictures && { pictures }), builtOn, ...outcomeOf(run, saidOf(run, attempt.criteria)), ...(attempt.evidence?.again && { evidence: attempt.evidence }), ...(hold && run.state === 'queued' && { hold }) } })
   return canceledAt && (run.state === 'running' || run.state === 'queued' || isOnTheMove(run)) ? run : null
 }
 

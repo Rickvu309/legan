@@ -85,7 +85,7 @@ export function createCustomerFeedback(factory: Factory): Lane {
           const { data } = await store.create(tx, accountId, 'theme', {
             project: input.project, title: input.title, body: input.body ?? [], type: input.type ?? 'other', status: input.status ?? 'new', statusAt: now(), priority: input.priority ?? 'none',
             assignee: input.assignee ?? null, labels: input.labels ?? [], requirements: input.requirements ?? [], workOrders: input.workOrders ?? [],
-          })
+          }, reader)
           for (const { id } of members) await store.patch(tx, accountId, 'feedback', id, { theme: data.id as string, updatedAt: now() })
           return data
         })
@@ -105,7 +105,7 @@ export function createCustomerFeedback(factory: Factory): Lane {
           const text = { project, title, body: quotedBody(from.kind === 'theme' ? data.body : [], quoted, data.key), criteria: [] }
           const { data: record } = make === 'requirement'
             ? await store.create(tx, accountId, 'requirement', { ...text, revision: null, revisionMark: null, section: 'features', parent: null })
-            : { data: await createWorkOrderIn(factory, tx, accountId, reader.person, { ...text, type: data.type === 'bug' ? 'fix' : 'build' }) }
+            : { data: await createWorkOrderIn(factory, tx, reader, { ...text, type: data.type === 'bug' ? 'fix' : 'build' }) }
           const field = make === 'requirement' ? 'requirements' : 'workOrders'
           const linked: Links = { [field]: [...(data[field] ?? []), record.id as string], ...(data.status === 'new' && { status: 'planned', ...(from.kind === 'theme' && { statusAt: now() }) }) }
           await store.patch(tx, accountId, collection, from.id, { ...linked, updatedAt: now() })

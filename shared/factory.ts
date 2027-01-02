@@ -63,6 +63,7 @@ export type SpecRevision = {
   at: string
   by: string
   cause: 'approved' | 'pinned' | 'proposal'
+  files?: { fileId: string }[]
 }
 
 export type SpecRevisionContent = SpecRevision & { body: Block[] }
@@ -491,6 +492,22 @@ export type WorkHold = { id: string; waits: 'reset' | 'trial' | 'go_on'; resetsA
 
 export type WorkBuiltOn = { attempt: number; how: 'commit' | 'summary'; computer?: string; coming?: true; why?: string; unfinished?: true; noReport?: true }
 
+export type PictureFrom = 'blueprint' | 'requirement' | 'work_order' | 'feedback'
+
+export type PictureLeft = 'missing' | 'not_picture' | 'too_large' | 'too_many' | 'agent' | 'runner' | 'elsewhere'
+
+export type AttemptPicture = {
+  from: PictureFrom
+  key: string
+  where: string
+  alt: string
+  name: string
+  fileId?: string
+  width?: number
+  height?: number
+  left?: PictureLeft
+}
+
 export type WorkAttempt = {
   id: string
   order: string
@@ -510,6 +527,7 @@ export type WorkAttempt = {
   feedback: WorkFeedback[]
   answers?: WorkAnswer[]
   startedBefore?: string[]
+  pictures?: AttemptPicture[]
   builtOn: WorkBuiltOn | null
   onto?: PullStart
   evidence: WorkEvidence | null

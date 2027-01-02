@@ -49,6 +49,11 @@
 
 .fb-quiet, .fb-hint { margin: var(--space-1) 0 0; font-size: var(--text-sm); color: var(--caption); text-wrap: pretty; }
 .fb-files { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-1); }
+.fb-pictures { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--space-3); margin: var(--space-2) 0 0; padding: 0; list-style: none; }
+.fb-pictures li { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; font-size: var(--text-sm); color: var(--caption); }
+.fb-pictures .ed-picture-frame { width: 100% !important; max-height: 140px; margin-bottom: var(--space-1); }
+.fb-picture-name { display: flex; align-items: center; gap: var(--space-1); max-width: 100%; color: var(--body); }
+.fb-picture-name > span { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .fb-linked, .fb-quote-row { position: relative; display: flex; align-items: center; gap: var(--space-1); }
 .fb-linked .fac-ref { flex: 1; min-width: 0; }
 .fb-linked .icon-btn, .fb-quote-row .icon-btn { flex: none; opacity: 0; }

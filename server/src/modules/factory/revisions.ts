@@ -83,7 +83,8 @@ export function createRevisions(platform: Platform, store: FactoryStore): Revisi
       )
       const row = rows[0]
       if (!row) throw new Error('A revision was not written.')
-      const revision = view(row)
+      const pictures = body.data.flatMap(block => (block.type === 'picture' && block.file ? [{ fileId: block.file }] : []))
+      const revision = { ...view(row), ...(pictures.length && { files: pictures }) }
       await store.put(tx, accountId, 'factoryRevisions', revision.id, revision)
       await store.patch(tx, accountId, COLLECTION[kind], id, { revision: revision.n, revisionMark: mark })
       return revision

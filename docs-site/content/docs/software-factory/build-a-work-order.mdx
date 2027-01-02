@@ -150,7 +150,13 @@ If the reviewed code can't come, Legan uses the open pull request’s files or, 
 
 **Go on from the unfinished code** is different: it never starts without that code. If the code can't come, nothing is built, the page says why, and the code stays where it is. Fix the reason and go on again, or select **Start fresh**. If the attempt was updating a pull request and that pull request got new commits since, its unfinished code no longer fits. The page says so, and **Build again** starts from the files of the pull request.
 
-To see the work order as an attempt got it, with your answers and requests, select **See what it was given**.
+To see the work order as an attempt got it, with your answers and requests, select **See what it was given**. It also lists the blueprint and requirements, and shows the pictures.
+
+## Pictures
+
+A build gets the pictures of the work order's blueprint and requirements, of the work order itself, and of the feedback it was made from. The agent gets them as files outside the repository, so they are not committed. A picture you change later doesn't change what an earlier attempt was given.
+
+A build takes up to 20 PNG, JPEG, GIF or WebP pictures of up to 10 MB each. It still runs when a picture can't be given, and the attempt says which one and why. This happens when the agent or an older Legan on the computer can't take pictures, or when the account is on another computer.
 
 ## Limits
 

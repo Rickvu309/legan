@@ -362,7 +362,8 @@ async function usualRepository({ records, machines }: Filler, tx: Tx, accountId:
   return held.size === 1 ? [...held][0]! : null
 }
 
-export async function createWorkOrderIn(factory: Filler, tx: Tx, accountId: AccountId, person: AccountId, { tests, blueprint, body: text, outOfScope, criteria: listed, repository: chosen, target, ...planning }: NewWorkOrder): Promise<WorkOrder> {
+export async function createWorkOrderIn(factory: Filler, tx: Tx, reader: Reader, { tests, blueprint, body: text, outOfScope, criteria: listed, repository: chosen, target, ...planning }: NewWorkOrder): Promise<WorkOrder> {
+  const { workspace: accountId, person } = reader
   await requireLinked(factory, tx, accountId, planning.project, [...(planning.parent ? [planning.parent] : []), ...(planning.blockedBy ?? [])])
   if (planning.from) await requireFinding(factory, tx, accountId, planning.from)
   const from = blueprint === undefined ? await onlyBlueprint(factory, tx, accountId, planning.project) : blueprint
@@ -372,7 +373,7 @@ export async function createWorkOrderIn(factory: Filler, tx: Tx, accountId: Acco
   const { data } = await factory.store.create(tx, accountId, 'workOrder', {
     ...planning, body: text ?? [], outOfScope: outOfScope ?? '', criteria: listed ?? [], ready: false,
     repository: held, target: target ?? null, pins, stage: 'draft', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null, ...(tests && { tests }),
-  })
+  }, reader)
   return data as WorkOrder
 }
 

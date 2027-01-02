@@ -512,6 +512,27 @@ export const GivenAfterAReview: Story = {
   },
 }
 
+const drawing = (words: string, width: number, height: number) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="#dbe7e4"/><text x="50%" y="45%" font-family="sans-serif" font-size="22" text-anchor="middle" fill="#123">${words}</text><rect x="35%" y="62%" width="30%" height="36" rx="8" fill="#0f5132"/></svg>`)}`
+
+const pictured = [
+  { from: 'blueprint' as const, key: 'BP-1', where: 'Design for the blueprint Hero', alt: 'The first screen', name: '1-hero.png', fileId: drawing('Your first time on the sea, guided.', 800, 500), width: 800, height: 500 },
+  { from: 'feedback' as const, key: 'FB-1', where: 'Sent by a customer in FB-1', alt: '', name: 'phone.png', fileId: drawing('On my phone', 390, 640), left: 'too_large' as const },
+]
+
+export const GivenPictures: Story = {
+  ...scene({ stage: 'review', attempts: [attempt(1, 'done', { summary, pictures: pictured })], steps: { 'run-1': { end: summary } } }),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByText('One picture was not given to the agent')).toBeVisible()
+    await userEvent.click(one.getByRole('button', { name: 'See what it was given' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'What attempt 1 was given' }))
+    const pictures = within(await dialog.findByRole('region', { name: 'Pictures' }))
+    await expect(pictures.getByRole('button', { name: 'Open picture: The first screen' })).toBeVisible()
+    await expect(pictures.getByText('Not given. It is larger than 10 MB.')).toBeVisible()
+    await expect(within(dialog.getByRole('region', { name: 'Blueprint and requirements' })).getByText('BP-1')).toBeVisible()
+  },
+}
+
 const failed = (reason: string, error: string, more: Parameters<typeof attempt>[2] = {}) => scene({ stage: 'failed', attempts: [attempt(1, 'failed', { reason, error, ...more })], steps: { 'run-1': { end: error } } })
 
 export const DefaultBranch: Story = scene(() => ({

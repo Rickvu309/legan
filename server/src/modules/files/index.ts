@@ -20,6 +20,7 @@ export type FilesHandle = {
   kept(accountId: AccountId, idempotencyKey: string, outside: boolean): Promise<FileMeta | null>
   meta(accountId: AccountId, fileId: FileId, options?: { until?: AbortSignal }): Promise<FileMeta | null>
   readyUploads(accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlyMap<FileId, FileMeta>>
+  metas(tx: Tx, accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlyMap<FileId, FileMeta>>
   origins(accountId: AccountId, fileIds: readonly FileId[], options?: { tx?: Tx }): Promise<Pick<FileMeta, 'id' | 'name' | 'source' | 'outside'>[]>
   marked(tx: Tx, accountId: AccountId, fileIds: readonly FileId[]): Promise<boolean>
   present(tx: Tx, accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlySet<FileId>>
@@ -55,6 +56,7 @@ export const files: Module<FilesHandle> = {
       kept: store.kept,
       meta: store.meta,
       readyUploads: store.readyUploads,
+      metas: store.metas,
       marked: async (tx, accountId, fileIds) => (await store.origins(accountId, fileIds, { tx })).some(file => file.outside),
       present: store.present,
       firstRead: store.firstRead,

@@ -3,10 +3,11 @@ import { nfc } from '../../platform/whole.ts'
 import type { TextStatus } from '../files/index.ts'
 import type { WorkspaceRecord } from '../workspace/index.ts'
 import type { PromptDocument, PromptIssue, PromptProject, PromptSources } from './prompt.ts'
+import type { Unseen } from './pictures.ts'
 
 type Data = Record<string, unknown>
 
-export type RunFile = { fileId: FileId; path: string; text?: TextStatus; document?: string; project?: true; textLater?: true; textFrom?: RunId; broughtBy?: RunId; aside?: true; sha256?: string; size?: number }
+export type RunFile = { fileId: FileId; path: string; text?: TextStatus; document?: string; project?: true; textLater?: true; textFrom?: RunId; broughtBy?: RunId; aside?: true; sha256?: string; size?: number; withheld?: Unseen }
 
 export type Context = {
   issue: PromptIssue | null

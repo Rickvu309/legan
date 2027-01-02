@@ -21,7 +21,8 @@ import { targetClosed } from './waitingSend.ts'
 import { createOwnLine, lineIn, type OwnLine, type Sent } from './ownLine.ts'
 import { createLine, forgetLine, NEXT_TOPIC, type Line, type StartNext, type Stops } from './waiting.ts'
 import { LOOK_TOPIC, type Brings, type SubagentsLook } from './brings.ts'
-import { documentsOf, inputPath, type RunFile } from './context.ts'
+import { documentsOf, inputPath, safeName, type RunFile } from './context.ts'
+import { cannotSee } from './pictures.ts'
 import { issueInputs, readIssueInputs } from './issueInputs.ts'
 import { whoMay, type HeldText, type WhoMay } from './reach.ts'
 import { readPick } from './choose.ts'
@@ -119,6 +120,7 @@ export { MAX_BUILD_PROMPT } from './answered.ts'
 export { MESSAGE_LIMIT } from './chats.ts'
 export { cleaned } from './outsideText.ts'
 export { awayFromPage } from './editToChoose.ts'
+export { cannotSee, safeName }
 export type { Agent, PromptRules, PromptRulesRun, RunEvent, RunFile, RunSettled, RunState, RunView, StartInput }
 
 export type SessionView = { id: string; title: string; issueId: string | null; documentId: string | null; documentIds: string[]; projectId: string | null }
@@ -376,7 +378,7 @@ const workOf = (input: StartInput): WorkInput => {
   if (!work || !message || !computer) throw new Error('A work run needs a message and a computer.')
   return {
     sessionId: input.sessionId, requestId: input.requestId ?? null, projectId: input.projectId ?? null, title: input.title ?? null, message, prompt: input.prompt ?? '', otherPrompt: input.otherPrompt,
-    agent: input.agent ?? null, model: input.model ?? null, machineId: computer, work, ...(input.writtenBy && { writtenBy: input.writtenBy }), openBuilds: input.openBuilds, pick: input.pick ?? null, startedBy: input.startedBy,
+    agent: input.agent ?? null, model: input.model ?? null, machineId: computer, work, ...(input.inputs?.length && { inputs: input.inputs }), ...(input.writtenBy && { writtenBy: input.writtenBy }), openBuilds: input.openBuilds, pick: input.pick ?? null, startedBy: input.startedBy,
   }
 }
 

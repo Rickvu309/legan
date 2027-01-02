@@ -3,7 +3,7 @@ import { z } from 'zod'
 const id = z.string().min(1).refine(value => value.trim() === value && !value.includes('\0') && value.isWellFormed())
 const scope = { workspace: id, person: id, file: id }
 const membership = z.strictObject({ workspace: id, person: id, role: z.enum(['Owner', 'Admin', 'Member', 'Guest']) })
-const place = { kind: z.enum(['document', 'issue', 'project', 'feedback', 'testResult', 'chat', 'run', 'mail']), id }
+const place = { kind: z.enum(['document', 'issue', 'project', 'feedback', 'testResult', 'factory', 'chat', 'run', 'mail']), id }
 const state = z.enum(['readable', 'denied', 'deleted'])
 const current = { kind: z.enum(['document', 'file']), id }
 const history = { kind: z.literal('version'), id, version: z.number().int().positive() }

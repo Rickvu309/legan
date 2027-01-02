@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { IssueFile } from '../../../../../shared/index.ts'
+import type { IssueFile, MaxPictureBytes } from '../../../../../shared/index.ts'
 import { ActionMenu, ActivityItem, Avatar, Button, IconButton, Input, PropertyList, toast, Tooltip } from '../../../design-system/index.ts'
 import { FileRow, openFilePreview } from '../../../lib/files/FileView.tsx'
-import { ACCEPT } from '../../../lib/files/files.ts'
+import { ACCEPT, formatSize, kindOf } from '../../../lib/files/files.ts'
 import { useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
 import { useUploads } from '../../../lib/uploads/uploads.ts'
+import { StillPicture } from '../../workspace/documents/index.ts'
 import { RecordComments, type RecordEvent } from '../kit/RecordComments.tsx'
 import { RefRow, Section, Title } from '../kit/RecordPage.tsx'
 import { SaveNote, SaveProblem } from '../kit/SaveNote.tsx'
@@ -20,6 +21,8 @@ import { AddWork, ArchivedNote, ConnectedWork, FactRow, Labels, PickRow, ThemeWo
 import { markedLines, oneLine, pickedQuote, wordsOf } from './words.ts'
 import { openMakeWork } from './MakeWork.tsx'
 import { whenText } from '../kit/clock.ts'
+
+const MOST_BYTES: MaxPictureBytes = 10_000_000
 
 type Props = { item: Item; themes: readonly ThemeRow[]; sources: readonly string[]; onTheme: (anchor: HTMLElement) => void; onDismiss: () => void }
 
@@ -173,13 +176,27 @@ function Files({ item, children }: { item: Item; children: ReactNode }) {
   const uploads = useUploads({ onReady: file => save([...latest.current, file]) })
   const add = () => input.current?.click()
   const any = item.files.length + uploads.files.length > 0
+  const pictures = item.files.filter(file => kindOf(file.name) === 'img')
+  const built = pictures.filter(file => file.size <= MOST_BYTES).length
   return (
     <>
       <input ref={input} type="file" multiple hidden accept={ACCEPT} aria-label="Files" onChange={event => { uploads.add([...event.target.files ?? []]); event.target.value = '' }} />
       {any && (
         <Section title="Files" count={item.files.length} action={<IconButton size="sm" icon="plus" label="Add files" onClick={add} />}>
+        {pictures.length > 0 && (
+          <ul className="fb-pictures">
+            {pictures.map(file => (
+              <li key={file.fileId}>
+                <StillPicture picture={{ file: file.fileId, alt: file.name, width: 0, height: 0 }} />
+                <span className="fb-picture-name"><span title={file.name}>{file.name}</span><IconButton size="sm" icon="close" label={`Remove ${file.name}`} onClick={() => remove(file)} /></span>
+                <span>{[formatSize(file.size), file.size > MOST_BYTES && 'Too large for a build (over 10 MB)'].filter(Boolean).join('. ')}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {built > 0 && <p className="fb-quiet">{built === 1 ? 'A build of work made from this feedback gets the picture.' : 'A build of work made from this feedback gets the pictures.'}</p>}
         <div className="fb-files">
-          {item.files.map(file => <FileRow key={file.fileId} file={file} onOpen={() => openFilePreview(file)} onRemove={() => remove(file)} removeLabel="Remove file" />)}
+          {item.files.filter(file => !pictures.includes(file)).map(file => <FileRow key={file.fileId} file={file} onOpen={() => openFilePreview(file)} onRemove={() => remove(file)} removeLabel="Remove file" />)}
           {uploads.files.map(file => (
             <p key={file.key} className="fb-quiet">{file.name}: {file.error ?? 'Uploading…'} {file.error && <Button size="sm" kind="ghost" onClick={() => uploads.remove(file.key)}>Clear</Button>}</p>
           ))}

@@ -94,6 +94,7 @@ export type FileFunctions = {
   kept(accountId: AccountId, idempotencyKey: string, outside: boolean): Promise<FileMeta | null>
   meta(accountId: AccountId, fileId: FileId, options?: { until?: AbortSignal }): Promise<FileMeta | null>
   readyUploads(accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlyMap<FileId, FileMeta>>
+  metas(tx: Tx, accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlyMap<FileId, FileMeta>>
   origins(accountId: AccountId, fileIds: readonly FileId[], options?: { tx?: Tx }): Promise<Pick<FileMeta, 'id' | 'name' | 'source' | 'outside'>[]>
   present(tx: Tx, accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlySet<FileId>>
   firstRead(accountId: AccountId, fileIds: readonly FileId[], tx?: Tx): Promise<ReadonlyMap<FileId, boolean>>
@@ -358,6 +359,12 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     return new Map(rows.map(row => [row.id, toMeta(row)]))
   }
 
+  async function metas(tx: Tx, accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlyMap<FileId, FileMeta>> {
+    if (!fileIds.length) return new Map()
+    const { rows } = await tx.query<FileRow>(`select ${COLUMNS} from files_files where account_id = $1 and id = any($2)`, [accountId, fileIds])
+    return new Map(rows.map(row => [row.id, toMeta(row)]))
+  }
+
   async function origins(accountId: AccountId, fileIds: readonly FileId[], { tx }: { tx?: Tx } = {}): Promise<Pick<FileMeta, 'id' | 'name' | 'source' | 'outside'>[]> {
     if (!fileIds.length) return []
     return (await (tx ?? db).query<Pick<FileRow, 'id' | 'name' | 'source' | 'outside'>>(`select id, name, source, outside from files_files where account_id = $1 and id = any($2)${tx ? ' for share' : ''}`, [accountId, fileIds])).rows
@@ -390,5 +397,5 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     if (gone.rowCount) await files.remove(`${accountId}/${fileId}`)
   }
 
-  return { put, kept, meta, readyUploads, origins, present, firstRead, open, text, remove, readWaiting }
+  return { put, kept, meta, readyUploads, metas, origins, present, firstRead, open, text, remove, readWaiting }
 }

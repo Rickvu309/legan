@@ -1,3 +1,4 @@
+import type { MaxPictureBytes } from '../../../../../shared/index.ts'
 import { pictureData } from './pictureData.ts'
 
 export { turnedJpeg } from './pictureData.ts'
@@ -6,7 +7,7 @@ export type ReadyPicture = { file: File; width: number; height: number }
 
 export class PictureRefused extends Error {}
 
-const MOST_BYTES = 10_000_000
+const MOST_BYTES: MaxPictureBytes = 10_000_000
 const tooLarge = () => new PictureRefused('This picture is larger than 10 MB. Add a smaller one.')
 const NAMED = /\.(png|jpe?g|gif|webp|avif|bmp|svg|heic|heif|tiff?)$/i
 

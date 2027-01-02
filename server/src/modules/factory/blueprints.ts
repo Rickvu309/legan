@@ -6,6 +6,7 @@ import { body, criteria, oneRecord, place, recordId, requestId, title } from './
 import type { Factory, Lane, WithActions } from './context.ts'
 import { markOf } from './revisions.ts'
 import { ORIGIN, idIn, notFound, type Draft } from './store.ts'
+import type { Reader } from '../workspace/index.ts'
 
 const links = z.array(recordId).max(50).transform(list => [...new Set(list)])
 export const blueprintInput = z.object({ requestId, project: recordId, title, body: body.optional(), requirements: links.optional(), section: z.enum(['containers', 'components', 'features']).optional(), ...place })
@@ -33,10 +34,10 @@ async function linked({ store }: Pick<Factory, 'store'>, tx: Tx, accountId: Acco
 
 type NewBlueprint = { project: string; title: string; body?: Block[] | undefined; requirements?: string[] | undefined; section?: BlueprintSection | undefined; parent?: string | null | undefined; order?: number | undefined }
 
-export async function createBlueprintIn(factory: Pick<Factory, 'store' | 'records'>, tx: Tx, accountId: AccountId, { body: text, requirements = [], section, parent, order, ...input }: NewBlueprint): Promise<Blueprint> {
+export async function createBlueprintIn(factory: Pick<Factory, 'store' | 'records'>, tx: Tx, accountId: AccountId, { body: text, requirements = [], section, parent, order, ...input }: NewBlueprint, reader?: Reader): Promise<Blueprint> {
   await factory.records.mutate(accountId, ORIGIN, [], { tx })
   await linked(factory, tx, accountId, input.project, requirements)
-  return (await factory.store.create(tx, accountId, 'blueprint', { ...input, body: text ?? [], requirements, revision: null, revisionMark: null, approved: null, section: section ?? 'features', parent: parent ?? null, ...(order !== undefined && { order }) })).data as Blueprint
+  return (await factory.store.create(tx, accountId, 'blueprint', { ...input, body: text ?? [], requirements, revision: null, revisionMark: null, approved: null, section: section ?? 'features', parent: parent ?? null, ...(order !== undefined && { order }) }, reader)).data as Blueprint
 }
 
 export async function approveBlueprintIn(factory: Pick<Factory, 'platform' | 'records' | 'store' | 'revisions'>, tx: Tx, accountId: AccountId, person: AccountId, id: string, marks: Readonly<Record<string, string>>): Promise<Blueprint> {

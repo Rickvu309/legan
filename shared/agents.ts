@@ -348,6 +348,7 @@ export type ComputerAgent = {
   settings?: 'too_wide'
   models?: string[]
   outside?: true
+  takesPictures?: true
 }
 
 export type Computer = {

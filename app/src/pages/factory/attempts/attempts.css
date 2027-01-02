@@ -36,8 +36,12 @@
 .fac-at-why { padding: 0 0 var(--space-1) var(--space-6); font: var(--type-caption); color: var(--muted); text-wrap: pretty; }
 .fac-at .fac-command code { padding: 0; background: none; }
 
-.fac-at-given { display: grid; min-width: 0; padding: 0 var(--space-5) var(--space-5); overflow-wrap: anywhere; }
+.fac-at-given { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; padding: 0 var(--space-5) var(--space-5); overflow-wrap: anywhere; }
 .fac-at-given .fac-body { margin-top: var(--space-3); }
+.fac-at-pictures { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(160px, 100%), 1fr)); gap: var(--space-4); margin: var(--space-2) 0 0; padding: 0; list-style: none; }
+.fac-at-pictures li { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); min-width: 0; font-size: var(--text-sm); color: var(--muted); }
+.fac-at-pictures .ed-picture-frame { width: 100% !important; max-height: 160px; }
+.fac-at-left { color: var(--body); }
 .fac-at-scope { margin: var(--space-2) 0 0; color: var(--body); white-space: pre-wrap; }
 .fac-at-wait { min-height: var(--space-8); padding-block: var(--space-2); }
 

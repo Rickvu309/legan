@@ -25,11 +25,11 @@ export function createPlanActions(factory: Factory): PlanActions {
   return {
     async createRequirement(actor, input) {
       const { requestId, ...fields } = requirementInput.parse(input)
-      return store.onceFor(actor, { projects: [fields.project], records: [['requirements', fields.parent]] }, `requirement:${records.replayKey(actor, requestId)}`, tx => createRequirementIn(factory, tx, actor.workspace, fields))
+      return store.onceFor(actor, { projects: [fields.project], records: [['requirements', fields.parent]] }, `requirement:${records.replayKey(actor, requestId)}`, tx => createRequirementIn(factory, tx, actor.workspace, fields, actor))
     },
     async createBlueprint(actor, input) {
       const { requestId, ...fields } = blueprintInput.parse(input)
-      return store.onceFor(actor, { projects: [fields.project], records: [['blueprints', fields.parent], ...(fields.requirements ?? []).map(id => ['requirements', id] as const)] }, `blueprint:${records.replayKey(actor, requestId)}`, tx => createBlueprintIn(factory, tx, actor.workspace, fields))
+      return store.onceFor(actor, { projects: [fields.project], records: [['blueprints', fields.parent], ...(fields.requirements ?? []).map(id => ['requirements', id] as const)] }, `blueprint:${records.replayKey(actor, requestId)}`, tx => createBlueprintIn(factory, tx, actor.workspace, fields, actor))
     },
     async approveBlueprint(actor, given, input) {
       const id = idFrom(given)
@@ -40,10 +40,10 @@ export function createPlanActions(factory: Factory): PlanActions {
       const { requestId, issueRun, ...fields } = workOrderInput.parse(input)
       const accountId = actor.workspace
       const receipt = await store.onceFor(actor, { projects: [fields.project], records: [['blueprints', fields.blueprint || null], ['workOrders', fields.parent], ['workAttempts', fields.from?.attempt], ...(fields.blockedBy ?? []).map(id => ['workOrders', id] as const)] }, `work-order:${records.replayKey(actor, requestId)}`, async tx => {
-        if (!issueRun) return createWorkOrderIn(factory, tx, accountId, actor.person, fields)
+        if (!issueRun) return createWorkOrderIn(factory, tx, actor, fields)
         const snapshot = await issueResult(factory, accountId, actor.person, issueRun, tx)
         if (!snapshot || !('issue' in snapshot)) throw new HttpError(422, 'issue_required', 'Choose an issue first.')
-        const made = await createWorkOrderIn(factory, tx, accountId, actor.person, { ...fields, githubIssue: snapshot.issue })
+        const made = await createWorkOrderIn(factory, tx, actor, { ...fields, githubIssue: snapshot.issue })
         return { id: made.id, issueRun }
       })
       if (('issueRun' in receipt ? receipt.issueRun : undefined) !== issueRun) throw new HttpError(409, 'issue_changed', 'This request was already used for a different issue.')

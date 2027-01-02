@@ -21,6 +21,7 @@ import { changedSince } from './changed.ts'
 import { GoOn } from './GoOn.tsx'
 import { HELD, heldWords, holdOf, saidOf } from './held.ts'
 import { openGiven } from './Given.tsx'
+import { notGivenLines, notGivenTitle } from './pictures.ts'
 import { Asked } from './Said.tsx'
 import { hasSteps, questionOf, sessionOf } from './runs.ts'
 import { clock, isLive, isTicking, timeLine, workedMs } from './times.ts'
@@ -56,6 +57,7 @@ export function AttemptCard({ order, attempts, attempt, latest = false, seek = f
         <Bar attempt={attempt} runs={runs} />
         {latest && <Outdated order={order} attempt={attempt} />}
         {feedback && <Asked feedback={feedback} />}
+        <NotGiven attempt={attempt} />
         {failure && (latest ? <LatestFailed order={order} failure={failure} noneWith={attempt.reason === 'plan_limit' ? run?.choice?.noneWith : undefined} /> : <Callout tone="error" size="sm" title={reasonOf(attempt) || failure.title} />)}
         {attempt.moving?.state === 'refused' && latest && <Callout tone="error" size="sm" title={`This didn’t move to ${attempt.moving.computer}, and the build has stopped`}><p>{attempt.moving.text}</p></Callout>}
         {(from || stopped || kept) && <p className="fac-at-quiet">{[from, stopped, kept].filter(Boolean).join(' ')}</p>}
@@ -70,6 +72,12 @@ export function AttemptCard({ order, attempts, attempt, latest = false, seek = f
       </div>
     </ActivityItem>
   )
+}
+
+function NotGiven({ attempt: { pictures = [] } }: { attempt: WorkAttempt }) {
+  const title = notGivenTitle(pictures)
+  if (!title) return null
+  return <Callout tone="neutral" icon="alert" size="sm" title={title}>{notGivenLines(pictures).map(line => <p key={line}>{line}</p>)}</Callout>
 }
 
 function Bar({ attempt, runs }: { attempt: WorkAttempt; runs: readonly AgentRun[] }) {

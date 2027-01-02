@@ -1,11 +1,14 @@
 import { parseId } from '../../platform/index.ts'
 
 type Data = Readonly<Record<string, unknown>>
-const KINDS = { issues: 'issue', activity: 'issue', projects: 'project', documents: 'document', feedback: 'feedback', testResults: 'testResult' } as const
+const DRAFTS = { blueprints: 'factory', requirements: 'factory', workOrders: 'factory', feedbackThemes: 'factory' } as const
+const KINDS = { issues: 'issue', activity: 'issue', projects: 'project', documents: 'document', feedback: 'feedback', testResults: 'testResult', ...DRAFTS } as const
 type Target = { kind: typeof KINDS[keyof typeof KINDS], id: string }
 type Links = { target: Target, previous: string[], next: string[] }
 
 const keeps = (collection: string): collection is keyof typeof KINDS => Object.hasOwn(KINDS, collection)
+const hasPictures = (collection: string) => collection === 'documents' || Object.hasOwn(DRAFTS, collection)
+export const marksHeld = (collection: string) => !Object.hasOwn(DRAFTS, collection)
 const object = (value: unknown): value is Data => !!value && typeof value === 'object' && !Array.isArray(value)
 const valid = (id: unknown): id is string => typeof id === 'string' && !!id && id.trim() === id && !id.includes('\0') && id.isWellFormed()
 
@@ -20,8 +23,8 @@ export function filesOf(collection: string, data: Data | null): { ids: string[],
       const id = parseId('file', explicit ? item['fileId'] : item['id'])
       if (id) ids.add(id)
       else if (explicit) isWhole = false
-    } else if (collection !== 'documents' || item['type'] === 'picture') {
-      const file = collection === 'documents' ? item['file'] : item['fileId']
+    } else if (!hasPictures(collection) || item['type'] === 'picture') {
+      const file = hasPictures(collection) ? item['file'] : item['fileId']
       if (valid(file)) ids.add(file)
       else isWhole = false
     }
@@ -36,7 +39,7 @@ export function filesOf(collection: string, data: Data | null): { ids: string[],
     const replies = data['replies'] ?? []
     if (Array.isArray(replies)) for (const reply of replies) collect(object(reply) ? reply['attach'] : null)
     else isWhole = false
-  } else collect(data[collection === 'documents' ? 'body' : 'files'])
+  } else collect(data[hasPictures(collection) ? 'body' : 'files'])
   return { ids: [...ids], isWhole }
 }
 

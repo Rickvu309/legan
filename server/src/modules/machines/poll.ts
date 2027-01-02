@@ -34,7 +34,8 @@ const agentSchema = z.object({
   forks: z.boolean().optional().catch(undefined),
   takesMessages: z.boolean().optional().catch(undefined),
   messagesStay: z.boolean().optional().catch(undefined),
-}).refine(({ version, problem }) => version !== null || NEEDS_NO_VERSION.has(problem), 'A version is needed.').transform(({ models, settings, forks, takesMessages, messagesStay, ...agent }) => ({ ...agent, ...(settings && { settings }), ...(models?.length && { models }), ...(forks && { forks: true as const }), ...(takesMessages && { takesMessages: true as const, ...(messagesStay && { messagesStay: true as const }) }) }))
+  takesPictures: z.boolean().optional().catch(undefined),
+}).refine(({ version, problem }) => version !== null || NEEDS_NO_VERSION.has(problem), 'A version is needed.').transform(({ models, settings, forks, takesMessages, messagesStay, takesPictures, ...agent }) => ({ ...agent, ...(takesPictures && { takesPictures: true as const }), ...(settings && { settings }), ...(models?.length && { models }), ...(forks && { forks: true as const }), ...(takesMessages && { takesMessages: true as const, ...(messagesStay && { messagesStay: true as const }) }) }))
 
 const repoKey = z.string().max(200).regex(/^[a-z0-9][a-z0-9.-]*(:\d{1,5})?(\/[\w~-][\w.~-]*)+$/i)
 

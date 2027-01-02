@@ -141,6 +141,26 @@ export const ItemKeys: Story = {
   },
 }
 
+const drawing = (words: string, width: number, height: number) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="#dbe7e4"/><text x="50%" y="45%" font-family="sans-serif" font-size="22" text-anchor="middle" fill="#123">${words}</text><rect x="35%" y="62%" width="30%" height="36" rx="8" fill="#0f5132"/></svg>`)}`
+
+const withPicture = () => patch('feedback', saved('FB-9')!.id, { files: [
+  { fileId: drawing('Your first time on the sea', 390, 640), name: 'client-phone-screenshot.png', size: 26_400, text: 'none', lineCount: null, truncated: false },
+] })
+
+export const ItemPicture: Story = {
+  ...page('/feedback/FB-9', { now, setup: withPicture }),
+  name: 'Feedback with a picture',
+  play: async ({ canvasElement }) => {
+    const files = within(await within(canvasElement).findByRole('region', { name: 'Files' }))
+    await expect(files.queryByText(/sees only its name/)).toBeNull()
+    await expect(files.getByText('A build of work made from this feedback gets the picture.')).toBeVisible()
+    await userEvent.click(files.getByRole('button', { name: 'Open picture: client-phone-screenshot.png' }))
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'client-phone-screenshot.png' })).toBeVisible())
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  },
+}
+
 export const ItemQuoted: Story = { ...page('/feedback/FB-1', { now }), name: 'Feedback in a theme, with a quote' }
 
 export const ItemDark: Story = { ...page('/feedback/FB-1', { now }), name: 'Feedback, dark', globals: { theme: 'dark' } }

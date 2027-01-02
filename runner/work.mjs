@@ -14,7 +14,7 @@ import { dropUnfinished, keepUnfinished, unfinishedHere } from './unfinished.mjs
 import { ProxyFailure } from './proxy-wire.mjs'
 import { capture, runCheck, saveLog } from './checks.mjs'
 import { branchOf, builtHere, fileReader, git, gitSaid, isBuildBranch, isWhole, keepBuilt, lastLine, settingsInEnv } from './git.mjs'
-import { inOrder } from './files.mjs'
+import { inOrder, inside } from './files.mjs'
 import { createEnding, limitFields } from './limits.mjs'
 import { fetchRemoteRef, newestOnRemote } from './newest.mjs'
 import { AGENT_HOME, TIDYING_MARK, TIDY_ENTRY, claimFolder, isFolder, isHeld, keepPackages, keptFor, noteKept, packageLists, removeTree } from './place.mjs'
@@ -411,7 +411,7 @@ function onlineNote(repo, command) {
 
 const reportOf = text => splitReport(text).report
 
-export async function talk({ agent, model, prompt, place, base, reads, names, packages, signal, secrets, runAgent, agentEnded, limited, onLimits, emit, onSpent, limitMs, log }) {
+export async function talk({ agent, model, prompt, place, base, reads, names, packages, pictures, signal, secrets, runAgent, agentEnded, limited, onLimits, emit, onSpent, limitMs, log }) {
   const { name, parser, saidAtLast } = AGENTS[agent]
   const parse = parser({ cwd: place.code, streams: [], model, secrets })
   const shownWords = words => shownError(words, { secrets })
@@ -430,7 +430,7 @@ export async function talk({ agent, model, prompt, place, base, reads, names, pa
   const tooLong = () => new WorkError('timed_out', `${name} was still working after ${Math.round(limitMs / 60000)} minutes, so Legan stopped it. What it wrote is kept on this computer.`)
   let ended
   try {
-    ended = await runAgent({ agent, model, prompt, cwd: place.code, base, reads, names, packages, temp: place.temp, signal: AbortSignal.any([signal, limit]), secrets, onLine, onStderr: () => {} })
+    ended = await runAgent({ agent, model, prompt, cwd: place.code, base, reads, names, packages, pictures, temp: place.temp, signal: AbortSignal.any([signal, limit]), secrets, onLine, onStderr: () => {} })
   } catch (error) {
     signal.throwIfAborted()
     if (limit.aborted) throw tooLong()
@@ -700,6 +700,26 @@ async function claimWithStep(asked, context, showAfterMs = CLAIM_STEP_MS) {
   }
 }
 
+const PICTURES = 'pictures'
+
+const picturesIn = inputs => (inputs ?? []).filter(input => String(input?.path).startsWith(`${PICTURES}/`))
+
+async function bringPictures(dir, { pictures = [], fetchPicture, signal }) {
+  const folder = join(dir, PICTURES)
+  rmSync(folder, { recursive: true, force: true })
+  mkdirSync(folder)
+  const files = await inOrder(picturesIn(pictures), MAX_UPLOADS, async input => {
+    const name = basename(String(input.path))
+    if (input.path !== `${PICTURES}/${name}` || !inside(folder, name)) throw new WorkError('bad_input', 'The work order names a picture outside its folder.')
+    await fetchPicture(input, folder, name)
+    return join(folder, name)
+  }, signal)
+  signal.throwIfAborted()
+  return { folder, files }
+}
+
+const whereAre = (prompt, { folder }) => `${prompt}\n\nThe files named under pictures are in this folder: ${folder}`
+
 export async function build(asked, context) {
   const { agent, model, repo, blocked, signal, runAgent, agentEnded, limited, onLimits, emit, onAgent, onSpent, onDone, onBuilt, onEnded = left => left.release(), log, limitMs, contained, secrets = [] } = context
   const sharedTools = await mayBuild(asked, context, agent === 'codex' && !asked.proxy?.address)
@@ -732,9 +752,12 @@ export async function build(asked, context) {
     const packages = await packagesFor(job, base, place, kept, context, start, defaultBranch)
     const agentHome = packages && await place.giveAgentHome(packages, agent)
 
+    const pictures = picturesIn(context.pictures).length ? await step(context, 'given-pictures', 'Getting the pictures', () => bringPictures(dir, context)) : null
+    const told = resolution ? resolutionPrompt(prompt, resolution.files, job.onto.number, base) : prompt
+
     onAgent({ dir, base, start, branch: wanted })
     place.used = true
-    const outcome = await talk({ agent, model, prompt: resolution ? resolutionPrompt(prompt, resolution.files, job.onto.number, base) : prompt, place, base: start, reads: place.reads, names: repo.env, packages: agentHome, signal, secrets, runAgent, agentEnded, limited, onLimits, emit, onSpent, limitMs, log })
+    const outcome = await talk({ agent, model, prompt: pictures ? whereAre(told, pictures) : told, place, base: start, reads: pictures ? [...place.reads, pictures.folder] : place.reads, names: repo.env, packages: agentHome, pictures, signal, secrets, runAgent, agentEnded, limited, onLimits, emit, onSpent, limitMs, log })
     const cost = spentOf(outcome)
     const { report, said } = saidIn(outcome.text, context)
     const question = questionOf(report)
