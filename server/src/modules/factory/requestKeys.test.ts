@@ -337,8 +337,9 @@ test('two people can each stop all work with the same request id', async () => {
 test('leaving the line gives each person their own copy of the work order', async () => {
   const t = await shared()
   const { order } = await t.workOrder(t.home)
-  const pair = await t.bothSend<{ workOrder: WorkOrder }>(`/factory/work-orders/${order.id}/leave-line`, {}, {}, () => t.edit('workOrders', order.id, { title: 'Revised' }))
-  assert.deepEqual([pair.mine.workOrder.title, pair.theirs.workOrder.title], [order.title, 'Revised'])
-  await pair.repeated()
-  await t.keysAre(`left-line:${order.id}:`)
+  const path = `/factory/work-orders/${order.id}/leave-line`
+  const pair = await t.bothSend<{ workOrder: WorkOrder; left: boolean }>(path, {}, {}, () => t.edit('workOrders', order.id, { title: 'Revised' }))
+  assert.deepEqual([pair.mine.workOrder.title, pair.theirs.workOrder.title, pair.mine.left], [order.title, 'Revised', false])
+  for (const [who, { workOrder }] of [[t.home, pair.mine], [t.guest, pair.theirs]] as const) assert.deepEqual((await t.post(who, path, {})).body, { workOrder, left: true })
+  await t.keysAre(`leave-line:${order.id}:`)
 })

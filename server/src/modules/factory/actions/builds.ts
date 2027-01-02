@@ -141,11 +141,14 @@ export function createBuildActions(factory: Factory, connections: Connections): 
       return { ...answer, isNew }
     },
     leaveLine: async (by, order, input) => {
-      const { answer, isNew } = await act(by, 'left-line', order, input, id => ({ workOrders: [id] }), async (tx, id) => {
+      let left = true
+      const { answer: workOrder, isNew } = await act(by, 'leave-line', order, input, id => ({ workOrders: [id] }), async (tx, id) => {
         await store.askFor(tx, by, id)
-        return orders.leaveLine(tx, by, id)
+        const now = await orders.leaveLine(tx, by, id)
+        left = now.left
+        return now.workOrder
       })
-      return { ...answer, isNew }
+      return { workOrder, left, isNew }
     },
     goOn: async (by, given, input) => {
       const { requestId: request = newId('req') } = goOnInput.parse(input)
