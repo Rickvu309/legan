@@ -148,3 +148,38 @@ test('the guide explains which other chats agents can use and when the web stays
   assert.match(shown(true), /asks them questions and gives them work/)
   assert.match(shown(true), /can’t use the web from then on/)
 })
+
+const published = name => mdxToMarkdown(readFileSync(join(import.meta.dirname, '../content/docs', name + '.mdx'), 'utf8'))
+
+test('the published guide links to sub-agents and explains when to send a message now', () => {
+  assert.ok(isOpen('subagents'))
+  const agent = published('product/agent')
+  assert.match(agent, /Send now/)
+  assert.match(agent, /Codex 0\.177\.3 or newer/)
+  assert.match(agent, /rule files/)
+  assert.match(agent, /codex resume/)
+  assert.match(agent, /20 messages to sub-agents and your other chats together/)
+  assert.match(agent, /files with a question or a review/)
+  assert.match(agent, /ends the talk for this request/)
+  assert.match(published('product/work'), /product\/sub-agents/)
+  const sub = published('product/sub-agents')
+  assert.match(sub, /45 seconds/)
+  assert.match(sub, /3 sub-agents at once/)
+  assert.match(sub, /10 sub-agents/)
+  assert.match(sub, /never starts sub-agents/)
+  assert.equal(sub.includes('legan source add'), OPEN.ownSources)
+  const log = published('resources/changelog')
+  assert.match(log, /January 2, 2027/)
+  assert.match(log, /Send now/)
+  assert.match(log, /product\/sub-agents/)
+})
+
+test('the guide gives the computer requirements for Codex to work with text from someone else', () => {
+  for (const name of ['your-computer/what-runs-where', 'your-computer/claude-code-and-codex', 'channels/email']) {
+    const text = published(name)
+    assert.doesNotMatch(text, /Legan has opened (this|such)|not open to Codex yet/, name)
+    assert.match(text, /Codex 0\.177\.3 or newer/, name)
+    assert.match(text, /Legan 0\.2\.218 or newer/, name)
+    assert.match(text, /macOS or Linux/, name)
+  }
+})
