@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 import { cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -183,9 +184,15 @@ test('a session with 500 earlier runs is read with one query', async t => {
     [first],
   )
   const last = await s.ended(sessionId, NO)
-  const query = t.mock.method(s.platform.db, 'query')
-  assert.deepEqual([...await s.runs.usedWeb(s.accountId, [last, first])].toSorted(), [[last, NO], [first, NO]].toSorted())
-  assert.equal(query.mock.callCount(), 1)
+  const own = new AsyncLocalStorage<boolean>()
+  const query = s.platform.db.query.bind(s.platform.db)
+  let asked = 0
+  t.mock.method(s.platform.db, 'query', (sql: string, params?: readonly unknown[]) => {
+    if (own.getStore()) asked++
+    return query(sql, params)
+  })
+  assert.deepEqual([...await own.run(true, () => s.runs.usedWeb(s.accountId, [last, first]))].toSorted(), [[last, NO], [first, NO]].toSorted())
+  assert.equal(asked, 1)
   await setMark(s, 'run_many_250', YES)
   assert.deepEqual([await s.read(last), await s.read(first)], [YES, NO])
 })
