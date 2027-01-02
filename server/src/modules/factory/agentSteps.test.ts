@@ -282,7 +282,10 @@ test('the columns of the steps wait for no save of an older server, so each save
   const both = ['factory_versions', 'factory_revisions']
   await db.query('alter table factory_revisions drop column agent, drop column text_by, drop column approved; alter table factory_versions drop column agent, drop column text_by, drop column accepted_by')
   const sql = await readFile(new URL('./migrations/025_agent_steps.sql', import.meta.url), 'utf8')
-  const add = () => db.tx(tx => tx.query(sql))
+  const add = () => db.tx(async tx => {
+    await tx.query("set local statement_timeout = '2s'")
+    await tx.query(sql)
+  })
   for (const table of both) {
     await db.tx(async save => {
       await save.query(`select 1 from ${table} limit 1`)
