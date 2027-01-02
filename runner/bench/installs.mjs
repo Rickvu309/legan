@@ -77,7 +77,7 @@ async function measured(runner, manager) {
     const disk = Number(execFileSync('du', ['-sk', b.home.work], { encoding: 'utf8' }).split('\t')[0])
     return { manager, load: loadavg()[0], workDiskMB: Math.round(disk / 1024), results }
   } finally {
-    for (const work of cleanups.reverse()) await work()
+    for (const work of cleanups.toReversed()) await work()
   }
 }
 
