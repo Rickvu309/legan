@@ -174,7 +174,7 @@ test('only the person who started a chat allows the web there, and not for work 
   assert.equal((await s.data('agentSessions', 'chat'))['web'], undefined)
 })
 
-for (const way of ['quote', 'takeover', 'work'] as const) test(`a ${way} counts later words of an agent in the source project when the computer takes the turn`, async () => {
+for (const way of ['quote', 'takeover', 'work'] as const) test(`${way} counts later words of an agent in the source project when the computer takes the turn`, async () => {
   const s = await setup()
   await s.project('origin')
   const { run } = await s.work({ projectId: 'origin' }, {})
@@ -192,5 +192,18 @@ for (const way of ['quote', 'takeover', 'work'] as const) test(`a ${way} counts 
   const spec = await s.runner.claim()
   assert.deepEqual([spec.id, spec.mode, spec.web], [waiting.id, ...HELD])
   await s.runner.finish(spec, {})
+  assert.deepEqual(await s.sends(chat), HELD)
+})
+
+test('a file copied from a document keeps the date of its agent words in the chat decision', async () => {
+  const s = await setup()
+  await s.newDocument(s.browser, 'brief', { title: 'Brief', body: BODY })
+  const file = await s.files.put(s.accountId, { name: 'brief.md', body: new TextEncoder().encode('Brief'), source: 'export' })
+  await s.issue('MAIL', { outside: true })
+  const chat = { sessionId: 'files' }
+  assert.deepEqual(await s.sends({ ...chat, sources: ['MAIL'], inputs: [{ fileId: file.id, path: 'inputs/brief.md', document: 'brief' }] }), HELD)
+  assert.equal(await s.allow('/api/runs/chats/files/web'), 200)
+  s.minute()
+  assert.equal(await s.write(agent, 'patch', 'documents', 'brief', { title: 'Changed' }), 'applied')
   assert.deepEqual(await s.sends(chat), HELD)
 })
