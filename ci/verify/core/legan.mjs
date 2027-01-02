@@ -13,7 +13,7 @@ export const serverSettings = ({ builders = '', bots = '', invitations = false, 
   ...(invitations ? { INVITES_OPEN_FOR: 'all' } : {}),
   ...(bots ? { BOT_THREAD: 'list', BOT_THREAD_ACCOUNTS: bots } : {}),
   ...switchedOn(switches),
-  ...(switches.includes('mcp') && { MCP_HOST: 'mcp.localhost', FACTORY_LIMIT_HOLD: builders, BACKEND_ORIGIN: 'http://127.0.0.1' }),
+  ...(switches.includes('mcp') && { MCP_HOST: 'mcp.localhost', SUBAGENTS: 'on', FACTORY_LIMIT_HOLD: builders, BACKEND_ORIGIN: 'http://127.0.0.1' }),
   ...(apps ? { ...Object.fromEntries(Object.entries(apps).map(([key, address]) => [settingOf(key), address])), EDGE_SECRET: SECRETS.edge, LEGAN_LOOPBACK_PROXIES: 'off' } : { LEGAN_LOOPBACK_PROXIES: 'on' }),
 })
 
