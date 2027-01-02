@@ -5,7 +5,9 @@ import { IconButton } from '../../components/actions/IconButton/IconButton.tsx'
 import { isCut, isPlainText } from '../../hooks/useCut.ts'
 import { Tooltip } from '../../overlays/Tooltip/Tooltip.tsx'
 import { ContextMenu } from '../../overlays/ContextMenu/ContextMenu.tsx'
-import type { MenuItem } from '../../overlays/Menu/Menu.tsx'
+import { Button } from '../../components/actions/Button/Button.tsx'
+import { usePopover } from '../../overlays/Popover/Popover.tsx'
+import { Menu, type MenuItem } from '../../overlays/Menu/Menu.tsx'
 import { GroupHead, type GroupHeadProps } from '../List/GroupHead.tsx'
 import './DataTable.css'
 
@@ -36,6 +38,7 @@ export type DataTableRowEvent = MouseEvent<HTMLTableRowElement> | KeyboardEvent<
 export interface ColumnHeaderProps {
   as?: ElementType
   columnKey: string
+  compactSort?: boolean
   sort?: DataTableSort | null
   onSort?: ((sort: DataTableSort) => void) | undefined
   children?: ReactNode
@@ -57,6 +60,7 @@ export interface DataTableProps<T extends object> {
   className?: string
   minWidth?: number | string
   stackOnNarrow?: boolean
+  compactSort?: boolean
   showActions?: boolean
 }
 
@@ -80,11 +84,11 @@ export function SortButton({ columnKey, sort, onSort, children, ...rest }: SortB
   )
 }
 
-export function ColumnHeader({ as: Tag = 'th', columnKey, sort, onSort, children, className = '' }: ColumnHeaderProps) {
+export function ColumnHeader({ as: Tag = 'th', columnKey, compactSort, sort, onSort, children, className = '' }: ColumnHeaderProps) {
   const direction = sort?.key === columnKey ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined
   return (
     <Tag scope={Tag === 'th' ? 'col' : undefined} role={Tag === 'th' ? undefined : 'columnheader'}
-      className={'dtable-th ' + className} aria-sort={direction}>
+      className={'dtable-th ' + className} aria-sort={direction} aria-label={compactSort && typeof children === 'string' ? children : undefined}>
       {onSort
         ? <SortButton columnKey={columnKey} sort={sort} onSort={onSort}>{children}</SortButton>
         : <span className="dtable-label">{children}</span>}
@@ -107,9 +111,29 @@ function CellText({ children }: CellTextProps) {
 
 const cellOf = (value: ReactNode) => isPlainText(value) ? <CellText>{value}</CellText> : value
 
+function CompactSort<T extends object>({ columns, sort, onSort }: Pick<DataTableProps<T>, 'columns' | 'sort' | 'onSort'>) {
+  const menu = usePopover<HTMLButtonElement>()
+  const sortable = columns.filter(c => c.sortable)
+  const active = sortable.find(c => c.key === sort?.key)
+  if (!onSort || !sortable.length) return null
+  return <div className="dtable-compact-sort">
+    <Button kind="ghost" ref={menu.ref} aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle}>
+      Sort by {active?.label ?? 'column'}{active && <span aria-hidden="true">{sort?.dir === 'desc' ? '↓' : '↑'}</span>}
+      {active && <span className="sr-only">{sort?.dir === 'desc' ? 'Descending' : 'Ascending'}</span>}
+    </Button>
+    {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} label="Sort by" items={[
+      ...sortable.map(c => ({ id: c.key, label: c.label, checked: c === active, radio: true, onSelect: () => onSort({ key: c.key, dir: 'asc' }) })),
+      ...active ? [{ separator: true }, ...(['asc', 'desc'] as const).map(dir => ({
+        id: dir, label: dir === 'asc' ? 'Ascending' : 'Descending', radio: true, checked: dir === sort?.dir,
+        onSelect: () => onSort({ key: active.key, dir }),
+      }))] : [],
+    ]} />}
+  </div>
+}
+
 export function DataTable<T extends object>({
   label, columns, rows = [], groups, rowKey = 'id', sort, onSort, onRowClick, rowActions,
-  selectedIds, empty = 'No results', className = '', minWidth, stackOnNarrow = false, showActions = false,
+  selectedIds, empty = 'No results', className = '', minWidth, stackOnNarrow = false, compactSort = false, showActions = false,
 }: DataTableProps<T>) {
   const fit = stackOnNarrow && typeof minWidth === 'number' && minWidth > 0
   const columnWidth = (width: number | string | undefined) => fit && typeof width === 'number'
@@ -149,12 +173,13 @@ export function DataTable<T extends object>({
   const tableStyle: TableStyle = { '--table-min': fit ? undefined : typeof minWidth === 'number' ? minWidth + 'px' : minWidth }
   return (
     <div className={['dtable table-fade', stackOnNarrow && 'stackable', showActions && 'show-actions', className].filter(Boolean).join(' ')}>
+      {stackOnNarrow && compactSort && onSort && <CompactSort columns={columns} sort={sort} onSort={onSort} />}
       <table className="dtable-table" aria-label={label} style={tableStyle}>
         <colgroup>{columns.map(c => <col key={c.key} style={{ width: columnWidth(c.width) }} />)}</colgroup>
         <thead>
           <tr>
             {columns.map(c => (
-              <ColumnHeader key={c.key} columnKey={c.key} sort={sort} onSort={c.sortable ? onSort : undefined}
+              <ColumnHeader key={c.key} columnKey={c.key} compactSort={compactSort} sort={sort} onSort={c.sortable ? onSort : undefined}
                 className={c.align === 'right' ? 'right' : ''}>{c.label}</ColumnHeader>
             ))}
           </tr>
