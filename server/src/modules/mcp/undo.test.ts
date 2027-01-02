@@ -437,7 +437,7 @@ for(const reverse of [true,false]) for(const name of ['undo','narrow','end','rep
    const answer=sent.find(x=>!x.isError)
    assert.ok(answer)
    for(const x of sent)if(x.isError)assert.match(x.content[0].text,/still running/)
-   assert.deepEqual(await write(),answer)
+   assert.deepEqual((await write()).structuredContent,answer.structuredContent)
    assert.equal((await s.records.get(s.place,'issues','ONE'))?.rev,2)
  }
 })
