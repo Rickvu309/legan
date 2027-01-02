@@ -92,6 +92,42 @@ test('a person picks only stored GitHub items and a new read cannot replace them
   assert.doesNotMatch((await t.claimed()).prompt, /outside-only|my-log/)
 })
 
+test('an accepted fix that never reached the pull request leaves its GitHub items for the next build', async () => {
+  const t = await opened()
+  const { run } = (await t.start('read')).body
+  await t.desk.report(await t.claimed(), [{ seq: 1, type: 'done', text: 'Read.', feedback: data }])
+  assert.equal((await t.review({ run, ids: ['c0', 'k0'] })).status, 200)
+  const buildAndAccept = async (n: number, after: string | null) => {
+    assert.equal((await t.press(`build-${n}`)).status, 200)
+    const build = await t.claimed()
+    assert.equal(build.work?.action, 'build')
+    const patch = await t.desk.upload(build, 'change.patch', 'diff --git a/src/run.ts b/src/run.ts\n')
+    await t.desk.report(build, [{ seq: 1, type: 'done', text: 'Built.', evidence: evidence({ branch: build.work.branch, head: String(n).repeat(40), patch }) }])
+    const path = `/factory/attempts/${t.id}:${n}`
+    assert.equal((await t.call(t.person, 'POST', path + '/review', { requestId: `accept-${n}`, decision: 'accepted', after, changesShown: true, criteria: [{ id: 'c1', verdict: 'met' }] })).status, 200)
+    assert.equal((await t.call(t.person, 'POST', path + '/deliver', { requestId: `deliver-${n}` })).status, 200)
+    return { build, delivery: await t.claimed() }
+  }
+  const first = await buildAndAccept(2, null)
+  assert.match(first.build.prompt, /outside-only/)
+  await t.desk.report(first.delivery, [{ seq: 1, type: 'failed', error: 'Pull request #7 got new commits, so build again on top of them.', reason: 'pull_request_moved' }])
+  const look = await t.claimed()
+  assert.equal(look.work?.action, 'deliver')
+  t.platform.clock.advance(1000)
+  await t.desk.report(look, [{ seq: 1, type: 'done', text: '', pullRequest: pullRequest({ head: 'e'.repeat(40), seenAt: t.platform.clock.now().toISOString() }) }])
+
+  const second = await buildAndAccept(3, null)
+  assert.match(second.build.prompt, /outside-only/)
+  assert.match(second.build.prompt, /> my-log/)
+  assert.equal((await t.attempt(3)).github?.[0]?.count, 2)
+  await t.desk.report(second.delivery, [{ seq: 1, type: 'done', text: 'Updated.', pullRequest: pullRequest({ head: 'd'.repeat(40), pushed: 'd'.repeat(40) }) }])
+
+  const again = await t.call(t.person, 'POST', `/factory/attempts/${t.id}:3/review`, { requestId: 'again', decision: 'changes_requested', after: (await t.attempt(3)).review, changesShown: true, note: 'One more test.' })
+  assert.equal(again.status, 200)
+  assert.equal((await t.press('last')).status, 200)
+  assert.doesNotMatch((await t.claimed()).prompt, /outside-only|my-log/)
+})
+
 test('a pick needs no note and a read of a different pull cannot supply it', async () => {
   const t = await opened()
   const { run } = (await t.start('read')).body
