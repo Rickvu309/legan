@@ -200,6 +200,7 @@ const requireReader = [
   'GET /api/files/:id/text',
   'POST /api/runs',
   'POST /api/runs/resolve',
+  'POST /api/runs/chats/:id/web',
   'GET /api/runs/waiting/:id',
   'POST /api/runs/waiting/:id/send',
   'POST /api/runs/waiting/:id/now',
