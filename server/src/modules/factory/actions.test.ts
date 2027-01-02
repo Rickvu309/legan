@@ -65,7 +65,7 @@ async function planned({ plan, page, marks, who }: Connected) {
   const approve = async (actor: Actor, requestId: string) => plan.approveBlueprint(actor, blueprint.id, { requestId, marks: await marks(who, blueprint.id) })
   await approve(page, 'approve')
   const order = await plan.createWorkOrder(page, { ...spec('order'), blueprint: blueprint.id, criteria: CRITERIA, repository: REPO })
-  const other = await plan.createWorkOrder(page, spec('other'))
+  const other = await plan.createWorkOrder(page, { ...spec('other'), blueprint: null })
   return { requirement, blueprint, order, other, approve }
 }
 
@@ -326,7 +326,7 @@ test('each planning step tells its caller from code which records it changed, al
   assert.equal(await revOf('blueprints', blueprint.id), 3)
   const order = await twice(() => plan.createWorkOrder(caller, { ...spec('w'), blueprint: blueprint.id, criteria: CRITERIA, repository: REPO }))
   assert.deepEqual(last, [{ kind: 'work_order', id: order.id, before: null, after: 1 }])
-  const other = await twice(() => plan.createWorkOrder(caller, spec('o')))
+  const other = await twice(() => plan.createWorkOrder(caller, { ...spec('o'), blueprint: null }))
   await twice(() => plan.pinWorkOrder(caller, other.id, { requestId: 'p', blueprint: blueprint.id, revision: 1 }))
   assert.deepEqual(last, [{ kind: 'work_order', id: other.id, before: 1, after: 2 }])
   let rev = 1

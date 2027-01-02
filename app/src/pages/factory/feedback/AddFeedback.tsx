@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, Dialog, Field, Input, SegmentedControl, Select, Tag, Textarea, Tooltip, openDialog, toast, useCut } from '../../../design-system/index.ts'
 import { FileRow } from '../../../lib/files/FileView.tsx'
 import { ACCEPT } from '../../../lib/files/files.ts'
@@ -56,6 +56,11 @@ function AddFeedback({ project, first, close }: { project: string; first: Mode; 
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   const uploads = useUploads()
+  const here = useRef(true)
+  useEffect(() => {
+    here.current = true
+    return () => { here.current = false }
+  }, [])
   const text = useRef<HTMLTextAreaElement>(null)
   const files = useRef<HTMLInputElement>(null)
   const table = useRef<HTMLInputElement>(null)
@@ -82,7 +87,8 @@ function AddFeedback({ project, first, close }: { project: string; first: Mode; 
         await arrived('feedback', made.id)
         setWords('')
         setForm({ from: '', source: '', type: 'other' })
-        toast(`${made.key} created`, { action: 'Open', onAction: () => navigate(recordPath('feedback', made.key)), replaceKey: 'feedback' })
+        toast(`${made.key} created`, { replaceKey: 'feedback' })
+        if (here.current) navigate(recordPath('feedback', made.key))
       } else {
         const input = { project, items: good.map(({ item: { receivedAt, ...item } }) => ({ ...item, ...(receivedAt && { receivedAt }) })) }
         const made = await sendOnce(['feedback-many', input], requestId => factoryApi().addManyFeedback({ requestId, ...input }))

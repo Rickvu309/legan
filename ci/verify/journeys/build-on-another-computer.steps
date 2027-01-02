@@ -78,7 +78,7 @@ drawn
 in radiogroup Verdict on criterion 1: click radio Not met
 click button ~Request changes
 fill textbox What should change? = An item that sits exactly on its threshold must be listed. Ly giấy 12oz is missing.
-in form Request changes: click button ~Request changes
+in form Request changes: click button Send only
 see You asked for changes
 click button Go to build attempt 2
 url /work-order/WO-1
@@ -99,7 +99,7 @@ drawn
 in radiogroup Verdict on criterion 1: click radio Not met
 click button ~Request changes
 fill textbox What should change? = Say it in the readme too. An item that sits exactly on its threshold must be listed.
-in form Request changes: click button ~Request changes
+in form Request changes: click button Send only
 see You asked for changes
 click button Go to build attempt 3
 url /work-order/WO-1

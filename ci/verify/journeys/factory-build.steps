@@ -146,7 +146,7 @@ shot b-change-kept
 press Escape
 click button Remove the change to REQ-1
 see-no New text for REQ-1
-in form Request changes: click button ~Request changes
+in form Request changes: click button Send only
 see You asked for changes
 server workReviews has changes_requested
 shot b-changes-requested

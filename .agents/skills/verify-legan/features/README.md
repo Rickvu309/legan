@@ -46,7 +46,7 @@ These have no file here, because a journey in `ci/verify/journeys/` holds the st
 | Project updates and dates | `/project/<id>` | `project-update` | plain |
 | Files in the composer, unsent files and replies | `/work`, a new issue, a comment | `composer-files`, `unsent-files`, `live-thread` | plain |
 | Bot, the one conversation | `/bot`, the Agent panel, Telegram | `bot-conversation`, `bot-panel` | `--on bot` |
-| Factory | a project's Factory tab, `/factory`, once on in Settings | `factory-plan`, `factory-around`, `factory-build`, `factory-deliver`, `build-on-another-computer` | plain |
+| Factory | a project's Factory tab, `/factory`, once on in Settings | `factory-plan`, `factory-around`, `factory-build`, `factory-deliver`, `factory-fewer-steps`, `build-on-another-computer` | plain |
 | Members, invitations, sharing, teams | `/members`, `/app/invitations`, Share in a document | `invitations` | `--invitations` |
 | Sub-agents | a chat, once on in Settings | `subagents` | `--on subagents` |
 | Office, Factory and the other apps at their own addresses | the page to choose a product | `move-split` and the other `move-*` | `--two-addresses` |
