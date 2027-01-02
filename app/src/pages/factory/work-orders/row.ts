@@ -13,7 +13,6 @@ export type OrderRow = {
   order: WorkOrder
   stage: WorkOrderStage
   state: WorkAttempt['state'] | null
-  starts?: true
   words: string
   short: string
   group: StageGroup

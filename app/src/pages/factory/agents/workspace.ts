@@ -1,7 +1,7 @@
 import type { PullRequest, WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
 import type { HomeFacts } from '../home/home.ts'
 
-export type Built = { order: WorkOrder; attempt: WorkAttempt; result: WorkAttempt }
+export type Built = { order: WorkOrder; attempt: WorkAttempt }
 
 export type Pull = { order: WorkOrder; pull: PullRequest }
 
@@ -16,12 +16,11 @@ const latestOf = <T extends { order: string; n: number }>(list: readonly T[]): M
 }
 
 export function builtIn({ orders, attempts }: Pick<HomeFacts, 'orders' | 'attempts'>): Built[] {
-  const results = latestOf(attempts.filter(one => one.evidence))
-  const latest = latestOf(attempts)
+  const latest = latestOf(attempts.filter(one => one.evidence))
   const waits = (one: Built) => Number(one.order.stage === 'review')
   return orders.flatMap(order => {
-    const result = results.get(order.id)
-    return result ? [{ order, attempt: latest.get(order.id)!, result }] : []
+    const attempt = latest.get(order.id)
+    return attempt ? [{ order, attempt }] : []
   }).toSorted((a, b) => waits(b) - waits(a) || endOf(b).localeCompare(endOf(a)))
 }
 

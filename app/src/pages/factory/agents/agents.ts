@@ -18,10 +18,9 @@ export function agentLists(facts: HomeFacts): AgentLists {
     const attempt = order.latestAttempt && byId(facts.attempts).get(order.latestAttempt)
     return attempt ? [[order.id, attempt.session] as const] : []
   }))
-  const builds = (rows: readonly HomeRow[]) => rows.flatMap(({ answer, ...row }) => {
+  const builds = (rows: readonly HomeRow[]) => rows.flatMap(row => {
     const session = sessionOf.get(row.id)
-    const asked = answer?.slice(answer.indexOf('?')) ?? ''
-    return session ? [{ ...row, id: session, module: 'agents' as const, to: `${agentPath(facts.project, session)}${asked}` }] : []
+    return session ? [{ ...row, id: session, module: 'agents' as const, to: agentPath(facts.project, session) }] : []
   })
   const asking = facts.orders.filter(one => one.stage === 'needs_input').map(one => one.id)
   const chats = talks(facts)

@@ -5,7 +5,6 @@ import { useStore } from '../../../lib/store.ts'
 import { useBuild } from '../attempts/useBuild.tsx'
 import { CheckList } from '../attempts/Evidence.tsx'
 import { filesOf, linesOf, untested } from '../attempts/checks.ts'
-import { gist } from '../attempts/words.ts'
 import type { HomeFacts } from '../home/home.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { StageMark, stageOf, useOrderWords } from '../kit/marks.tsx'
@@ -75,19 +74,11 @@ function BuildNext({ order, attempts }: { order: Built['order']; attempts: HomeF
 function Review({ built, attempts }: { built: Built; attempts: HomeFacts['attempts'] }) {
   const { order, attempt } = built
   const waits = order.stage === 'review' && order.latestAttempt === attempt.id
-  const nothing = attempt.evidence ? untested(attempt) : null
+  const nothing = untested(attempt)
   return (
     <>
       <Head built={built} />
       {stageIs(order.stage, 'buildNext') && <BuildNext key={order.id} order={order} attempts={attempts.filter(one => one.order === order.id)} />}
-      {attempt.evidence ? <Result built={built} waits={waits} nothing={nothing} /> : <NoResult built={built} />}
-    </>
-  )
-}
-
-function Result({ built: { order, attempt }, waits, nothing }: { built: Built; waits: boolean; nothing: string | null }) {
-  return (
-    <>
       {attempt.summary && <p className="fac-work-said">{attempt.summary}</p>}
       <section className="fac-at" aria-label="Checks">
         <h3>Checks</h3>
@@ -95,15 +86,6 @@ function Result({ built: { order, attempt }, waits, nothing }: { built: Built; w
         {nothing && <p className="fac-at-quiet">{nothing}</p>}
       </section>
       <Button kind={waits ? 'primary' : 'secondary'} to={reviewPath(order.key, attempt.n)}>{waits ? `Review attempt ${attempt.n}` : 'Open review'}</Button>
-    </>
-  )
-}
-
-function NoResult({ built: { order, attempt, result } }: { built: Built }) {
-  return (
-    <>
-      <p className="fac-work-said">{gist(attempt) || `Nothing of attempt ${attempt.n} to review yet.`}</p>
-      <Button to={reviewPath(order.key, result.n)}>Open review of attempt {result.n}</Button>
     </>
   )
 }
@@ -117,7 +99,7 @@ function Files({ built }: { built: Built }) {
   return (
     <>
       <Head built={built} />
-      {!attempt.evidence ? <NoResult built={built} /> : shown.length ? (
+      {shown.length ? (
         <section aria-label="Changed files">
           <h3>{attempt.evidence && filesOf(attempt.evidence)?.words}</h3>
           <ul className="fac-work-rows">

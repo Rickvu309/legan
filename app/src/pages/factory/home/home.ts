@@ -1,8 +1,6 @@
 import type { AgentChat, AgentRun, AgentSession, Blueprint, Doc, FactoryRecordKind, Feedback, FeedbackTheme, FactorySuggestion, GuidanceNote, LineReason, PullRequest, Requirement, RunState, SpecProposal, SpecRevision, TestCase, TestResult, TestRun, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage } from '../../../../../shared/index.ts'
 import { moveWords } from '../attempts/move.ts'
 import { HELD, holdOf } from '../attempts/held.ts'
-import { answerPath } from '../attempts/answers.ts'
-import { isStarting, STARTING } from '../attempts/starting.ts'
 import { stoppedByServer } from '../attempts/stops.ts'
 import { failureWords } from '../delivery/words.ts'
 import { changeOf, changesOf, waitingOn } from '../kit/change.ts'
@@ -46,7 +44,7 @@ export type HomeMark =
   | { of: 'session'; status: string }
   | { of: 'icon'; icon: string }
 
-export type HomeRow = { id: string; count?: number; module: ModuleId; to: string; answer?: string; title: string; key: string | null; mark: HomeMark; step: string; at: string }
+export type HomeRow = { id: string; count?: number; module: ModuleId; to: string; title: string; key: string | null; mark: HomeMark; step: string; at: string }
 
 const STEPS: Partial<Record<WorkOrderStage, string>> = {
   needs_input: 'Answer the agent',
@@ -70,11 +68,10 @@ const many = (count: number, one: string, more: string): string => `${count} ${c
 
 const latestAttempt = ({ attempts }: HomeFacts, order: WorkOrder): WorkAttempt | undefined => order.latestAttempt ? byId(attempts).get(order.latestAttempt) : undefined
 
-function orderRow(facts: HomeFacts, order: WorkOrder, step: string): HomeRow {
-  const latest = latestAttempt(facts, order)
-  const answer = order.stage === 'needs_input' && latest ? answerPath(order.key, latest.n) : undefined
-  return { id: order.id, module: 'work-orders', to: recordPath('workOrder', order.key), ...(answer && { answer }), title: order.title, key: order.key, step, at: changedAt(order), mark: { of: 'order', stage: order.stage, latest: latest?.state } }
-}
+const orderRow = (facts: HomeFacts, order: WorkOrder, step: string): HomeRow => ({
+  id: order.id, module: 'work-orders', to: recordPath('workOrder', order.key), title: order.title, key: order.key, step, at: changedAt(order),
+  mark: { of: 'order', stage: order.stage, latest: latestAttempt(facts, order)?.state },
+})
 
 function stoppedByYou(facts: HomeFacts, order: WorkOrder): boolean {
   const attempt = latestAttempt(facts, order)
@@ -252,11 +249,8 @@ export const needsYou = (facts: HomeFacts): HomeRow[] => [
 export const buildingNow = (facts: HomeFacts): HomeRow[] => facts.orders.filter(one => factsOf(one.stage).group === 'Working').map(order => {
   const attempt = latestAttempt(facts, order)
   const machine = attempt?.target.machineName
-  const held = order.stage === 'queued' && attempt && holdOf(attempt, byId(facts.runs).get(attempt.run))
-  const starting = !held && !!attempt && (order.stage === 'queued' || order.stage === 'running') && isStarting(attempt, facts.runs, facts.sessions.find(one => one.id === attempt.session))
-  const step = order.stage === 'delivering' ? 'Opening the pull request' : held ? HELD : starting ? STARTING : order.stage === 'queued' ? 'Waiting for a computer' : order.stage !== 'running' ? factsOf(order.stage).words : attempt?.state === 'stopping' ? moveWords(attempt) ?? 'Stopping' : machine ? `Building on ${machine}` : 'Building'
-  const row = orderRow(facts, order, step)
-  return { ...row, ...(starting && { mark: { of: 'order' as const, stage: 'running' as const, latest: attempt.state } }), at: attempt?.startedAt ?? changedAt(order) }
+  const step = order.stage === 'delivering' ? 'Opening the pull request' : order.stage === 'queued' ? attempt && holdOf(attempt, byId(facts.runs).get(attempt.run)) ? HELD : 'Waiting for a computer' : order.stage !== 'running' ? factsOf(order.stage).words : attempt?.state === 'stopping' ? moveWords(attempt) ?? 'Stopping' : machine ? `Building on ${machine}` : 'Building'
+  return { ...orderRow(facts, order, step), at: attempt?.startedAt ?? changedAt(order) }
 }).toSorted(newest)
 
 export const buildsIn = (rows: readonly HomeRow[]): number => rows.filter(({ mark }) => mark.of === 'order' && mark.stage === 'running' && mark.latest !== 'stopping').length

@@ -77,7 +77,7 @@ function RowLink({ row, strong = false, timed = false }: RowLook & { row: HomeRo
   const [step, stepCut] = useCut<HTMLSpanElement>()
   return (
     <Tooltip label={[titleCut && row.title, stepCut && row.step].filter(Boolean).join(', ')} align="start">
-      <a className="fac-home-row" href={hrefTo(row.answer ?? row.to)}>
+      <a className="fac-home-row" href={hrefTo(row.to)}>
         <Mark mark={row.mark} />
         <span className="fac-home-name"><span ref={title} className="fac-home-title">{row.title}</span>{row.key && <span className="type-id fac-home-key">{row.key}</span>}</span>
         {row.step && <span ref={step} className={strong ? 'fac-home-step strong' : 'fac-home-step'}>{row.step}</span>}

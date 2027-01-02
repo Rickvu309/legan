@@ -165,7 +165,7 @@ type Actions = {
   BuildSends: ComponentType<{ issueId: string } | { draft: Pick<Issue, 'project' | 'files'> }> | null
   IssueResults: ComponentType<{ issueId: string }> | null
   resultsOf: ((issues: readonly string[], facts: ResultFacts) => IssueResult[]) | null
-  SessionBody: ComponentType<{ session: AgentSession; skipFirstPrompt?: boolean; hideEnding?: boolean; follow?: boolean; onReply?: () => void }> | null
+  SessionBody: ComponentType<{ session: AgentSession; skipFirstPrompt?: boolean; hideEnding?: boolean; onReply?: () => void }> | null
   IssueForm?: ComponentType<Record<string, unknown>> | null
   teamItems?: ((team: Team) => MenuItems) | null
   TeamDoor?: ComponentType<{ id: string | undefined; children: ReactNode }> | null

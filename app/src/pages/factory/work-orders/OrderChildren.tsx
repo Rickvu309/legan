@@ -11,12 +11,13 @@ import { linkItems, OrderPicker } from './OrderPicker.tsx'
 import { OrderStage, RowMark } from './OrderStage.tsx'
 import { canBeParent } from './relations.ts'
 import type { OrderRow } from './row.ts'
+import { settled } from './rows.ts'
 
-export function OrderChildren({ order, closed, rows, list }: { order: WorkOrder; closed: boolean; rows: readonly OrderRow[]; list: LinkedList }) {
+export function OrderChildren({ order, rows, list }: { order: WorkOrder; rows: readonly OrderRow[]; list: LinkedList }) {
   const menu = usePopover<HTMLButtonElement>()
   const people = useDisplayPeople()
   const { linked: children, shown, more } = list
-  if (closed && !children.length) return null
+  if (settled(order) && !children.length) return null
   const done = children.filter(row => row.stage === 'delivered').length
   const orders = rows.map(row => row.order)
   const value = children.map(row => row.id)

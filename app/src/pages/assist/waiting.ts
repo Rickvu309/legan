@@ -54,18 +54,6 @@ export type Line = { text: string; detail?: string | null; moving?: boolean; sta
 
 type LineRun = Pick<SessionRun, 'state' | 'requestId' | 'moving'> & { sending?: true; elsewhere?: true; unconfirmed?: true }
 
-const DOING_NOW: readonly (readonly [RegExp, string])[] = [
-  [/^Read /, 'Reads '], [/^(?:Edited|Editing) /, 'Edits '], [/^(?:Wrote|Writing) /, 'Writes '], [/^Created /, 'Creates '], [/^Deleted /, 'Deletes '], [/^Changed /, 'Changes '],
-  [/^Looked /, 'Looks '], [/^Searched /, 'Searches '], [/^Opened /, 'Opens '], [/^Ran /, 'Runs '], [/^Took a step$/, 'Takes a step'],
-]
-
-export function doing(action: NonNullable<SessionActivity['action']>): NonNullable<SessionActivity['action']> {
-  if (action.tool === 'Bash') return { ...action, label: 'Runs a command' }
-  const said = plainLabel(action.label)
-  const found = DOING_NOW.find(([past]) => past.test(said))
-  return { ...action, label: found ? said.replace(found[0], found[1]) : said }
-}
-
 export function runLine(run: LineRun, now: SessionActivity['action'], checking: string | null): Line {
   if (run.sending) return { text: run.elsewhere ? 'Sending in another tab…' : 'Sending…' }
   if (run.state === 'stopping') return { text: stateLine('stopping', run), state: true }

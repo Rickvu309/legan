@@ -31,11 +31,11 @@ function Group({ label, list, remove, words }: GroupProps) {
   )
 }
 
-export function OrderLinks({ order, closed, rows, blockedBy, blocking }: { order: WorkOrder; closed: boolean; rows: readonly OrderRow[]; blockedBy: LinkedList; blocking: LinkedList }) {
+export function OrderLinks({ order, rows, blockedBy, blocking }: { order: WorkOrder; rows: readonly OrderRow[]; blockedBy: LinkedList; blocking: LinkedList }) {
   const menu = usePopover<HTMLButtonElement>()
   const orders = rows.map(row => row.order)
   const waits = order.blockedBy ?? []
-  if (closed && !blockedBy.linked.length && !blocking.linked.length) return null
+  if (settled(order) && !blockedBy.linked.length && !blocking.linked.length) return null
   const wait = (id: string) => void linkOrder(order.id, { blockedBy: toggled(waits, id) })
   const block = (id: string) => void linkOrder(id, { blockedBy: toggled(rows.find(row => row.id === id)?.order.blockedBy ?? [], order.id) })
   return (

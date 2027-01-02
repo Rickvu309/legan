@@ -7,21 +7,18 @@ import { isRefusal, refusalOf } from '../kit/refusal.ts'
 import { answerBuild } from './runApi.ts'
 import { answerBoxId, answerKey, dropAnswer, focusAnswer, useUnsentAnswer } from './useAttempt.ts'
 import { useSend } from './useSend.ts'
-import { whenThere } from '../../../lib/whenThere.ts'
 
-export function Answer({ attempt, run, question, ready }: { attempt: WorkAttempt; run: string; question: string | null; ready: boolean }) {
+export function Answer({ attempt, run, question }: { attempt: WorkAttempt; run: string; question: string | null }) {
   const [text, setText] = useDraft(answerKey(attempt.id))
   const [problem, setProblem] = useState<string | null>(null)
   const { busy, send } = useSend(run)
   const { query } = useRoute()
   const isAsked = !!query['answer'] && Number(query['attempt']) === attempt.n
   useEffect(() => {
-    if (!isAsked || !ready) return
-    whenThere(`#${CSS.escape(answerBoxId(attempt.id))} textarea`, () => {
-      focusAnswer(attempt.id)
-      navigate(`${getRoute().path}?attempt=${attempt.n}`, { replace: true })
-    })
-  }, [isAsked, ready, attempt.id, attempt.n])
+    if (!isAsked) return
+    focusAnswer(attempt.id)
+    navigate(`${getRoute().path}?attempt=${attempt.n}`, { replace: true })
+  }, [isAsked, attempt.id, attempt.n])
   const submit = () => {
     const answer = text.trim()
     if (!answer) return

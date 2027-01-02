@@ -9,19 +9,12 @@ import { isOnTheMove } from './move.ts'
 import { stopBuild } from './runApi.ts'
 import { runsOf } from './runs.ts'
 import { useSend } from './useSend.ts'
-import { isStarting } from './starting.ts'
-import { whenThere } from '../../../lib/whenThere.ts'
-import { reduced } from '../../../design-system/index.ts'
 
 export const useReviewOf = (attempt: WorkAttempt | null | undefined): WorkReview | null => useStore(s => attempt?.review ? s.workReviews?.find(one => one.id === attempt.review) ?? null : null)
 
 export function useRuns(attempt: WorkAttempt | null): AgentRun[] {
   const records = useStore(s => s.agentRuns)
   return useMemo(() => attempt ? runsOf(attempt, records) : [], [attempt, records])
-}
-
-export function useStarting(attempt: WorkAttempt | null): boolean {
-  return useStore(s => !!attempt && isStarting(attempt, s.agentRuns, s.agentSessions.find(one => one.id === attempt.session)))
 }
 
 export function useStop(attempt: WorkAttempt | null, runs: readonly AgentRun[]): { stopping: boolean; stop: () => void } {
@@ -42,19 +35,6 @@ export const unsentAnswer = (attempt: WorkAttempt | null): string => unsentIn(ge
 export const useUnsentAnswer = (attempt: WorkAttempt | null): string => useStore(s => unsentIn(s.composerDrafts, attempt))
 
 export const answerBoxId = (attempt: string): string => `fac-answer-${attempt}`
-
-export const buildId = (order: string, n: number): string => `fac-build-${order}-${n}`
-
-const ROOM_UNDER = 220
-
-export function showBuild(order: string, n: number): void {
-  whenThere(`#${CSS.escape(buildId(order, n))}`, found => {
-    const card = found.closest('article') ?? found
-    const { top } = card.getBoundingClientRect()
-    if (top >= 0 && top < innerHeight - ROOM_UNDER) return
-    card.scrollIntoView({ block: 'start', behavior: reduced() ? 'instant' : 'smooth' })
-  })
-}
 
 export function focusAnswer(attempt: string): void {
   const box = document.getElementById(answerBoxId(attempt))

@@ -38,7 +38,7 @@ export function NeedsYou({ project, rows, nameOf }: NeedsYouProps) {
             <ul ref={firstStop} onKeyDown={stepThrough}>
               {rows.map(row => (
                 <li key={row.id}>
-                  <a href={hrefTo(row.answer ?? row.to)} onClick={list.close}>
+                  <a href={hrefTo(row.to)} onClick={list.close}>
                     <span>{row.title}</span>
                     <small>{[nameOf(row.module), row.key, row.step].filter(Boolean).join(' / ')}</small>
                   </a>
