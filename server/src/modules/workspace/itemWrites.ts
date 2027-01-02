@@ -15,8 +15,8 @@ type Members = Awaited<ReturnType<IdentityHandle['membersIn']>>
 type Actor = { mine: (value: unknown) => boolean; name: string; moderator: boolean }
 const missing = { refused: 'not_found' } as const
 const forbidden = { refused: 'forbidden' } as const
-const statuses = Object.keys({ Triage: true, Backlog: true, Todo: true, 'In Progress': true, 'In Review': true, Done: true, Canceled: true } satisfies Record<IssueStatusLabel, true>)
-const events = new Set<unknown>(statuses.map(label => `changed status to ${label}`))
+export const statusLabels = Object.keys({ Triage: true, Backlog: true, Todo: true, 'In Progress': true, 'In Review': true, Done: true, Canceled: true } satisfies Record<IssueStatusLabel, true>)
+const events = new Set<unknown>(statusLabels.map(label => `changed status to ${label}`))
 const isData = (value: unknown): value is Data => !!value && typeof value === 'object' && !Array.isArray(value)
 const absent = (value: unknown) => value === undefined || value === null
 const same = (a: unknown, b: unknown) => isDeepStrictEqual(a ?? null, b ?? null)

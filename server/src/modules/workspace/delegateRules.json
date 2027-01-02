@@ -1,0 +1,18 @@
+{
+  "now": "2026-06-15T12:00:00.000Z",
+  "session": "ses-1",
+  "issue": {"id": "CREW-7", "title": "Plan the move", "team": "crew", "project": null, "status": "backlog", "priority": "none", "assignee": null, "creator": "mv", "labels": [], "parent": null},
+  "cases": [
+    {"name": "an issue in the backlog that nobody has", "was": {}, "record": {"delegate": "legan", "assignee": "mv", "status": "in-progress"}, "lines": [{"kind": "event", "text": "changed status to In Progress"}, {"kind": "session", "session": "ses-1"}]},
+    {"name": "an issue in triage", "was": {"status": "triage"}, "record": {"delegate": "legan", "assignee": "mv", "status": "in-progress"}, "lines": [{"kind": "event", "text": "changed status to In Progress"}, {"kind": "session", "session": "ses-1"}]},
+    {"name": "an issue to do", "was": {"status": "todo"}, "record": {"delegate": "legan", "assignee": "mv", "status": "in-progress"}, "lines": [{"kind": "event", "text": "changed status to In Progress"}, {"kind": "session", "session": "ses-1"}]},
+    {"name": "an issue of somebody else stays theirs", "was": {"assignee": "ann"}, "record": {"delegate": "legan", "status": "in-progress"}, "lines": [{"kind": "event", "text": "changed status to In Progress"}, {"kind": "session", "session": "ses-1"}]},
+    {"name": "an issue in progress keeps its status", "was": {"status": "in-progress"}, "record": {"delegate": "legan", "assignee": "mv"}, "lines": [{"kind": "session", "session": "ses-1"}]},
+    {"name": "an issue in review keeps its status", "was": {"status": "in-review", "assignee": "mv"}, "record": {"delegate": "legan"}, "lines": [{"kind": "session", "session": "ses-1"}]},
+    {"name": "a finished issue keeps its status", "was": {"status": "done", "assignee": "mv"}, "record": {"delegate": "legan"}, "lines": [{"kind": "session", "session": "ses-1"}]},
+    {"name": "an issue that Legan has, in a new thread: only the line of the thread", "was": {"status": "in-progress", "assignee": "mv", "delegate": "legan"}, "record": {}, "lines": [{"kind": "session", "session": "ses-1"}]},
+    {"name": "a thread that has its line already gets no second one", "was": {"status": "in-progress", "assignee": "mv", "delegate": "legan"}, "before": "ses-1", "record": {}, "lines": []},
+    {"name": "a thread that has its line already, on an issue put back: the status changes without a line", "was": {"status": "todo", "assignee": "mv", "delegate": "legan"}, "before": "ses-1", "record": {"status": "in-progress"}, "lines": []},
+    {"name": "a line of another thread does not count", "was": {"status": "in-progress", "assignee": "mv", "delegate": "legan"}, "before": "ses-0", "record": {}, "lines": [{"kind": "session", "session": "ses-1"}]}
+  ]
+}

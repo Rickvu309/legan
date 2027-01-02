@@ -4,7 +4,14 @@ import { cut, whole } from './whole.ts'
 
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26']
 
-export class ToolRefused extends Error {}
+export class ToolRefused extends Error {
+  static wordsFor(error: unknown, asked?: { input: z.ZodType; given: unknown }): string | null {
+    if (error instanceof ToolRefused || (error instanceof HttpError && error.status !== 401 && error.status < 500)) return error.message
+    if (error instanceof z.ZodError && asked) return wrongFields(error.issues, asked.input, asked.given)
+    if (error instanceof z.ZodError) return error.issues.slice(0, 5).map(issue => `${issue.path.join('.') || 'input'}: ${issue.message}`).join('\n')
+    return null
+  }
+}
 
 export type Tool = { name: string; about: string; reads: boolean; input: z.ZodType; listed: { name: string }; use(given: unknown): Promise<string> }
 
@@ -83,12 +90,6 @@ function wrongFields(issues: readonly z.core.$ZodIssue[], input: z.ZodType, give
   return [...[...misplaced].map(([at, { text }]) => `${at}: ${text}`), ...add, ...wrong].slice(0, 5).join('\n')
 }
 
-function readable(error: unknown, input: z.ZodType, given: unknown): string {
-  if (error instanceof ToolRefused || (error instanceof HttpError && error.status !== 401 && error.status < 500)) return error.message
-  if (error instanceof z.ZodError) return wrongFields(error.issues, input, given)
-  throw error
-}
-
 function parsed(body: string) {
   try {
     return call.safeParse(JSON.parse(body)).data ?? null
@@ -117,6 +118,8 @@ export async function answerTools(body: string, tools: readonly Tool[], instruct
   try {
     return said(await wanted.use(given), false)
   } catch (error) {
-    return said(readable(error, wanted.input, given), true)
+    const words = ToolRefused.wordsFor(error, { input: wanted.input, given })
+    if (words === null) throw error
+    return said(words, true)
   }
 }

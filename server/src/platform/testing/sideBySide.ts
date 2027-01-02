@@ -5,6 +5,7 @@ export function watchTransactions(db: Db): { db: Db; sideBySide: string[] } {
   const watched: Db = {
     ...db,
     tx: (fn, limits) => db.tx(async inside => {
+      const ask = inside.query
       const running = new Set<{ sql: string }>()
       const starts = (what: string) => {
         if (running.size) sideBySide.push(`${what} started during ${[...running].map(one => one.sql).join(' and ')}`)
@@ -14,13 +15,13 @@ export function watchTransactions(db: Db): { db: Db; sideBySide: string[] } {
         starts(asked.sql)
         running.add(asked)
         try {
-          return await inside.query(sql, params)
+          return await ask(sql, params)
         } finally {
           running.delete(asked)
         }
       }
       try {
-        return await fn({ ...inside, query })
+        return await fn(Object.assign(inside, { query }))
       } finally {
         starts('the end of the transaction')
       }
