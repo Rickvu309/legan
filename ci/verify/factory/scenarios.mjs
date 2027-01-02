@@ -1202,7 +1202,8 @@ const OUTSIDE = {
     const result = await agent.use('start_work', buildWith([first, second]))
     assert.deepEqual(result.waiting, [second])
     await reached(agent, result.started[0], 'running')
-    const expectWaits = await pendingWaits(agent, result.started[0])
+    await until(async () => w.agentCalls('build').length === 2, 'the second agent to start', 20000)
+    const expectWaits = await pendingWaits(agent, question)
     for (const [index, mode] of ['off', 'list', 'on', 'off', 'on'].entries()) {
       const restarted = await w.server('/server/restart', { downMs: 100, mode })
       assert.equal(restarted.exitCode, 0)
