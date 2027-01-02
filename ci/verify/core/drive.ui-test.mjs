@@ -35,7 +35,7 @@ const TEAMS = `<!doctype html><html><head><title>Fake Legan</title><style>
 <main aria-label="Teams"><h1>Teams</h1>
 <button id="open">New team</button><button id="behind">Create team</button>
 <button>Archive</button><button>Archive</button>
-<p id="said"></p><a href="mailto:support@legan.app">support@legan.app</a></main>
+<p id="said"></p></main>
 <script>
 const said = text => { document.getElementById('said').textContent = text }
 document.getElementById('behind').addEventListener('click', () => said('The page button took it'))
@@ -96,7 +96,7 @@ main { padding: 24px }
 <section class="pane" aria-label="Pane"></section>
 <div class="spin" role="status" aria-label="Spinner"></div>
 <section class="calm" aria-label="Calm"></section>
-<section id="cards" aria-label="Cards"><div class="card" id="card"></div></section><p id="said"></p><a href="mailto:support@legan.app">support@legan.app</a></main>
+<section id="cards" aria-label="Cards"><div class="card" id="card"></div></section><p id="said"></p></main>
 <script>
 const said = text => { document.getElementById('said').textContent = text }
 document.getElementById('note').addEventListener('click', () => said('Noted'))
@@ -114,7 +114,7 @@ document.getElementById('close').addEventListener('click', () => {
 
 const NET = `<!doctype html><html><head><title>Fake Legan</title></head><body>
 <main><h1>Net</h1><label>Title <input id="title"></label><button id="save">Save version</button>
-<p id="line"></p><p id="wide"></p><p id="said"></p><a href="mailto:support@legan.app">support@legan.app</a></main>
+<p id="line"></p><p id="wide"></p><p id="said"></p></main>
 <script>
 const show = (id, text) => { document.getElementById(id).textContent = text }
 const line = () => show('line', navigator.onLine ? 'Connected' : 'Disconnected')
@@ -137,7 +137,7 @@ main { padding: 24px; min-height: 1400px }
 </style></head><body>
 <main aria-label="Annotate"><div role="toolbar" aria-label="View"><button>Filter</button><button>Display</button><button>Sort</button><button>Group</button></div>
 <label>Title <input id="title"></label> <button id="open">Open</button>
-<p id="said"></p><a href="mailto:support@legan.app">support@legan.app</a></main>
+<p id="said"></p></main>
 <script>
 const state = () => JSON.stringify({ focus: document.activeElement && document.activeElement.id, x: scrollX, y: scrollY, boxes: [...document.querySelectorAll('button, input, label')].map(b => JSON.stringify(b.getBoundingClientRect())) })
 let before = null
