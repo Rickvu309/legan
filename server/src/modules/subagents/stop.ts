@@ -103,9 +103,7 @@ export function createStop({ platform, store, records, runs, next, others, build
     },
     async stopAll(accountId: AccountId, person: AccountId, mainSession: string): Promise<number> {
       const which: Which = rows => rows.filter(row => row.startedBy === person)
-      const chats = await stopThose(accountId, mainSession, 'with_main', which, { main: true, withOthers: true })
-      await builds.stop(accountId, mainSession, which)
-      return chats
+      return stopThose(accountId, mainSession, 'with_main', which, { main: true, withOthers: true })
     },
     async afterMain({ accountId, sessionId, runId }: { accountId: AccountId; sessionId: string; runId: RunId }): Promise<void> {
       let person: AccountId | undefined

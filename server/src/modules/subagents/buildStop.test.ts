@@ -70,3 +70,25 @@ test('a start and a stop of the turn at the same moment leave no build at work',
     assert.ok(state === undefined || /stopp/.test(state), `${isStopFirst} ${state}`)
   }
 })
+
+test('stopping all sub-agents of a chat leaves its builds alone, and the Stop of the chat reaches both', async () => {
+  const s = await building()
+  const [works, waits] = [await s.add(), await s.add()]
+  await s.post(`/factory/work-orders/${waits.id}/links`, { requestId: 'wait', blockedBy: [works.id] })
+  const plain = await s.main()
+  await s.report(plain, [])
+  await s.started(plain.id)
+  await s.done(plain)
+  const turn = await s.chat({ sessionId: await s.sessionOf(plain), requestId: 'builds' })
+  for (const { key } of [works, waits]) await s.says(turn, 'start_build', { order: key })
+  await s.done(turn)
+  const res = await s.app.request(`/api/subagents/chats/${await s.sessionOf(plain)}/stop-all`, { method: 'POST', headers: s.person.headers })
+  assert.deepEqual([res.status, await res.json()], [200, { stopped: 1 }])
+  await s.drain()
+  const { state, stopRequested } = await s.run((await s.runOf(works))!)
+  assert.deepEqual([state, !!stopRequested, !!(await s.orderOf(waits.id)).line, (await s.rows()).map(row => row.stopped_by)], ['queued', false, true, [null, null]])
+  const next = await s.chat({ sessionId: await s.sessionOf(plain), requestId: 'more', message: 'And now?' })
+  await s.runs.stop(s.me, next.id)
+  await s.drain()
+  assert.deepEqual([!!(await s.orderOf(waits.id)).line, (await s.rows()).map(row => row.stopped_by)], [false, ['with_main', 'with_main']])
+})
