@@ -513,7 +513,7 @@ test('a text proposed in a review keeps the agent that wrote it and the mark of 
     const text = await s.saved('requirements', s.requirement.id) as unknown as Requirement
     assert.deepEqual([text.title, text.textBy], ['Call customers', writer === 'agent' ? stepBy(s.home) : undefined], `${writer} then ${decider}`)
     const revision = await s.saved('factoryRevisions', `${s.requirement.id}:2`)
-    assert.deepEqual([text.outside, revision?.['outside']], writer === 'agent' ? [true, true] : [undefined, undefined], `${writer} then ${decider}`)
+    assert.deepEqual([text.outside, revision?.['outside']], [writer, decider].includes('agent') ? [true, true] : [undefined, undefined], `${writer} then ${decider}`)
     assert.deepEqual([revision?.['by'], revision?.['agent']], [person, decider === 'agent' ? stepBy(s.home).agent : undefined])
     t.mock.restoreAll()
   }

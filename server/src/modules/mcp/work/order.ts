@@ -45,7 +45,7 @@ export function orderTargets({ factory: { builds, read }, platform: { db }, reco
 
   const runChecks: WriteTool<typeof checks> = {
     ...labels, name: 'run_checks', title: 'Run checks', input: checks, facts: { attempt: 'id', install: 'boolean', already: 'boolean', different: 'boolean', state: ['running', 'done', 'failed'] },
-    words: 'Repeat internet checks for an attempt id. Give install (the install command) to reinstall and run all.',
+    words: 'Repeat internet checks for an attempt id. install (the install command) reinstalls and runs all.',
     write: ({ id: asked, install }, call) => call.act(async ({ actorFor, key }) => {
       const { before, attempt } = await locate(call, asked)
       if (!attempt) throw new ToolRefused(MISSING)
