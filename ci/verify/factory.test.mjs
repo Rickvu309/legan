@@ -207,6 +207,13 @@ test('the stand-in sandbox runs a check in its folder, and refuses when a real a
   assert.match(run(contained).stderr, /Operation not permitted/)
 })
 
+test('a bench for a real agent leaves the stand-in sandbox out, so that the sandbox of the computer is used', t => {
+  const root = mkdtempSync(join(tmpdir(), 'bench-real-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const { build } = makeBench(join(root, 'bench'), { real: true }).computers
+  assert.deepEqual(['bwrap', 'socat', 'claude', 'gh'].map(tool => existsSync(join(build.home, 'bin', tool))), [false, false, true, true])
+})
+
 test('a prompt with a document tag still reaches the document stand-in', t => {
   const b = bench(t)
   const { path } = worktree(b)

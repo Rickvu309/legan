@@ -16,6 +16,7 @@ export const CHECKS = {
 }
 export const COMPUTERS = ['build', 'account']
 const SHIMS = { claude: 'claude.mjs', gh: 'gh.mjs', tailscale: 'tailscale.mjs', ssh: 'ssh.mjs', bwrap: 'bwrap.mjs', socat: 'bwrap.mjs' }
+const CONTAINS = ['bwrap', 'socat']
 const CODEX = { codex: 'codex.mjs' }
 
 const quote = value => `'${String(value).replaceAll("'", `'\\''`)}'`
@@ -36,12 +37,12 @@ function shim(bin, name, env) {
 
 const loopback = (n, block = randomInt(1, 255)) => (process.platform === 'linux' ? `127.77.${block}.${n}` : '127.0.0.1')
 
-export function makeComputer(home, { address = loopback(1), name = 'build-computer', remotes, peers = [], person = 'owner', codex = false, grok = false }) {
+export function makeComputer(home, { address = loopback(1), name = 'build-computer', remotes, peers = [], person = 'owner', codex = false, grok = false, real = false }) {
   const bin = join(home, 'bin')
   mkdirSync(bin, { recursive: true })
   const calls = join(home, 'agent-calls.jsonl')
   const env = [`STAND_IN_HOME=${quote(home)}`, `STAND_IN_REMOTES=${quote(remotes)}`, `STAND_IN_PERSON=${person}`]
-  const at = Object.fromEntries(Object.keys({ ...SHIMS, ...(codex && CODEX) }).map(tool => [tool, shim(bin, tool, env)]))
+  const at = Object.fromEntries(Object.keys({ ...SHIMS, ...(codex && CODEX) }).filter(tool => !(real && CONTAINS.includes(tool))).map(tool => [tool, shim(bin, tool, env)]))
   writeTool(home, 'tailscale', { address, name, peers })
   return {
     home, calls, address,
@@ -85,13 +86,13 @@ export function makeRepository(dir, { ssh }) {
 
 export const checkoutState = checkout => ({ head: git(checkout, 'rev-parse', 'HEAD'), branch: git(checkout, 'branch', '--show-current'), status: git(checkout, 'status', '--porcelain'), changes: git(checkout, 'diff', 'HEAD'), stashes: git(checkout, 'stash', 'list') })
 
-export function makeBench(path, { codex = false, grok = false } = {}) {
+export function makeBench(path, { codex = false, grok = false, real = false } = {}) {
   const dir = resolve(path)
   if (existsSync(dir) && readdirSync(dir).length) throw new Error(`${dir} is not empty; name a new folder`)
   const remotes = join(dir, 'remotes')
   const block = randomInt(1, 255)
   const names = COMPUTERS.map((name, i) => ({ name: `${name}-computer`, address: loopback(i + 1, block) }))
-  const computers = Object.fromEntries(COMPUTERS.map((name, i) => [name, makeComputer(join(dir, name), { ...names[i], remotes, codex, grok: grok && name === 'account', person: i === 0 ? 'owner' : 'partner', peers: names.filter((_, other) => other !== i) })]))
+  const computers = Object.fromEntries(COMPUTERS.map((name, i) => [name, makeComputer(join(dir, name), { ...names[i], remotes, codex, real, grok: grok && name === 'account', person: i === 0 ? 'owner' : 'partner', peers: names.filter((_, other) => other !== i) })]))
   return { dir, ...makeRepository(dir, { ssh: join(dir, 'build/bin/ssh') }), computers }
 }
 
