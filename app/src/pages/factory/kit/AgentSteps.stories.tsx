@@ -458,6 +458,6 @@ export const OldSuggestions: Story = {
   name: 'A suggestion saved before Legan kept who accepted it names nobody',
   play: async ({ canvasElement }) => {
     const rows = await within(canvasElement).findAllByRole('button', { name: /Legan’s suggestion/ })
-    await expect(rows.map(row => /Accepted by (.+?)(?:$| ·|,)/.test(row.textContent))).toEqual([true, false])
+    await expect(rows.map(row => row.textContent.includes('Accepted by'))).toEqual([true, false])
   },
 }
