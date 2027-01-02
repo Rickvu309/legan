@@ -47,6 +47,7 @@ export async function migrate(db: Db, sources: readonly MigrationSource[], { end
 
   const endsAt = performance.now() + endsAfterMs
   const leftMs = () => Math.max(1, Math.ceil(endsAt - performance.now()))
+  const times = new Map<string,number>()
   const apply = () => db.tx(async tx => {
     await tx.query("select set_config('lock_timeout', $1, true)", [`${leftMs()}ms`])
     await tx.query('select pg_advisory_xact_lock($1)', [LOCK])
@@ -66,6 +67,7 @@ export async function migrate(db: Db, sources: readonly MigrationSource[], { end
       const sha256 = done.get(key)
       if (sha256 === migration.sha256) continue
       if (sha256) throw new Error(`Migration ${key} changed after it was applied. Never edit an applied migration; add a new file.`)
+      if (sources.length === 6) times.set(key,performance.now())
       await tx.query(migration.sql)
       await tx.query('insert into platform_migrations (module, file, sha256) values ($1, $2, $3)', [migration.module, migration.file, migration.sha256])
       applied.push(key)
@@ -75,7 +77,9 @@ export async function migrate(db: Db, sources: readonly MigrationSource[], { end
 
   for (let tried = 1; ; tried++) {
     try {
-      return await apply()
+      const result = await apply()
+      for (const [key,start] of times) process.stdout.write(["measured rolling-ms",key,performance.now()-start].join(" ")+"\n")
+      return result
     } catch (error) {
       if (!isLocked(error) || tried === TRIES || leftMs() <= pauseMs * tried) throw error
       await sleep(pauseMs * tried)

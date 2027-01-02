@@ -648,7 +648,7 @@ for (const name of order) {
   if (!failures.length) {
     console.log(`pass  ${tag}  ${elapsed}${breakdown}`)
     if (name === 'install') for (const r of results) for (const line of r.output.split('\n').filter(l => /^(Tested with |pass {2}|The (build|escape) check passed\.$)/.test(l))) console.log('      ' + line)
-    if (name === 'server' && process.env.CI) for (const r of results) for (const line of r.output.split('\n').filter(l => /^(ran [\d.]+s src\/|measured )/.test(l))) console.log('      ' + line)
+    if (name === 'server' && process.env.CI) for (const r of results) for (const line of r.output.split('\n').filter(l => /(measured rolling-ms|ran [\d.]+s src\/|measured )/.test(l))) console.log('      ' + line)
     if (name === 'windows' || name === 'runner') for (const r of results) for (const line of r.output.split('\n').filter(l => /^Part \d+\/\d+ runs |^ℹ (tests|skipped) /.test(l))) console.log('      ' + line)
     if (name === 'server:sandbox') for (const r of results) for (const line of r.output.split('\n').filter(l => l.startsWith('Tested with '))) console.log('      ' + line)
     for (const line of skips.told) console.log('      ' + line)
