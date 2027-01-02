@@ -58,3 +58,30 @@ test('the list of owners holds the suggestions of connections, and none of a cha
   const { rows } = await s.platform.db.query('select * from factory_suggestion_owners')
   assert.deepEqual(rows, [{ account_id: s.home, suggestion, connection_id: 'one' }])
 })
+
+import { readFileSync } from 'node:fs'
+import { untilWaiting } from '../../platform/testing/index.ts'
+
+test('an earlier save completes while adding the columns', async t => {
+  const s = await desk(t)
+  const sql = readFileSync(new URL('./migrations/025_agent_steps.sql', import.meta.url), 'utf8')
+  const { db } = s.platform
+  await db.query('alter table factory_revisions drop column agent, drop column text_by, drop column approved; alter table factory_versions drop column agent, drop column text_by, drop column accepted_by')
+  await db.query("insert into factory_revisions select account_id, object_id, g, kind, project, key, title, body, criteria, requirements, mark, cause, by, at, outside from factory_revisions cross join generate_series(10,10009) g where n = 1")
+  await db.query("insert into factory_versions (account_id, object_id, n, kind, title, body, criteria, mark, bytes, reason, by, opened_at, at) select account_id, object_id, n, kind, title, body, criteria, mark, 100, 'saved', by, at, at from factory_revisions where n >= 10")
+  let pending: Promise<unknown> | undefined
+  const saved = await db.tx(async tx => {
+    await tx.query("set local deadlock_timeout = '150ms'")
+    await tx.query('select n from factory_versions where account_id = $1 and object_id = $2 order by n desc limit 1', [s.home, s.requirementId])
+    pending = db.tx(async other => {
+      await other.query("set local deadlock_timeout = '1s'")
+      await other.query(sql)
+    })
+    pending.catch(() => {})
+    await untilWaiting(s.platform, 1)
+    await tx.query('select n from factory_revisions where account_id = $1 and object_id = $2 order by n desc limit 1', [s.home, s.requirementId])
+    return 'saved'
+  }).catch((error: { code: string }) => error.code)
+  await pending
+  assert.equal(saved, 'saved')
+})
