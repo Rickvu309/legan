@@ -1,3 +1,4 @@
+import { changes } from '../../lib/remote/records.ts'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
@@ -5,7 +6,7 @@ import { getState, update } from '../../lib/store.ts'
 
 const meta = {
   title: 'Pages/Project activity',
-  id: 'pages',
+  id: 'pages-record-probe',
   tags: ['!autodocs'],
   parameters: pageParameters,
 } satisfies Meta
@@ -227,4 +228,15 @@ export const ProjectUpdateDiscardAsks: Story = {
   ...page('/project/q1-launch?tab=activity', { setup: drafted('On track') }),
   name: 'Project update, the question before a draft is discarded',
   play: async ({ canvasElement }) => { await askedToDiscard(canvasElement) },
+}
+
+export const RemotePost: Story = {
+  ...page('/project/q1-launch?tab=activity', { setup: drafted('Off track') }),
+  play: async ({canvasElement}) => {
+    const composer = await updateComposer(canvasElement)
+    const before = getState().projects
+    await userEvent.click(composer.getByRole('button', {name:'Post update'}))
+    await waitFor(() => expect(getState().updates.some(u => u.lines.includes('Weekly check-in.'))).toBe(true))
+    await expect(changes('projects',before,getState().projects).map(c => [c.op,Object.keys(c.data ?? {})])).toEqual([])
+  }
 }

@@ -15,7 +15,7 @@ import { NewRecordDialog } from '../suggest/NewRecordDialog.tsx'
 import { OrderActivity } from '../work-orders/OrderActivity.tsx'
 import { addOrder, startOver } from '../work-orders/samples.ts'
 
-const meta = { title: 'Pages/Factory steps by an agent', id: 'pages-factory-agent-steps', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
+const meta = { globals: { theme: 'dark' }, title: 'Pages/Factory steps by an agent', id: 'pages-record-probe-agent', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 export default meta
 
 type Story = StoryObj<typeof meta>
@@ -96,7 +96,7 @@ const showsAll = async (doc: Document) => {
   await expect(doc.documentElement.scrollWidth, 'no name makes the page wider').toBeLessThanOrEqual(doc.documentElement.clientWidth)
 }
 
-const SHEET = 'pages-factory-agent-steps--every-step'
+const SHEET = 'pages-record-probe-agent--every-step'
 
 export const EveryStep: Story = {
   name: 'Created, changed, suggested, approved, made ready, built, checked, reviewed and delivered each name the agent and the person',
@@ -106,14 +106,14 @@ export const EveryStep: Story = {
 }
 
 export const EveryStepOnAPhone: Story = {
-  ...inFrame(SHEET, 390, 'Steps by an agent on a phone'),
+  ...inFrame(SHEET, 320, 'Steps by an agent on a phone'),
   play: async ({ canvasElement }) => {
     const { doc } = await frameReady(canvasElement, SHEET, found => found.body.textContent.includes('delivered attempt 2'))
     await showsAll(doc)
   },
 }
 
-const WAITING = 'pages-factory-agent-steps--waiting-for-approval'
+const WAITING = 'pages-record-probe-agent--waiting-for-approval'
 const authorReady = (doc: Document) => [...doc.querySelectorAll('.proplist-row')].find(row => row.textContent.includes('Author'))
 
 export const WaitingForApproval: Story = {
@@ -135,7 +135,7 @@ export const WaitingForApproval: Story = {
 }
 
 export const WaitingOnAPhone: Story = {
-  ...inFrame(WAITING, 390, 'A blueprint by an agent on a phone'),
+  ...inFrame(WAITING, 320, 'A blueprint by an agent on a phone'),
   play: async ({ canvasElement }) => {
     const { doc } = await frameReady(canvasElement, WAITING, authorReady)
     const author = authorReady(doc)!
@@ -216,7 +216,7 @@ export const OwnRow: Story = {
   },
 }
 
-const APPROVED = 'pages-factory-agent-steps--approved-row'
+const APPROVED = 'pages-record-probe-agent--approved-row'
 const approvedBy = (step: Partial<AgentStep>) => update(s => ({ factoryRevisions: s.factoryRevisions!.map((one): SpecRevision => (one.of === 'bpr-1' && one.n === 2 ? { ...one, agent: undefined, ...step } : one)) }))
 const approvedRow = (doc: Document) => within(doc.body).queryByRole('button', { name: /BP-1, revision 2/ })
 const saysWhoApproved = async (doc: Document) => {
@@ -242,7 +242,7 @@ export const ApprovedRow: Story = {
 }
 
 export const ApprovedRowOnAPhone: Story = {
-  ...inFrame(APPROVED, 390, 'Who approved the blueprint of a work order, on a phone'),
+  ...inFrame(APPROVED, 320, 'Who approved the blueprint of a work order, on a phone'),
   play: async ({ canvasElement }) => {
     const { doc } = await frameReady(canvasElement, APPROVED, approvedRow)
     await saysWhoApproved(doc)
@@ -321,9 +321,9 @@ export const NewWorkOrders: Story = {
 }
 
 export const NewOnAPhone: Story = {
-  ...inFrame('pages-factory-agent-steps--new-in-an-empty-list', 390, 'A new requirement by an agent on a phone'),
+  ...inFrame('pages-record-probe-agent--new-in-an-empty-list', 320, 'A new requirement by an agent on a phone'),
   play: async ({ canvasElement }) => {
-    const { doc } = await frameReady(canvasElement, 'pages-factory-agent-steps--new-in-an-empty-list', found => within(found.body).queryByRole('region', { name: /^Suggestions from/ }))
+    const { doc } = await frameReady(canvasElement, 'pages-record-probe-agent--new-in-an-empty-list', found => within(found.body).queryByRole('region', { name: /^Suggestions from/ }))
     const [bounds, frame] = [boxOf(doc, LONG_AGENT).getBoundingClientRect(), doc.documentElement.clientWidth]
     await expect(bounds.right, 'a long name stays inside the box').toBeLessThanOrEqual(frame)
     await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(frame)
@@ -337,9 +337,9 @@ export const EightWait: Story = {
 }
 
 export const EightOnAPhone: Story = {
-  ...inFrame('pages-factory-agent-steps--eight-wait', 390, 'Eight new requirements by an agent on a phone'),
+  ...inFrame('pages-record-probe-agent--eight-wait', 320, 'Eight new requirements by an agent on a phone'),
   play: async ({ canvasElement }) => {
-    const { doc } = await frameReady(canvasElement, 'pages-factory-agent-steps--eight-wait', found => within(found.body).queryByRole('region', { name: /^Suggestions from/ }))
+    const { doc } = await frameReady(canvasElement, 'pages-record-probe-agent--eight-wait', found => within(found.body).queryByRole('region', { name: /^Suggestions from/ }))
     const box = boxOf(doc, LONG_AGENT)
     const list = within(box).getByRole('list')
     await expect(list.scrollHeight, 'the list is long enough to scroll').toBeGreaterThan(list.clientHeight)
@@ -381,7 +381,7 @@ const FRAMES = [['order-rows', ORDER_ROWS], ['decided-rows', DECIDED_ROWS], ['su
 
 export const SmallRows: Story = {
   name: 'The small rows of a work order, a review and a suggestion name the agent and the person at phone width',
-  render: () => <div style={{ display: 'flex', gap: 16, width: 'max-content' }}>{FRAMES.map(([id]) => <iframe key={id} title={id} src={`iframe.html?id=pages-factory-agent-steps--${id}&viewMode=story`} style={{ display: 'block', width: 390, height: 1600, border: 0 }} />)}</div>,
+  render: () => <div style={{ display: 'flex', gap: 16, width: 'max-content' }}>{FRAMES.map(([id]) => <iframe key={id} title={id} src={`iframe.html?id=pages-record-probe-agent--${id}&viewMode=story`} style={{ display: 'block', width: 320, height: 1600, border: 0 }} />)}</div>,
   play: async ({ canvasElement }) => {
     for (const [i, [id, rows]] of FRAMES.entries()) {
       const doc = await waitFor(() => {
@@ -393,4 +393,12 @@ export const SmallRows: Story = {
       if (id === 'decided-rows') await markIsBeside(doc)
     }
   },
+}
+
+export const MixedAuthors: Story = {
+  ...NewWorkOrders,
+  play: async () => {
+    const box = await waitFor(() => boxOf(document, 'agents'))
+    await expect([...box.querySelectorAll('li')].map(row => row.textContent)).toEqual([expect.stringContaining('Claude Code'),expect.stringContaining(LONG_AGENT)])
+  }
 }

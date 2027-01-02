@@ -46,6 +46,7 @@ type Workspace = { workspaceInvites?: boolean; workspaceFactory?: boolean; works
 const personal = (state: Workspace) => (!remoteMode() && state.workspaceInvites === undefined) || state.workspace?.role === 'Owner'
 
 export function available(feature: string, state?: Membership): boolean {
+  if (feature === 'localProjectUpdates' || feature === 'demoCalendar') return false
   if (feature === 'personalWorkspace') return !!state && personal(state)
   if (remoteMode() || state?.workspaceInvites !== undefined) {
     if (feature === 'conversation' && state) return personal(state)
