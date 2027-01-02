@@ -233,7 +233,7 @@ const suggestion = { kind: 'requirement', title: 'Restock', text: 'Order more st
 
 export const missingRecord = 'There is nothing like that here, or this connection can’t open it.'
 
-export async function tryEveryTool(agent, repository, narrow) {
+export async function tryEveryTool(agent, repository, { prepare, narrow }) {
   const near = await agent.use('save_project', { name: 'Other shelf' })
   const { id: project } = await agent.use('save_project', { name: 'Far shelf' })
   const { id: issue } = await agent.use('save_issue', { title: 'Far stock', description: '[stand-in:report] Report the stock.', project })
@@ -243,7 +243,9 @@ export async function tryEveryTool(agent, repository, narrow) {
   assert.equal((await agent.use('undo', { target: first })).changed, 1)
   const target = requestId()
   const { id: document } = await write(target)
-  const { id: suggested } = await agent.use('suggest_record', { ...suggestion, project })
+  const propose = () => agent.use('suggest_record', { ...suggestion, project })
+  await agent.use('take_back', { id: (await propose()).id })
+  const { id: suggested } = await propose()
   const { order, requirement, blueprint } = await planOrder(agent, issue, repository, 'good')
   const kind = 'work_order'
   const another = async step => {
@@ -267,7 +269,8 @@ export async function tryEveryTool(agent, repository, narrow) {
   assert.match(result.text, /Wrote report.md/)
   const { mark, rev } = await agent.read(requirement.id)
   const draft = await agent.use('save_record', { kind: 'blueprint', project, title: 'Next list', requirements: [requirement.id], text: 'List stock.' })
-  const ids = { project, issue, document, suggested, attempt, accepted, question, review, target, run, order: ready, blueprint: draft.id, requirement: requirement.id }
+  const { checks, held } = await prepare(another)
+  const ids = { project, issue, document, checks, held, suggested, attempt, accepted, question, review, target, run, order: ready, blueprint: draft.id, requirement: requirement.id }
   const visible = (await agent.use('status')).projects.named.find(one => one.id === near.id)
   assert.ok(visible)
   const found = await agent.use('find', { project, kind: 'issue' })
@@ -276,6 +279,7 @@ export async function tryEveryTool(agent, repository, narrow) {
     if (key !== 'target' && key !== 'suggested') assert.equal((await agent.read(id)).id, id)
   }
   const revision = (await agent.read(ready)).rev
+  const issueRev = (await agent.read(issue)).rev
   await narrow()
   const missing = Object.fromEntries(Object.entries(ids).map(([key, id], index) => [key, id.replace(/[a-z0-9]+(?=(:1)?$)/i, word => /^\d+$/.test(word) ? '999999' : String(index).padStart(word.length, 'Z'))]))
   const inputs = p => ({
@@ -287,7 +291,7 @@ export async function tryEveryTool(agent, repository, narrow) {
     save_project: { id: p.project, name: 'New shelf', expected: 1 },
     save_document: { id: p.document, revision: 1, text: 'New notes' },
     comment: { issue: p.issue, text: 'Counted' },
-    delete: { kind: 'issue', id: p.issue, revision: 1 },
+    delete: { kind: 'issue', id: p.issue, revision: issueRev },
     undo: { target: p.target },
     save_record: { kind: 'requirement', id: p.requirement, revision: rev, title: 'Changed' },
     suggest_record: { ...suggestion, project: p.project },
@@ -297,9 +301,9 @@ export async function tryEveryTool(agent, repository, narrow) {
     set_order: { id: p.order, revision, action: 'cancel' },
     start_work: { ids: [p.order], kind },
     answer_question: { kind, id: p.question, text: 'No' },
-    stop_work: { kind, id: p.question },
-    run_checks: { id: p.attempt },
-    go_on: { id: p.attempt },
+    stop_work: { kind, id: p.held },
+    run_checks: { id: p.checks },
+    go_on: { id: p.held },
     review_work: { ...decision, id: p.attempt },
     deliver_work: { id: p.accepted, review: p.review },
   })
