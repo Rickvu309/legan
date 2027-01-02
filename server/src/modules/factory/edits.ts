@@ -62,7 +62,7 @@ export async function readAt<C extends Collection>({ records, store }: Parts, tx
   await records.mutate(workspace, ORIGIN, [], { tx })
   const draft = await store.require(workspace, collection, id, tx)
   const { rev, data } = draft
-  if (rev === version) return draft
+  if (rev >= version) return draft
   const now = `It is at version ${rev} now. Read it again, then send your change.`
   if (version > rev) throw new HttpError(409, 'record_changed', `${data.key} has no version ${version}. ${now}`)
   const [before = {}] = await records.past(workspace, collection, id, Object.keys(FIELDS), { tx, upTo: version, lastOnly: true })

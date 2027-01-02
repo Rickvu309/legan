@@ -190,6 +190,7 @@ export function createReadActions(factory: Factory): ReadActions {
     }),
 
     async idOf(tx, caller, kind, name) {
+      if (kind === "work_order") return null
       await requireOn(off, tx, caller.workspace)
       const [, order = '', n] = (kind === 'attempt' && ATTEMPT.exec(name)) || []
       const own = kind === 'attempt' ? 'work_order' : kind

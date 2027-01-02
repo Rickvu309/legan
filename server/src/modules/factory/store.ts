@@ -187,7 +187,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
       }
       if (first) {
         await finish()
-        await actor.done?.(tx, first.touched, false)
+        await actor.done?.(tx, first.touched, true)
         return first.response
       }
       const seen = actor.agent && new Map<string, Touched>()

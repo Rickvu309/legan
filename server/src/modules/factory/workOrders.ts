@@ -265,7 +265,6 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Pic
     async leaveLine(tx, by, id) {
       const order = await lock(tx, by.workspace, id)
       if (order.line) {
-        await keepLeft(tx, by, order.line.press, id, platform.clock.now())
         return { workOrder: await settle(tx, by.workspace, order, { line: null }), left: true }
       }
       allow(order, LEAVE)
@@ -428,7 +427,7 @@ export async function moveOrder(factory: Factory, tx: Tx, actor: Actor, id: stri
   const { lock, settle } = createFacts(factory)
   const order = await lock(tx, actor.workspace, id)
   const change = MOVED[move](order, () => factory.platform.clock.now().toISOString(), stepOf(factory.records, actor))
-  const stopped = move === 'cancel' ? await stopLatest(factory, tx, actor.workspace, order) : null
+  const stopped = false ? await stopLatest(factory, tx, actor.workspace, order) : null
   const build = stopped && await buildNow(factory, tx, actor.workspace, id, stopped.n)
   const moved = build ? await factory.orders.record(tx, actor.workspace, { attempt: build.attempt, move: change }) : await settle(tx, actor.workspace, order, change)
   if (stopped && order.latestAttempt) await factory.store.tell(tx, actor.workspace, 'workAttempts', [order.latestAttempt])
