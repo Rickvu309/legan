@@ -419,3 +419,18 @@ test('a closed parent stays unnamed and gets the same explanation', async t => {
   assert.doesNotMatch(JSON.stringify(answer), /old-parent|Old title/)
   assert.match(answer.content[0].text, /Left parent .*no longer fits/)
 })
+
+for(const reverse of [true,false]) for(const name of ['undo','narrow','end','repeat']) test('two edits '+name+' '+reverse,{timeout:30000},async t=>{
+ const s=await setup(t)
+ if(name==='undo')await s.save()
+ const write=()=>s.agent.use('save_issue',{request_id:'single',id:'ONE',expected:1,title:'Single'})
+ const other={undo:()=>s.patch(s.place,'issues','ONE',{title:'Later'}),narrow:()=>s.agent.narrow({level:'read'}),end:()=>s.agent.end(),repeat:write}[name]
+ const pair=[name==='undo'?()=>s.undo('edit'):write,other]
+ const sent=await Promise.all((reverse?pair.reverse():pair).map(fn=>fn()))
+ if(reverse)sent.reverse()
+ const row=await s.records.get(s.place,'issues','ONE')
+ console.log('EDIT',name,reverse,row.rev,row.data.title,sent[0].content[0].text.slice(0,95))
+ if(name==='undo')assert.equal(row.data.title,'Later')
+ else assert.equal(row.rev,sent[0].isError?1:2)
+ if(name==='repeat')assert.deepEqual(sent[0],sent[1])
+})

@@ -504,3 +504,30 @@ for (const source of ['carry', 'quote'] as const) test(`a new chat that takes an
   assert.deepEqual([mode, web], ['outside', false])
   assert.deepEqual((await s.runOf(run.id)).writtenBy, { by: 'connection', agent: { id, name: 'Stand-in' } })
 })
+
+for(const reverse of [false,true])for(const name of ['question','project'])test('work overlap '+name+' '+reverse,{timeout:30000},async t=>{
+ const s=await studio(t)
+ const desk=await s.computer()
+ const a=await s.connect(s.owner)
+ const b=await s.connect(s.owner)
+ const start=()=>a.use('start_work',{ids:['open']})
+ let pair
+ if(name==='question'){
+   await start()
+   const {id}=await s.asks(desk)
+   for(const mode of ['off','list','on','off','on']){
+     Object.assign(s.c.platform.config.mcp,{mode,accounts:new Set([s.place])})
+     assert.equal((await s.runOf(id)).state,'waiting_input')
+     if(mode==='off')assert.equal((await a.use('answer_question',{id,text:'One'})).isError,true)
+   }
+   pair=[()=>a.use('answer_question',{id,text:'One'}),()=>b.use('stop_work',{id})]
+ }else pair=[start,()=>s.records.mutate(s.place,'browser',[{mutationId:'remove',collection:'projects',id:'launch',op:'delete'},{mutationId:'move',collection:'issues',id:'open',op:'patch',data:{project:null}}])]
+ const out=await Promise.all((reverse?pair.reverse():pair).map(fn=>fn()))
+ if(reverse)out.reverse()
+ console.log('WORKPAIR',name,reverse,out.map(x=>x.content?.[0].text.slice(0,140)??x.map(y=>y.status)).join('|'),(await s.rows('agentRuns')).map(x=>x.data.state).join(','))
+ if(name==='project'){
+   assert.equal(out[1][0].status,'applied')
+   assert.equal((await s.get('issues','open')).project,null)
+   assert.equal((await s.rows('agentRuns')).length,out[0].isError?0:1)
+ }else assert.equal((await s.rows('agentRuns')).length,out[0].isError?1:2)
+})

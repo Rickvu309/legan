@@ -49,6 +49,11 @@ test('an answer to a build goes on with the build, is shown to its agent and to 
   const first = await claimed()
   assert.match((await use('stop_work', { id: first.id })).content[0].text, /^This run is a build of a work order, so it can’t be stopped here\./)
   await s.desk.asks(first, 'Which time zone?')
+  for(const mode of ['off','list','on','off','on']){
+    Object.assign(s.platform.config.mcp,{mode,accounts:new Set([accountId])})
+    if(mode==='off')assert.equal((await use('answer_question',{id:first.id,text:'One'})).isError,true)
+    assert.equal((await attemptOf(1)).state,'waiting_input')
+  }
   assert.equal((await attemptOf(1)).state, 'waiting_input')
   assert.deepEqual(await far.use('answer_question', { id: first.id, text: 'Hanoi' }), refusal(MISSING))
 
