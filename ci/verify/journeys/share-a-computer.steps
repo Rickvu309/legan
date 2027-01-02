@@ -45,16 +45,20 @@ see Only you
 click button Share
 find dialog ~Who is
 click radio ~Everyone in
-see People you share with can: run builds here with this computer’s AI key
+see People you share with can run builds here.
+see Their builds use this computer’s AI key and charge its account.
+see GitHub’s own checks may run their code.
 see This computer then runs builds only.
 click button Ask to share
 find-no dialog ~Who is
 see-later You asked to share this with everyone in
+see Waiting for the Owner or an Admin
 shot a-asked
 tab Owner
 go /router
 drawn
 see-later Lan Pham wants to share Verify computer with everyone in
+see Waiting for you
 shot owner-request
 click button Allow: Verify computer
 find dialog ~Share

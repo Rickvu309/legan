@@ -25,7 +25,7 @@ const meta = {
   id: 'layout-settingslist',
   component: SettingsRow,
   subcomponents: { SettingsPage, SettingsSection, SettingsCard },
-  parameters: { docs: { description: { component: 'Linear\'s settings pages, measured from live linear.app. SettingsPage is the 640px column with a 24px title, its text 16px in from the card edge; icon turns the header into an integration or device header. Each SettingsSection holds SettingsCards (radius 10, a 1px ring and a soft lift) of 64 to 66px SettingsRows: label and description on the left, the control on the right. A row can lead with a 32px icon tile, and a section heading can carry actions on its right. Use size sm for the 13px headings of Workspace General. Switches in a row take the large size; selects use the field variant aligned to the end. Use a flush card when a whole row opens something.' } } },
+  parameters: { docs: { description: { component: 'Linear\'s settings pages, measured from live linear.app. SettingsPage is the 640px column with a 24px title, its text 16px in from the card edge; icon turns the header into an integration or device header. Each SettingsSection holds SettingsCards (radius 10, a 1px ring and a soft lift) of 64 to 66px SettingsRows: label and description on the left, the control on the right. A row can lead with a 32px icon tile, and a section heading can carry actions on its right. Use size sm for the 13px headings of Workspace General. Switches in a row take the large size; selects use the field variant aligned to the end. Use a flush card when a whole row opens something. Linked and clickable rows highlight on hover and draw keyboard focus inside the card.' } } },
   args: { label: 'Name', description: '', locked: false, disabled: false, tone: 'neutral' },
   argTypes: {
     label: { control: 'text', description: 'Row title' },
@@ -312,5 +312,29 @@ export const IconRowsAndActions: StoryObj<IconRowsArgs> = {
     await expect(args.onOpen).toHaveBeenCalledTimes(1)
     await userEvent.click(c.getByRole('button', { name: 'View all' }))
     await expect(args.onViewAll).toHaveBeenCalledTimes(1)
+  },
+}
+
+export const RowFocus: Story = {
+  name: 'Keyboard focus stays inside a flush card',
+  render: () => (
+    <Page>
+      <SettingsCard flush>
+        <SettingsRow label="Desktop" icon="computer" to="/router"><Icon name="chevronRight" /></SettingsRow>
+        <SettingsRow label="Add computer" icon="computerAdd" onClick={fn()} />
+      </SettingsCard>
+    </Page>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const link = c.getByRole('link', { name: 'Desktop' })
+    const button = c.getByRole('button', { name: 'Add computer' })
+    link.focus()
+    await userEvent.tab()
+    await expect(button).toHaveFocus()
+    await expect(parseFloat(getComputedStyle(button).outlineOffset)).toBeLessThan(0)
+    await userEvent.tab({ shift: true })
+    await expect(link).toHaveFocus()
+    await expect(parseFloat(getComputedStyle(link).outlineOffset)).toBeLessThan(0)
   },
 }
