@@ -36,11 +36,6 @@
 .fac-agent .ico, .ap-dock .ico { transform: scaleX(-1); }
 .icon-btn.fac-agent[aria-expanded="true"] { display: none; }
 
-.fac-filtered { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--space-2); margin: 0 var(--space-2-5) var(--space-2); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); border-radius: var(--r-item); background: var(--accent-tint); color: var(--body); font-size: var(--text-sm); }
-.fac-filtered > span { min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.fac-filtered .btn.btn { flex: none; color: var(--accent-text); }
-.fac-scroll .fac-filtered { margin-inline: 0; padding-inline-start: var(--space-2); font-size: var(--text-xs); }
-
 .fac-search-row { display: flex; flex: none; gap: var(--space-1); }
 .fac-search-row > .nav-item.fac-search { flex: 1; min-width: 0; width: auto; }
 .as-project :is(.as-s-name, .as-s-match) mark { border-radius: var(--r-xs); background: var(--accent-tint); color: var(--accent-text); font-weight: inherit; }
@@ -58,11 +53,9 @@
 .rt-row .fac-decision .ico { color: var(--accent-text); }
 .fac-decision { display: inline-flex; }
 
-.list-tools[data-narrow] .fac-create { width: var(--control-md); padding: 0; }
-.list-tools[data-narrow] .fac-create-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-
 .cmdm-scopes { flex: none; padding-inline: var(--space-2); border-bottom: 1px solid var(--rule); overflow-x: auto; }
 .cmdm-scopes .tab { flex: none; padding-inline: var(--space-2); }
 .as-project .tab[data-quiet]:not([aria-selected=true], :hover) { box-shadow: none; }
 .as-project .tab[aria-selected=true] .count { color: var(--muted); }
 .as-s-more { align-self: center; margin-top: var(--space-3); }
+.fac-scroll .list-filtered { margin-inline: 0; padding-inline-start: var(--space-2); font-size: var(--text-xs); }

@@ -85,6 +85,10 @@
   --settings-compact: 44px;
   --settings-compact-pad: var(--space-2);
   --settings-label: 18px;
+  --settings-marked-size: var(--text-2xl);
+  --settings-marked-leading: 30px;
+  --settings-marked-text: var(--text-sm);
+  --settings-marked-top: 0;
   --settings-control-shrink: 1;
   --settings-control-most: 50%;
   --settings-control-align: end;

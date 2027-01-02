@@ -14,7 +14,7 @@ export function CreateButton({ project, module, section }: { project: string; mo
   if (!create) return null
   return (
     <Tooltip label={<span className="fac-create-tip">{create.label}<Kbd>C</Kbd>{create.shortcut && <span>or</span>}</span>} {...(create.shortcut && { keys: spoken(create.shortcut) })}>
-      <Button kind="primary" icon="plus" className="fac-create" aria-label={create.label} onClick={() => create.run(project)}><span className="fac-create-label">{create.label}</span></Button>
+      <Button kind="primary" icon="plus" className="fac-create list-create" aria-label={create.label} onClick={() => create.run(project)}><span className="fac-create-label list-create-label">{create.label}</span></Button>
     </Tooltip>
   )
 }

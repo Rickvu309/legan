@@ -10,6 +10,10 @@
   --set-compact-pad: var(--settings-compact-pad);
   --set-head-text: var(--settings-head-text);
   --set-label: var(--settings-label);
+  --set-marked-size: var(--settings-marked-size);
+  --set-marked-leading: var(--settings-marked-leading);
+  --set-marked-text: var(--settings-marked-text);
+  --set-marked-top: var(--settings-marked-top);
   --set-control-shrink: var(--settings-control-shrink);
   --set-control-most: var(--settings-control-most);
   --set-control-align: var(--settings-control-align);
@@ -29,9 +33,9 @@
 .setlist-page-desc { margin-top: var(--space-1-5); font-size: var(--text-sm); font-weight: var(--weight-normal); line-height: 20px; color: var(--muted); text-wrap: pretty; overflow-wrap: anywhere; }
 .setlist-page-actions { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-0-5); }
 .setlist-page-icon { flex: none; display: flex; align-items: center; justify-content: center; width: var(--space-12); height: var(--space-12); border-radius: var(--r-item); background: var(--raised); box-shadow: inset 0 0 0 1px var(--rule); color: var(--muted); }
-.setlist-page-head.has-icon { flex-wrap: nowrap; gap: var(--space-4); margin-top: var(--space-3); padding-inline: 0; }
-.setlist-page-head.has-icon .setlist-page-title { font-size: 18px; line-height: 21px; letter-spacing: normal; }
-.setlist-page-head.has-icon .setlist-page-desc { margin-top: 0; font-size: var(--text-lg); line-height: 23px; }
+.setlist-page-head.has-icon { flex-wrap: nowrap; gap: var(--space-4); margin-top: var(--set-marked-top, var(--space-3)); padding-inline: 0; }
+.setlist-page-head.has-icon .setlist-page-title { font-size: var(--set-marked-size, 18px); line-height: var(--set-marked-leading, 21px); letter-spacing: normal; }
+.setlist-page-head.has-icon .setlist-page-desc { margin-top: 0; font-size: var(--set-marked-text, var(--text-lg)); line-height: 23px; }
 .setlist-page-head.has-icon + :is(.setlist-section, .setlist-card) { margin-top: var(--set-first, 36px); }
 .setlist-page-head + :is(.setlist-section, .setlist-card) { margin-top: var(--set-first, var(--space-8)); }
 .setlist-section + .setlist-card, .setlist-card + .setlist-section { margin-top: var(--set-between, 48px); }
