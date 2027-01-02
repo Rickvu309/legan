@@ -88,8 +88,10 @@ export function findAndRead({ moves, platform, records, work, store, subagents, 
   const buildsIn = async (tx: Tx, workspace: AccountId, { agent, factory, projectId }: InFactory): Promise<string | null> =>
     factory && projectId && can(agent, 'factoryChat') && store.on(workspace) && await builds.isOpen(tx, workspace) ? projectId : null
 
-  const projectFor = async (tx: Tx, workspace: AccountId, run: InFactory): Promise<string | null> =>
-    await settingOf(records, workspace, { tx }) ? buildsIn(tx, workspace, run) : null
+  const projectFor = async (tx: Tx, workspace: AccountId, run: InFactory): Promise<string | null> => {
+    const project = await buildsIn(tx, workspace, run)
+    return project && await settingOf(records, workspace, { tx }) ? project : null
+  }
 
   async function whyNoBuilds(tx: Tx, run: ToolsRun): Promise<'member' | 'off' | 'shut' | null> {
     if (run.startedFrom !== null || !await buildsIn(tx, run.accountId, run)) return null

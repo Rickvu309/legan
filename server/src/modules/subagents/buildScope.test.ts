@@ -102,3 +102,25 @@ test('a turn of another person in the same chat reaches none of its builds', asy
   await noneAnswers(s, s.main, s.order.key)
   assert.equal(await s.isAsked(), false)
 })
+
+test('a chat outside the Factory reads the setting of sub-agents only once, for its own tools', async () => {
+  const s = await building()
+  const { db } = s.platform
+  const { tx } = db
+  let read = 0
+  db.tx = <R>(...[work, ...more]: Parameters<typeof tx<R>>) => tx<R>(held => {
+    const query = held.query.bind(held)
+    held.query = ((sql: string, values?: unknown[]) => {
+      if (values?.some(value => value === 'computer' || (Array.isArray(value) && value.includes('computer')))) read++
+      return query(sql, values)
+    }) as typeof held.query
+    return work(held)
+  }, ...more)
+  const reads = async (start: () => Promise<unknown>) => {
+    read = 0
+    await start()
+    return read
+  }
+  assert.equal(await reads(() => s.main()), 1)
+  assert.ok(await reads(() => s.chat()) > 1)
+})
