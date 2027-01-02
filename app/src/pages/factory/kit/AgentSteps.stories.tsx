@@ -401,3 +401,34 @@ export const SmallRows: Story = {
     }
   },
 }
+
+const focusId = 'pages-factory-agent-steps--probe-orders'
+const agentVN = 'Trợ lý lập kế hoạch và kiểm tra công việc của nhóm kế toán Nguyễn Thị Ánh'
+export const ProbeOrders: Story = {
+  ...page('/factory/invoices/work-orders', { setup: () => {
+    smallProject()
+    waitingFor('invoices', 'workOrder', { by: 'mv', agent: { id: 'one', name: agentVN } }, long('hp'))()
+  } }),
+}
+export const ProbePhone: Story = {
+  ...inFrame(focusId, 390, 'Mixed suggestions'),
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, focusId, d => d.querySelector('.fac-sug-by'))
+    const box = boxOf(doc, 'agents')
+    const user = userEvent.setup({document: doc})
+    const buttons = within(box)
+    const reject = buttons.getByRole('button', {name: new RegExp('^Reject .* from ' + agentVN + '$')})
+    const next = buttons.getByRole('button', {name: /^Say who sent a reminder/})
+    reject.focus()
+    await expect(reject).toHaveFocus()
+    for (const row of box.querySelectorAll('li')) {
+      await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth)
+      await expect(row.querySelector('.fac-sug-by')!.getBoundingClientRect().width).toBeGreaterThan(20)
+      await expect(row.querySelector('.fac-sug-title')!.getBoundingClientRect().width).toBeGreaterThan(20)
+    }
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(390)
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(boxOf(doc,LONG_AGENT)).toBeVisible())
+    await waitFor(() => expect(next).toHaveFocus())
+  },
+}
