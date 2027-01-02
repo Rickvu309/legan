@@ -312,9 +312,14 @@ export const FindPeople: Story = {
     await expect(field, 'at rest').toHaveAttribute('aria-expanded', 'false')
     await user.type(field, 'uyen t')
     const found = await d.findByRole('option', { name: new RegExp(LONG_PERSON) })
-    const name = found.querySelector<HTMLElement>('.wx-n')!, address = found.querySelector<HTMLElement>('small')!
-    await expect(name.clientWidth, 'the name has more room than the address').toBeGreaterThan(address.clientWidth)
-    await expect(address.clientWidth, 'the address shows its start').toBeGreaterThan(40)
+    const row = found.getBoundingClientRect()
+    const name = within(found).getByText(new RegExp(LONG_PERSON)).getBoundingClientRect(), address = within(found).getByText(/@/).getBoundingClientRect()
+    await expect(address.top, 'the address stands under the name').toBeGreaterThanOrEqual(name.bottom - 1)
+    for (const [what, box] of [['the name', name], ['the address', address]] as const) {
+      await expect(box.width, `${what} shows`).toBeGreaterThan(40)
+      await expect(box.right, `${what} ends inside its row`).toBeLessThanOrEqual(row.right)
+      await expect(box.bottom, `${what} is not cut`).toBeLessThanOrEqual(row.bottom)
+    }
     await expect(found.scrollWidth, 'nothing scrolls sideways').toBeLessThanOrEqual(found.clientWidth + 1)
 
     await user.clear(field)
