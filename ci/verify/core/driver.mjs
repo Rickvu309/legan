@@ -839,6 +839,7 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
         if (problems.length) throw new Error(`the newest of ${calls.length} agent starts since the drive began: ${problems.join('; ')}`)
         return { picked: `newest of ${calls.length} agent starts: --model ${call.model}${step.file ? `, ${files.length} files at start` : ''}` }
       }
+      case 'github': return { picked: `#${(await ask('/github', { change: step.change })).number}` }
       case 'stand-in': return { picked: (await ask('/stand-in', { tool: step.tool, mode: step.mode, second: step.second })).what }
       case 'repository': return ask('/repository', { action: step.action, second: step.second })
       case 'remote': return ask('/remote', { action: step.action, branch: step.branch })

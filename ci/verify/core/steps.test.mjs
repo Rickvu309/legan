@@ -52,6 +52,7 @@ const EXAMPLES = {
   'hub-asked <n>': ['hub-asked 1', { verb: 'hub-asked', n: 1 }],
   'agents-ran <n> here, <n> there': ['agents-ran 0 here, 1 there', { verb: 'agents-ran', here: 0, there: 1 }],
   'jobs-started <n> here, <n> there': ['jobs-started 2 here, 3 there', { verb: 'jobs-started', here: 2, there: 3 }],
+  'github <change>': ['github merged', { verb: 'github', change: 'merged' }],
   'pull-requests <n> [with <words>]': ['pull-requests 1 with REQ-1 revision 2', { verb: 'pull-requests', n: 1, words: 'REQ-1 revision 2' }],
   'stand-in <tool> <mode> [there]': ['stand-in gh signed_out', { verb: 'stand-in', tool: 'gh', mode: 'signed_out' }],
   'repository add|remove [there]': ['repository add there', { verb: 'repository', action: 'add', second: true }],

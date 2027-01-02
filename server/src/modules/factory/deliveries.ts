@@ -10,7 +10,7 @@ import type { Factory, Lane } from './context.ts'
 import { firstPart } from './firstPart.ts'
 import { landedHead } from './follow.ts'
 import { createFreshPulls } from './freshPulls.ts'
-import { plan, pullOf } from './pulls.ts'
+import { plan, pullOf, SOON_MS } from './pulls.ts'
 import { checksOf } from './gaps.ts'
 import { pullRequestBody, pullRequestTitle } from './pullRequest.ts'
 import { idIn, notFound } from './store.ts'
@@ -197,7 +197,7 @@ export function createDeliveries(factory: Factory): Lane {
     }
     const started = await check(tx, accountId, starter, delivery.id, `learn:${delivery.id}:${delivery.pullRequest.head}`, true)
     const row = await pullOf(tx, accountId, delivery.order)
-    if (row) await plan(tx, accountId, clock.now(), row, true, { run: started.id, misses: 0 })
+    if (row) await plan(tx, accountId, clock.now(), row, SOON_MS, { run: started.id, misses: 0 })
   }
 
   const settle = async (accountId: AccountId, run: RunView): Promise<void> => {
@@ -271,6 +271,11 @@ export function createDeliveries(factory: Factory): Lane {
         const reader = await requireReader(c)
         const { requestId: request, options: choices } = deliverBody.parse(await c.req.json())
         return c.json({ delivery: await deliver(reader, idIn(c), records.replayKey(reader, request), choices) })
+      })
+      app.post('/factory/deliveries/:id/look', async c => {
+        const reader = await requireReader(c)
+        const deliveryId = idIn(c)
+        return c.json(await store.forAction(reader, recordScope('workDeliveries', deliveryId), tx => pulls.look(tx, reader, deliveryId)))
       })
       app.post('/factory/deliveries/:id/refresh', async c => {
         const reader = await requireReader(c)

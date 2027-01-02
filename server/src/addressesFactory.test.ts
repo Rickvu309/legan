@@ -195,6 +195,7 @@ const WAYS = [
   way('POST /api/factory/attempts/:id/move/fresh', at => acts(`attempts/${at('attempt')}/move/fresh`)),
   way('POST /api/factory/attempts/:id/review', at => ({ path: `/factory/attempts/${at('attempt')}/review`, body: { ...change, requestId: fresh() } })),
   way('POST /api/factory/attempts/:id/deliver', at => acts(`attempts/${at('done')}/deliver`)),
+  way('POST /api/factory/deliveries/:id/look', at => acts(`deliveries/${at('delivery')}/look`)),
   way('POST /api/factory/deliveries/:id/refresh', at => acts(`deliveries/${at('delivery')}/refresh`)),
   way('POST /api/factory/proposals/:id/accept', at => acts(`proposals/${at('proposal')}/accept`, { mark: 'none' })),
   way('POST /api/factory/proposals/:id/dismiss', at => acts(`proposals/${at('proposal')}/dismiss`)),
