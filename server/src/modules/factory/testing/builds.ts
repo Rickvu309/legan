@@ -23,7 +23,7 @@ export const REPO = 'github.com/kestrel/client-portal'
 export const HEAD = 'b'.repeat(40)
 const AGENTS = [{ id: 'claude', name: 'Claude Code', version: '2.1.400', model: 'sonnet' }]
 const SIGN_IN = { agent: 'claude', method: 'claude.ai', plan: 'max', label: 'm•••@e•••.com', fingerprint: 'a'.repeat(64), expiresAt: null }
-const REPOS = [{ key: REPO, name: 'client-portal', defaultBranch: 'main', host: 'github', checks: [{ name: 'Tests', command: 'npm test', online: true }] }]
+export const REPOS = [{ key: REPO, name: 'client-portal', defaultBranch: 'main', host: 'github', checks: [{ name: 'Tests', command: 'npm test', online: true }] }]
 
 export const branchOf = (attempt: number): string => `legan/wo-1-attempt-${attempt}`
 
