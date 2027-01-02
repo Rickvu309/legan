@@ -208,6 +208,7 @@ export function ConnectedAgents({ address, panel, onClosed }: { address: string;
       onConfirm: () => agentCalls.disconnect(id).catch((cause: unknown) => { throw new Error(`Couldn’t disconnect it. ${RETRY}`, { cause }) }),
     })
     if (!done) return void keepFocus()
+    await new Promise(resolve => setTimeout(resolve, 2300))
     setRows(rows => rows.map(row => row.id === id ? { ...row, endedAt: new Date().toISOString() } : row))
     toast('Agent disconnected')
     requestAnimationFrame(() => section.current?.focus({ preventScroll: true }))
