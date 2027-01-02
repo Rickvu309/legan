@@ -25,11 +25,11 @@ const MARKS: Record<WorkAttempt['state'], BuildLine['status']> = { queued: 'wait
 const nameOf = ({ key, name }: OrderRow): string => `${key} ${name}`.trim()
 const both = (words: string, why: string | null): string => (why ? `${words}. ${sentence(why)}` : words)
 
-function LineRow({ line, leftBy, row, Row }: Pick<ChatBuild, 'line' | 'leftBy'> & { row: OrderRow; Row: Row }) {
+function LineRow({ line, press, leftBy, row, Row }: Pick<ChatBuild, 'line' | 'press' | 'leftBy'> & { row: OrderRow; Row: Row }) {
   const person = usePerson(leftBy)
   const { order, key, why } = row
   const waits = line === 'waits'
-  const says = waits ? both('In line', why) : line === 'refused' ? (order.line && why) || 'Not started' : `Taken out of the line${person ? ` by ${person.name}` : ''}`
+  const says = waits ? both('In line', why) : line === 'refused' ? (order.line?.press === press && why) || 'Not started' : `Taken out of the line${person ? ` by ${person.name}` : ''}`
   return (
     <Row status={waits ? 'waiting' : line === 'refused' ? 'failed' : 'stopped'} done={false} name={nameOf(row)} to={recordPath('workOrder', key)} facts={[says]}
       stop={waits ? { label: 'Take out of the line', name: `Take out of the line, ${key}`, of: order.line?.press, isStopping: false, act: () => leaveLine(order) } : null} />

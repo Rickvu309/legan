@@ -3,7 +3,7 @@ import type { LineReason, RunState } from '../../../../shared/index.ts'
 import { allowedOf, type Builder } from './actor.ts'
 import type { Factory } from './context.ts'
 import { failedMoveOf, isOnTheMove, type FailedMove } from './moving.ts'
-import { leftBy } from './lineLeft.ts'
+import { howLeft } from './lineLeft.ts'
 import { tellLeft } from './buildEnded.ts'
 import { stopBuilds } from './unwanted.ts'
 
@@ -27,15 +27,16 @@ export async function buildsOfChat({ records }: Pick<Factory, 'records'>, tx: Tx
   const attempts = asked.size ? await records.list(accountId, 'workAttempts', { tx, ids: [...asked.keys()], fields: ['order', 'n', 'state', 'startedAt', 'run', 'session', 'target', 'moving', 'unfinished'] }) : []
   const found = attempts.flatMap(({ id, data }) => (data ? [{ ...data, id }] : []))
   const ids = [...new Set([...found, ...pressed].map(({ order }) => order))]
-  const orders = new Map((ids.length ? await records.list(accountId, 'workOrders', { tx, ids, fields: ['project', 'key', 'title', 'line', 'lineEnded'] }) : []).flatMap(({ id, data }) => (data ? [[id, data] as const] : [])))
+  const orders = new Map((ids.length ? await records.list(accountId, 'workOrders', { tx, ids, fields: ['project', 'key', 'title', 'line'] }) : []).flatMap(({ id, data }) => (data ? [[id, data] as const] : [])))
   const named = (order: string) => ({ order, project: orders.get(order)?.project ?? '', key: orders.get(order)?.key ?? '', title: orders.get(order)?.title ?? '' })
   const builds = found.toSorted((a, b) => a.startedAt.localeCompare(b.startedAt) || a.id.localeCompare(b.id))
     .map(({ id, order, n, state, run, session, target, moving, unfinished }): ChatBuild => ({ ...named(order), attempt: id, n, askedBy: asked.get(id)!.run, press: asked.get(id)!.press, run: run as RunId, session, state: isOnTheMove({ moving }) ? 'stopping' : state, computer: target.machineName, movesTo: isOnTheMove({ moving }) ? moving!.computer : null, failedMove: failedMoveOf({ state, moving, unfinished }) }))
   const built = new Set(builds.map(({ press, order }) => `${press}:${order}`))
-  const by = await leftBy(tx, accountId, pressed.flatMap(one => (one.waits ? [] : [one.press])))
+  const left = await howLeft(tx, accountId, pressed.flatMap(one => (one.waits ? [] : [one.press])))
   const inLine = pressed.filter(({ press, order }) => !built.has(`${press}:${order}`)).map(({ waits, ...one }) => {
-    const { line, lineEnded } = orders.get(one.order) ?? {}
-    return { waits, one: { ...named(one.order), press: one.press, askedBy: one.askedBy, why: line?.press === one.press ? line.why : (!waits && !line && lineEnded) || null, leftBy: waits ? null : by(one.press, one.order) } }
+    const line = orders.get(one.order)?.line
+    const { by, why } = left(one.press, one.order)
+    return { waits, one: { ...named(one.order), press: one.press, askedBy: one.askedBy, why: line?.press === one.press ? line.why : why, leftBy: by } }
   })
   const those = (which: boolean): ChatWait[] => inLine.flatMap(({ waits, one }) => (waits === which ? [one] : []))
   return { builds, atWork: builds.filter(one => AT_WORK.has(one.state)).length, waiting: those(true), left: those(false) }

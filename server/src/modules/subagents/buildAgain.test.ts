@@ -173,3 +173,24 @@ test('a default that the person takes away while the build is written is seen be
   assert.equal(met(), 1)
   assert.deepEqual([await s.runOf(order), await s.rows()], [undefined, []])
 })
+
+for (const [next, blocked] of [['builds it on the page', false], ['puts it in line again on the page', true]] as const) test(`an order that was not built keeps its reason in the chat when the person ${next}, and the chat is told once`, async () => {
+  const s = await inLine()
+  await s.settings({}, byDefault('claude'))
+  await s.free()
+  const [wake] = await s.wakes(s.main)
+  await s.done(await s.works(wake!.id))
+  await s.drain()
+  if (blocked) await s.post(`/factory/work-orders/${s.order.id}/links`, { requestId: 'again', blockedBy: [s.blocker.id] })
+  const { press } = await s.post('/factory/presses', { requestId: 'page', project: 'portal', orders: [s.order.id], pick: { source: sourceOf('claude') } }) as { press: { id: string } }
+  for (let i = 0; i < 2; i++) {
+    await s.again()
+    await s.minute()
+  }
+  assert.equal((await s.told()).length, 1)
+  const res = await s.app.request(`/api/subagents/chats/${await s.sessionOf(s.main)}`, { headers: s.person.headers })
+  const [row] = (await res.json() as { main: { builds: { line: string; press?: string }[] } }).main.builds
+  assert.equal(row?.line, 'refused')
+  assert.ok(row.press && row.press !== press.id)
+  assert.match(await s.says(await s.chat({ sessionId: await s.sessionOf(s.main), requestId: 'ask' }), 'check_builds'), /no longer the default for builds/)
+})

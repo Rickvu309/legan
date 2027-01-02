@@ -9,6 +9,7 @@ import { chatOf } from './askedBy.ts'
 import { TRY_AGAIN, oneBuild, type BuildSession, type HeldBuilds, type Prepared, type Read } from './attempts.ts'
 import { refuseAtOnce } from './attemptWords.ts'
 import { tellLeft } from './buildEnded.ts'
+import { keepWhy } from './lineLeft.ts'
 import { recordId, requestId } from './content.ts'
 import type { Factory, Lane, WithActions } from './context.ts'
 import { LOOK_TOPIC, reviewLimitOf, reviewsWait, unmergedOf, waitOf, type LookAsked } from './line.ts'
@@ -236,6 +237,7 @@ export function createLine(factory: WithActions & { connections: Connections }):
     for (const { order } of waiting) {
       const own = await inLineOf(tx, accountId, id, order)
       if (!own) continue
+      await keepWhy(tx, accountId, id, order, clock.now(), why)
       if (why === ACCESS) await orders.line(tx, accountId, own.id, null, why)
       else stay.push(own)
     }
@@ -246,7 +248,9 @@ export function createLine(factory: WithActions & { connections: Connections }):
   const leave = (accountId: AccountId, pressId: string, id: string, why: LineReason): Promise<void> => db.tx(async tx => {
     await store.lock(tx, accountId)
     const order = await inLineOf(tx, accountId, pressId, id)
-    if (order?.line) await orders.line(tx, accountId, id, null, why)
+    if (!order) return
+    await keepWhy(tx, accountId, pressId, id, clock.now(), why)
+    await orders.line(tx, accountId, id, null, why)
   })
 
   const takeFor = async (by: Builder, open: OpenPress, { order: id, pick }: Waiting): Promise<void> => {

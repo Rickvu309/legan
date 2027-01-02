@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { HttpError, intervals, startModules, type ModuleHandle } from '../../platform/index.ts'
+import { HttpError, intervals, newId, startModules, type ModuleHandle } from '../../platform/index.ts'
 import { countAccount, eraseAccount, testPlatform } from '../../platform/testing/index.ts'
 import { reviewLimitOf } from './line.ts'
+import { keepLeft, keepWhy } from './lineLeft.ts'
 import { setup, withFactory } from './testing/bench.ts'
 import { pullRequest } from './testing/deliveries.ts'
 import { orderIn, setupPresses } from './testing/presses.ts'
@@ -619,6 +620,27 @@ test('an account that is being erased starts nothing from its line, and none of 
   await s.look()
   assert.equal(tries, 0)
   assert.equal((await countAccount(own, handles, accountId)).rows['factory_presses'], undefined)
+})
+
+test('why an order left the line stays when a person is erased who took out another one, and goes with the account', async t => {
+  const s = await setupPresses()
+  const { accountId } = s.person
+  const person = newId('acct')
+  const now = s.platform.clock.now()
+  await s.inTx(async tx => {
+    await keepWhy(tx, accountId, 'press', 'refused', now, { kind: 'refused', reason: 'costs', text: 'This was not built.' })
+    await keepLeft(tx, { workspace: accountId, person }, 'press', 'theirs', now)
+  })
+  const own = await testPlatform({ database: s.platform.database })
+  t.after(() => own.close())
+  const handles = startModules(withFactory(), own)
+  const kept = async () => (await own.db.query<{ of: string }>('select work_order as of from factory_line_left order by work_order')).rows.map(row => row.of)
+  const erases = (who: typeof person) => eraseAccount({ db: own.db, log: own.log, files: s.platform.files }, handles, who, { settleMs: 0, stopMs: 0 })
+  assert.deepEqual(await kept(), ['refused', 'theirs'])
+  await erases(person)
+  assert.deepEqual(await kept(), ['refused'])
+  await erases(accountId)
+  assert.deepEqual(await kept(), [])
 })
 
 const TURNED_OFF = { kind: 'refused', reason: 'factory_off', text: 'The Factory was turned off, so the rest of this press was not built. To build this, press Build again.' }

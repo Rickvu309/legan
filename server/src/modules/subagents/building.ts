@@ -171,10 +171,10 @@ export function createBuilding({ platform: { db, clock }, store, records, machin
 
     async shown(accountId: AccountId, person: AccountId, main: string): Promise<ShownBuild[]> {
       return inSight((await listed(accountId, main)).filter(({ startedBy }) => startedBy === person), SHOWN).map(item => {
-        const { order, attempt, isLive, progress: { state, lostAt }, stoppedBy, stoppedAt, leftBy } = item
+        const { order, attempt, press, isLive, progress: { state, lostAt }, stoppedBy, stoppedAt, leftBy } = item
         const line = attempt ? null : state === 'failed' ? 'refused' : isLive ? 'waits' : 'out'
         const isStopped = stoppedBy === 'with_main' && state !== 'done' && state !== 'failed'
-        return { order, attempt, line, stops: isStoppable(item), withChatAt: isStopped ? stoppedAt : null, ...(leftBy && leftBy !== person && { leftBy }), ...(state === 'lost' && lostAt && { lostAt: lostAt.toISOString() }) }
+        return { order, attempt, line, stops: isStoppable(item), withChatAt: isStopped ? stoppedAt : null, ...(line === 'refused' && { press }), ...(leftBy && leftBy !== person && { leftBy }), ...(state === 'lost' && lostAt && { lostAt: lostAt.toISOString() }) }
       })
     },
 
