@@ -401,3 +401,40 @@ export const SmallRows: Story = {
     }
   },
 }
+
+export const FollowupReview: Story = {
+  ...page('/work-order/WO-7/review', { beforeEach: online, setup: () => {
+    showReview({
+      attempts: [attempt(1, { review: 'rvw-1' }), attempt(2, { review: null })],
+      reviews: [review(1, 'changes_requested', claude('hp'))],
+      order: { stage: 'review' },
+    })
+  } }),
+  play: async () => {
+    await seesRows(document, [{ says: 'Decided by Claude Code for ' + nameHere('hp') }])
+    await expect(document.body).not.toHaveTextContent('You asked after attempt 1')
+  },
+}
+
+export const FollowupCancellation: Story = {
+  ...page('/work-order/WO-1', { setup: () => {
+    startOver()
+    addOrder('canceled', { canceledBy: claude('hp') })
+  } }),
+  play: async () => {
+    const region = await within(document.body).findByRole('region', { name: 'Next step' })
+    await expect(region).not.toHaveTextContent('You canceled')
+  },
+}
+
+export const FollowupLegacy: Story = {
+  ...page('/blueprint/BP-1', { setup: () => {
+    smallProject()
+    savedSpecs.clear()
+    savedSpecs.set(blueprintHere().id, [savedBy(3, { reason: 'suggestion', by: 'legan', acceptedBy: 'mv' }), savedBy(2, { reason: 'later' as never, by: 'mv' })])
+  } }),
+  play: async () => {
+    await waitFor(() => expect(document.body).toHaveTextContent('Legan’s suggestion'))
+    await expect(document.body).not.toHaveTextContent('Accepted by you')
+  },
+}
