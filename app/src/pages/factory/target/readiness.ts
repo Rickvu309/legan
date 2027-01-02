@@ -3,8 +3,8 @@ import { accountView } from '../../../lib/accounts/accountStates.ts'
 import { AGENTS, firstAble } from '../../../lib/agent/computer.ts'
 import { NOT_YET } from '../../../lib/notYet/notYet.ts'
 import { isHubSource } from '../../../lib/hubs/hubs.ts'
-import { addRepository } from '../../../lib/agent/fixes.ts'
-import { CLEAN_COPY, repositoryName } from '../kit/repository.ts'
+import { addingNote, addRepository } from '../../../lib/agent/fixes.ts'
+import { repositoryName } from '../kit/repository.ts'
 import { checksOf } from '../settings/places.ts'
 import { NOT_KNOWN, NOT_OPEN } from './notOpen.ts'
 import { explain, noAccounts, type Blocked, type Choice, type Facts, type FixAction, type TargetReason, type TargetState } from './target.ts'
@@ -147,7 +147,7 @@ function checksRow(computer: Computer | undefined, held: MachineRepository | und
   if (!held || !computer) return row('checks', 'waiting', 'Waiting for a repository')
   if (held.checks.length) return row('checks', 'good', checksOf(held))
   return row('checks', 'advice', 'None set', {
-    verb: 'Set checks', text: `Run this in the folder of ${repositoryName(held.key)} on ${computer.name}, with your own commands. Each build runs them before the review. ${CLEAN_COPY}`,
+    verb: 'Set checks', text: `Run this in the folder of ${repositoryName(held.key)} on ${computer.name}. Each build runs the checks before the review. ${addingNote(computer.runnerVersion)}`,
     command: addRepository(computer), machine: computer.id,
   })
 }
