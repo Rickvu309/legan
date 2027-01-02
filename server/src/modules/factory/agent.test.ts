@@ -770,7 +770,7 @@ test('a work order can be cut only while the text of its blueprint and requireme
   const put = (project: string) => t.records.mutate<string>(t.person.accountId, 'server:factory', [{ mutationId: `factory:in-${project}`, collection: 'requirements', id: t.requirementId, op: 'patch', data: { project } }])
   await put('elsewhere')
   const away = await cut(t, spec, ['x'])
-  assert.deepEqual([away.refused, /^A requirement was edited after revision 1 of BP-1/.test(away.text), away.text.includes('REQ-1')], [true, true, false])
+  assert.deepEqual([away.refused, away.text.startsWith('A requirement was edited after revision 1 of BP-1'), away.text.includes('REQ-1')], [true, true, false])
   await put('portal')
   assert.equal((await t.approve(t.person, t.blueprintId, 'a2')).status, 200)
   assert.equal((await cut(t, spec, ['x'])).refused, false)
