@@ -7,7 +7,6 @@ import { markOf } from '../kit/spec.ts'
 import { revisionPath } from './links.ts'
 import { OrderLink } from './OrderLink.tsx'
 import { BlueprintPicker } from './OrderPicker.tsx'
-import { settled } from './rows.ts'
 import { slots } from './slots.ts'
 
 const NONE: never[] = []
@@ -15,14 +14,14 @@ const FIRST = 8
 
 export const canPickBlueprint = ({ attempts, stage, pins }: WorkOrder): boolean => stage !== 'canceled' && !attempts || !pins
 
-export function OrderContext({ order }: { order: WorkOrder }) {
+export function OrderContext({ order, closed }: { order: WorkOrder; closed: boolean }) {
   const menu = usePopover<HTMLButtonElement>()
   const first = usePopover<HTMLElement>()
   const { pins } = order
   const cases = (useStore(s => s.testCases) ?? NONE).filter(one => !one.archivedAt && !!one.requirement && pins?.requirements.some(pin => pin.id === one.requirement))
   const { shown, more } = useShortList(cases, { first: FIRST })
   const { CustomerVoice } = slots
-  const nothing = settled(order) && !pins
+  const nothing = closed && !pins
   if (nothing && !CustomerVoice) return null
   return (
     <PropertySection {...(!nothing && { title: 'Context' })} className="wo-group" action={pins && canPickBlueprint(order) && (

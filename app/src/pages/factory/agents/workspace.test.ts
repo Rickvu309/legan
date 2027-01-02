@@ -7,10 +7,16 @@ const order = (id: string, stage: WorkOrder['stage']) => ({ id, stage }) as Work
 const attempt = (of: string, n: number, endedAt: string, evidence: object | null = {}) => ({ id: `${of}:${n}`, order: of, n, startedAt: endedAt, endedAt, evidence }) as WorkAttempt
 const delivery = (of: string, n: number, number: number, state: string) => ({ id: `${of}:d${n}`, order: of, n, pullRequest: number ? { number, state } : null }) as WorkDelivery
 
-test('each order shows its latest attempt that has a result, and one that waits for a review comes first', () => {
+test('each order with a result shows its newest attempt, and one that waits for a review comes first', () => {
   const orders = [order('a', 'delivered'), order('b', 'review'), order('c', 'running'), order('d', 'ready')]
   const attempts = [attempt('a', 1, '2027-01-12'), attempt('b', 1, '2027-01-08'), attempt('b', 2, '2027-01-09'), attempt('c', 1, '2027-01-10'), attempt('c', 2, '2027-01-13', null)]
-  assert.deepEqual(builtIn({ orders, attempts }).map(one => one.attempt.id), ['b:2', 'a:1', 'c:1'])
+  assert.deepEqual(builtIn({ orders, attempts }).map(one => one.attempt.id), ['b:2', 'c:2', 'a:1'])
+})
+
+test('a build that runs again is never shown as the attempt before it, and that attempt’s result stays reachable', () => {
+  const orders = [order('c', 'running')]
+  const attempts = [attempt('c', 1, '2027-01-10'), attempt('c', 2, '2027-01-13', null)]
+  assert.deepEqual(builtIn({ orders, attempts }).map(one => [one.attempt.n, one.result.n]), [[2, 1]])
 })
 
 test('open pull requests come first, then the newest, one for each order', () => {
