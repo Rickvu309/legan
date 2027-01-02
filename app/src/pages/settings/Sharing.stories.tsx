@@ -4,7 +4,7 @@ import type { Computer, ComputerSharing, Team } from '../../../../shared/index.t
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { ApiError, api } from '../../lib/remote/index.ts'
 import { update, type AppState } from '../../lib/store.ts'
-import { BUILDS_ONLY, TRUST } from './sharingFacts.ts'
+import { BUILDS_ONLY, RISKS, TRUST } from './sharingFacts.ts'
 
 const meta = {
   title: 'Pages/Who a computer is for',
@@ -44,6 +44,7 @@ const SHARED_FOR_EVERYONE = work({ id: 'mach_all', name: 'Office server', status
 const LEFT_BEHIND = work({ pausedAt: null, atOnce: 1, ...sharing({ audience: { kind: 'workspace', teamName: null }, connectedBy: null, shareMode: 'set', mayMakePersonal: false, keepsSharing: { code: 'computer_stays_shared', text: 'This computer stays shared. Remove it and connect it again to use it for one person.' } }) })
 const BLOCK = { code: 'shared_account', text: 'A shared computer needs an AI address with a key or a local model. The person who connected it can run ~/.legan/bin/legan source add on this computer.' }
 
+const NEEDS_ADDRESS = 'The person who connected this computer needs to add an AI address with a key or a local model.'
 const LONG_TEAM = 'Client advisory and cross-border regulatory compliance working group'
 const LONG_COMPUTER = 'Máy trạm của Phòng Thiết kế và Truyền thông Nguyễn Thị Phương Thảo, tầng mười bốn'
 const manyTeams = (): Team[] => Array.from({ length: 20 }, (_, i) => ({ id: `t${i}`, name: i === 7 ? LONG_TEAM : `Team ${String(i + 1).padStart(2, '0')}`, key: `T${i}`, icon: 'teamClient', description: '', lead: null, members: ['mv'], joined: true, pinned: false, created: 'Nov 4' }))
@@ -85,6 +86,7 @@ export const OwnerShares: Story = {
     await userEvent.click((await section(canvasElement)).getByRole('button', { name: 'Share' }))
     const d = await dialog()
     await expect(d.getByText(TRUST)).toBeVisible()
+    for (const risk of RISKS) await expect(d.getByText(risk)).toBeVisible()
     await expect(d.getByText(BUILDS_ONLY)).toBeVisible()
     await expect(d.getByRole('radio', { name: 'A team' })).toBeChecked()
     await expect(d.getByRole('button', { name: /^Team: / })).toBeVisible()
@@ -103,6 +105,7 @@ export const ShareDialog: Story = {
     await userEvent.click((await section(canvasElement)).getByRole('button', { name: 'Share' }))
     const d = await dialog()
     await expect(d.getByText(TRUST)).toBeVisible()
+    for (const risk of RISKS) await expect(d.getByText(risk)).toBeVisible()
     await expect(d.getByText(BUILDS_ONLY)).toBeVisible()
     await expect(d.getByRole('button', { name: 'Ask to share' })).toBeEnabled()
   },
@@ -125,7 +128,8 @@ export const MemberAsked: Story = {
   name: 'A Member asked, and waits for a yes',
   play: async ({ canvasElement }) => {
     const who = await section(canvasElement)
-    await expect(who.getByText('You asked to share this with the Advisory team. The Owner or an Admin has to say yes.')).toBeVisible()
+    await expect(who.getByText('You asked to share this with the Advisory team.')).toBeVisible()
+    await expect(who.getByText('Waiting for the Owner or an Admin')).toBeVisible()
     await expect(who.getByRole('button', { name: 'Take back' })).toBeVisible()
     await expect(who.queryByRole('button', { name: 'Share' })).toBeNull()
   },
@@ -137,10 +141,12 @@ export const AdminAnswers: Story = {
   play: async ({ canvasElement }) => {
     const who = await section(canvasElement)
     await expect(who.getByText('Only Lan Nguyễn')).toBeVisible()
+    await expect(who.getByText('Waiting for you')).toBeVisible()
     await expect(who.getByText('Lan Nguyễn wants to share this computer with the Advisory team.')).toBeVisible()
     await expect(who.getByRole('button', { name: 'Allow: Lan’s workstation' })).toBeEnabled()
     await expect(within(canvasElement).queryByRole('region', { name: 'Repositories' })).toBeNull()
     await expect(canvasElement.querySelector('.s-backlink')).toHaveTextContent('Router')
+    await expect(canvasElement.querySelector('.s-backlink')!.getBoundingClientRect().height).toBeGreaterThanOrEqual(24)
   },
 }
 
@@ -149,7 +155,9 @@ export const RequestBlocked: Story = {
   name: 'A request that can’t be allowed yet shows the one thing to fix',
   play: async ({ canvasElement }) => {
     const who = await section(canvasElement)
-    await expect(who.getByText(BLOCK.text)).toBeVisible()
+    await expect(who.getByText(NEEDS_ADDRESS)).toBeVisible()
+    const fix = who.getByText(NEEDS_ADDRESS).parentElement!
+    await expect(fix.textContent.split('~/.legan/bin/legan source add')).toHaveLength(2)
     await expect(who.getByText('~/.legan/bin/legan source add')).toBeVisible()
     await expect(who.getByRole('button', { name: 'Allow: Lan’s workstation' })).toHaveAttribute('aria-disabled', 'true')
   },
@@ -162,7 +170,9 @@ export const RequestChanged: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click((await section(canvasElement)).getByRole('button', { name: 'Allow: Lan’s workstation' }))
     const d = await dialog()
-    await expect(d.getByText(/^People on the Advisory team can then: run builds here with this computer’s AI key/)).toBeVisible()
+    await expect(d.getByText('People on the Advisory team can run builds here.')).toBeVisible()
+    for (const risk of RISKS) await expect(d.getByText(risk)).toBeVisible()
+    await expect(d.getByText(TRUST)).toBeVisible()
     await userEvent.click(d.getByRole('button', { name: 'Allow' }))
     await waitFor(() => expect(screen.getByText('The sharing request changed. Read it again before answering.')).toBeVisible())
   },
@@ -214,7 +224,7 @@ export const FixFirst: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click((await section(canvasElement)).getByRole('button', { name: 'Share' }))
     const d = await dialog()
-    await expect(d.getByText(BLOCK.text)).toBeVisible()
+    await expect(d.getByText(NEEDS_ADDRESS)).toBeVisible()
     await expect(d.getByRole('button', { name: /^Copy/ })).toBeVisible()
     await expect(d.getByRole('button', { name: 'Share' })).toHaveAttribute('aria-disabled', 'true')
   },
@@ -232,7 +242,10 @@ export const MemberConnectedShared: Story = {
     await expect(c.getAllByText(/^Version .*Builds here\.$/)).toHaveLength(2)
     await expect(c.queryByText(/Ready for documents and chats/)).toBeNull()
     await userEvent.click(who.getByRole('button', { name: 'Use it only for me' }))
-    await waitFor(() => expect(screen.getByText(/Work that other people started here ends now/)).toBeVisible())
+    const warning = within(await screen.findByRole('alertdialog'))
+    await waitFor(() => expect(warning.getByText('Other people’s waiting and running work stops immediately.')).toBeVisible())
+    await waitFor(() => expect(warning.getByText('Their finished work stays.')).toBeVisible())
+    await waitFor(() => expect(warning.getByText('Only you can use this computer from now on.')).toBeVisible())
     await expect(c.queryByRole('button', { name: /^Jobs at once: / })).toBeNull()
   },
 }
@@ -273,6 +286,7 @@ export const RouterList: Story = {
   play: async ({ canvasElement }) => {
     const shared = within(await within(canvasElement).findByRole('region', { name: 'Shared computers' }))
     const rows = [...within(canvasElement).getByRole('region', { name: 'Shared computers' }).querySelectorAll('.setlist-row')]
+    await expect(rows[0]).toHaveTextContent('Waiting for you')
     await expect(rows[0]).toHaveTextContent('Lan Nguyễn wants to share Lan’s workstation with the Advisory team')
     await expect(shared.getByText('For the Advisory team. Claude Code, Codex.')).toBeVisible()
     await expect(shared.getByText('For everyone. Claude Code, Codex.')).toBeVisible()
@@ -290,6 +304,7 @@ export const RouterListTeammate: Story = {
     const shared = within(await within(canvasElement).findByRole('region', { name: 'Shared computers' }))
     await expect(shared.getByText('Team desk')).toBeVisible()
     await expect(shared.queryByRole('button')).toBeNull()
+    within(canvasElement).getByRole('region', { name: 'Shared computers' }).scrollIntoView({ block: 'center' })
   },
 }
 
@@ -297,18 +312,30 @@ export const RouterListLong: Story = {
   ...page('/router', { setup: as('Owner', [OWN_PERSONAL, { ...LAN_ASKS, name: LONG_COMPUTER }, { ...SHARED_FOR_ADMIN, audience: { kind: 'team', team: 't7', teamName: LONG_TEAM } }]) }),
   name: 'Router, shared computers with long names',
   play: async ({ canvasElement }) => {
-    await expect(await within(canvasElement).findByText(`For the ${LONG_TEAM} team. Claude Code, Codex.`)).toBeVisible()
+    const row = await within(canvasElement).findByText(`For the ${LONG_TEAM} team. Claude Code, Codex.`)
+    await expect(row).toBeVisible()
+    row.scrollIntoView({ block: 'center' })
   },
 }
 
 export const RequestLong: Story = {
   ...one('Admin', { ...LAN_ASKS, name: LONG_COMPUTER, shareBlock: BLOCK, shareRequest: { ...request(), teamName: LONG_TEAM } }),
   name: 'A request with long names and one thing to fix',
+  play: async ({ canvasElement }) => {
+    const who = await section(canvasElement)
+    await expect(who.getByText(NEEDS_ADDRESS)).toBeVisible()
+    await expect(who.getByRole('button', { name: `Allow: ${LONG_COMPUTER}` })).toHaveAttribute('aria-disabled', 'true')
+  },
 }
 
 const fits = (id: string, says: RegExp): Story['play'] => async ({ canvasElement }) => {
   const { doc } = await frameReady(canvasElement, id, found => says.test(found.body.textContent))
   await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(320)
+  const decline = doc.querySelector('[aria-label^="Not now:"]')!.getBoundingClientRect()
+  const approve = doc.querySelector('[aria-label^="Allow:"]')!.getBoundingClientRect()
+  await expect(approve.top).toBe(decline.top)
+  await expect(approve.left - decline.right).toBeLessThanOrEqual(12)
+  await expect(approve.left).toBeGreaterThan(decline.right)
   for (const control of doc.querySelectorAll(':is(.setlist-control, .setlist-text, .share-fix)')) {
     const { left, right } = control.getBoundingClientRect()
     await expect(left).toBeGreaterThanOrEqual(0)
@@ -318,3 +345,110 @@ const fits = (id: string, says: RegExp): Story['play'] => async ({ canvasElement
 
 export const RouterListAt320: Story = { ...inFrame('pages-sharing--router-list-long', 320, 'Router at 320 pixels'), name: 'Router, shared computers at 320 px', play: fits('pages-sharing--router-list-long', /wants to share/) }
 export const RequestAt320: Story = { ...inFrame('pages-sharing--request-long', 320, 'A request at 320 pixels'), name: 'A request at 320 px', play: fits('pages-sharing--request-long', /wants to share/) }
+
+export const ShareKeys: Story = {
+  ...one('Owner', { ...OWN_PERSONAL, name: LONG_COMPUTER }, { teams: manyTeams().slice(7) }),
+  name: 'Choose a team with the arrow keys and check a long name',
+  play: async ({ canvasElement }) => {
+    await userEvent.click((await section(canvasElement)).getByRole('button', { name: 'Share' }))
+    const d = await dialog()
+    const team = d.getByRole('radio', { name: 'A team' })
+    await waitFor(() => expect(team).toHaveFocus())
+    await userEvent.keyboard('{ArrowUp}')
+    await expect(d.getByRole('radio', { name: 'Only you' })).toBeChecked()
+    await expect(d.queryByText(TRUST)).toBeNull()
+    await userEvent.keyboard('{ArrowDown}')
+    await expect(team).toBeChecked()
+    const picker = d.getByRole('button', { name: `Team: ${LONG_TEAM}` })
+    await expect(picker).toBeVisible()
+    await expect(picker.scrollWidth).toBeLessThanOrEqual(picker.clientWidth)
+    await userEvent.tab()
+    await expect(picker).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    await screen.findByRole('menu', { name: 'Team' })
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(picker).toHaveFocus())
+  },
+}
+
+export const NoTeam: Story = {
+  ...one('Member', MEMBER_PERSONAL, { teams: [] }),
+  play: async ({ canvasElement }) => {
+    await userEvent.click((await section(canvasElement)).getByRole('button', { name: 'Share' }))
+    const d = await dialog()
+    await expect(d.getByRole('radio', { name: /^Everyone in/ })).toBeChecked()
+    await userEvent.click(d.getByRole('radio', { name: 'A team' }))
+    await expect(d.getByText(/You’re not on a team yet/)).toBeVisible()
+    await expect(d.getByRole('button', { name: 'Ask to share' })).toHaveAttribute('aria-disabled', 'true')
+  },
+}
+
+export const AllowRequest: Story = {
+  ...one('Admin', { ...LAN_ASKS, shareRequest: request('workspace') }),
+  play: async ({ canvasElement }) => {
+    await userEvent.click((await section(canvasElement)).getByRole('button', { name: /^Allow:/ }))
+    const d = await dialog()
+    await expect(d.getByText('Everyone in Kestrel Co can run builds here.')).toBeVisible()
+    await expect(d.getByText(BUILDS_ONLY)).toBeVisible()
+    for (const risk of RISKS) await expect(d.getByText(risk)).toBeVisible()
+  },
+}
+
+export const SharingBusy: Story = {
+  ...one('Owner', OWN_PERSONAL),
+  beforeEach: stubbing('setAudience', () => new Promise(() => {})),
+  play: async ({ canvasElement }) => {
+    await userEvent.click((await section(canvasElement)).getByRole('button', { name: 'Share' }))
+    const d = await dialog()
+    const send = d.getByRole('button', { name: 'Share' })
+    await userEvent.click(send)
+    await expect(send).toHaveAttribute('aria-busy', 'true')
+    await expect(d.getByRole('radio', { name: 'A team' })).toBeDisabled()
+  },
+}
+
+export const Paused: Story = {
+  ...page('/router', { setup: as('Owner', [{ ...SHARED_FOR_ADMIN, name: 'M', pausedAt: SEEN }, SHARED_FOR_EVERYONE]) }),
+  play: async ({ canvasElement }) => {
+    const shared = await within(canvasElement).findByRole('region', { name: 'Shared computers' })
+    await expect(within(shared).getByText('Paused')).toBeVisible()
+    await expect(within(shared).getByText('Offline')).toBeVisible()
+    shared.scrollIntoView({ block: 'center' })
+  },
+}
+
+export const PausedDetail: Story = {
+  ...one('Admin', { ...SHARED_FOR_ADMIN, pausedAt: SEEN }),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByText('For the Advisory team. Paused.')).toBeVisible()
+    await expect(c.getByRole('switch', { name: 'Take new work' })).not.toBeChecked()
+    await expect(c.getByText('Paused. Running work finishes. Nothing new starts here.')).toBeVisible()
+  },
+}
+
+export const OwnerStopsSharing: Story = {
+  ...one('Owner', { ...OWN_PERSONAL, audience: TEAM }),
+  play: async ({ canvasElement }) => {
+    await userEvent.click((await section(canvasElement)).getByRole('button', { name: 'Change' }))
+    const d = await dialog()
+    await userEvent.click(d.getByRole('radio', { name: 'Only you' }))
+    await expect(d.getByText('Other people’s waiting and running work stops immediately.')).toBeVisible()
+    await expect(d.getByText('Their finished work stays.')).toBeVisible()
+    await expect(d.getByText('Only you can use this computer from now on.')).toBeVisible()
+    await expect(d.getByRole('button', { name: 'Use it only for me' })).toBeEnabled()
+    await expect(d.queryByText(TRUST)).toBeNull()
+  },
+}
+
+export const DecliningRequest: Story = {
+  ...one('Admin', LAN_ASKS),
+  beforeEach: stubbing('answerAudience', () => new Promise(() => {})),
+  play: async ({ canvasElement }) => {
+    const who = await section(canvasElement)
+    const decline = who.getByRole('button', { name: /^Not now:/ })
+    await userEvent.click(decline)
+    await expect(decline).toHaveAttribute('aria-busy', 'true')
+    await expect(who.getByRole('button', { name: /^Allow:/ })).toBeDisabled()
+  },
+}

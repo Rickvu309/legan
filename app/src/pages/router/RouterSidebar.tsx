@@ -32,7 +32,9 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 export function RouterSidebar() {
   const { path } = useRoute()
   const computers = useMyComputers()
-  const shared = useStore(s => s.computers ?? NONE).filter(isSharedComputer)
+  const all = useStore(s => s.computers ?? NONE)
+  const asked = all.filter(computer => computer.may?.answer && computer.shareRequest)
+  const shared = all.filter(isSharedComputer)
   const hubs = useMyHubs()
   const joined = useIsJoined()
   const settingUp = path.startsWith(HUB_SETUP) && !hubs.length && !joined
@@ -40,8 +42,8 @@ export function RouterSidebar() {
   const setup = useMySetup()
   const now = useTimePassed(uses.map(use => use.limited?.until))
   const { ComputerState } = actions
-  const link = (to: string, icon: string, name: string, state?: ReactNode, detail?: string) => (
-    <SidebarItem key={to} to={to} icon={icon} current={path === to} detail={detail} end={state && <>{' '}{state}</>}>{name}</SidebarItem>
+  const link = (to: string, icon: string, name: string, state?: ReactNode, detail?: string, className = '') => (
+    <SidebarItem className={className} key={to} to={to} icon={icon} current={path === to} detail={detail} end={state && <>{' '}{state}</>}>{name}</SidebarItem>
   )
   return (
     <Sidebar {...SIDEBARS.router} label="Router" navigation toggle className="router-side">
@@ -63,9 +65,10 @@ export function RouterSidebar() {
           {computers.map(computer => link(computerPath(computer.id), 'computer', String(computer.name), ComputerState && <ComputerState computer={computer} />))}
           <SidebarItem icon="computerAdd" onClick={() => actions.addComputer?.()}>Add computer</SidebarItem>
         </Group>
-        {shared.length > 0 && (
+        {asked.length + shared.length > 0 && (
           <Group title="Shared computers">
-            {shared.map(computer => link(computerPath(computer.id), 'computer', String(computer.name), <State tone={computer.status === 'online' ? 'review' : 'neutral'} label={computer.status === 'online' ? 'Online' : 'Offline'} />))}
+            {asked.map(computer => link(computerPath(computer.id), 'clock', String(computer.name), <State tone="pending" label="Request" />))}
+            {shared.map(computer => link(computerPath(computer.id), 'computer', String(computer.name), ComputerState && <ComputerState computer={computer} />, undefined, 'router-shared'))}
           </Group>
         )}
         <div className="router-models">{link(MODELS, 'gear', 'Models and permissions')}</div>

@@ -42,7 +42,7 @@ test('an open request of somebody else waits for an answer, and one of your own 
   assert.equal(facts.asksAnswer({ ...asked, may }), false)
   assert.equal(facts.requestLine('Lan Phạm', 'Team desk', asked.shareRequest, 'Kestrel Co'), 'Lan Phạm wants to share Team desk with the Design team')
   assert.equal(facts.requestLine('Lan Phạm', 'Team desk', { ...asked.shareRequest, kind: 'workspace', team: null, teamName: null }, 'Kestrel Co'), 'Lan Phạm wants to share Team desk with everyone in Kestrel Co')
-  assert.equal(facts.askedLine(asked.shareRequest, 'Kestrel Co'), 'You asked to share this with the Design team. The Owner or an Admin has to say yes.')
+  assert.equal(facts.askedLine(asked.shareRequest, 'Kestrel Co'), 'You asked to share this with the Design team.')
 })
 
 test('a refusal that names a command shows it as a line to copy', () => {
@@ -86,7 +86,27 @@ test('what a shared computer runs is named by its AI', () => {
 
 test('the Owner or an Admin reads the same risk before allowing a request', () => {
   const request = { kind: 'team' as const, team: 'mkt', teamName: 'Advisory', requestedAt: '2027-01-01T00:00:00.000Z' }
-  assert.equal(facts.allowRisk(request, 'Kestrel Co'), 'People on the Advisory team can then: run builds here with this computer’s AI key, and send their work to GitHub with this computer’s GitHub account. GitHub’s own checks may then run their code.')
-  assert.match(facts.allowRisk({ ...request, kind: 'workspace', team: null, teamName: null }, 'Kestrel Co'), /^Everyone in Kestrel Co can then: run builds here/)
-  assert.match(facts.allowRisk({ ...request, team: null, teamName: null }, 'Kestrel Co'), /^People on a team you’re not on can then:/)
+  assert.equal(facts.allowRisk(request, 'Kestrel Co'), 'People on the Advisory team can run builds here.')
+  assert.equal(facts.allowRisk({ ...request, kind: 'workspace', team: null, teamName: null }, 'Kestrel Co'), 'Everyone in Kestrel Co can run builds here.')
+  assert.equal(facts.allowRisk({ ...request, team: null, teamName: null }, 'Kestrel Co'), 'People on a team you’re not on can run builds here.')
+  assert.deepEqual(facts.RISKS, [
+    'Their builds use this computer’s AI key and charge its account.',
+    'They can send work to GitHub and open pull requests using this computer’s GitHub account.',
+    'GitHub’s own checks may run their code.',
+  ])
+})
+
+test('only split commands from known sharing instructions, including older servers', () => {
+  const text = 'A shared computer needs an AI address with a key or a local model. The person who connected it can run ~/.legan/bin/legan source add on this computer.'
+  assert.deepEqual(facts.shareFix({ code: 'shared_account', text }), { text: 'The person who connected this computer needs to add an AI address with a key or a local model.', command: '~/.legan/bin/legan source add' })
+  assert.deepEqual(facts.shareFix({ code: 'shared_update', text: 'Run legan update.' }), { text: 'Update Legan on this computer first.', command: 'legan update' })
+  for (const [code, message] of [
+    ['shared_platform', 'Only Linux computers can be shared.'],
+    ['shared_update', 'Update Legan on this computer first.'],
+    ['shared_sandbox', 'A shared computer needs a working safety sandbox.'],
+    ['shared_addresses', 'This workspace can’t use AI addresses yet.'],
+    ['shared_agent', 'Use Claude Code or Codex for builds on a shared computer.'],
+    ['shared_agent', 'Update Codex to 0.177.3 or newer on this shared computer.'],
+    ['unknown', text],
+  ] as const) assert.deepEqual(facts.shareFix({ code, text: message }), { text: message, command: null })
 })

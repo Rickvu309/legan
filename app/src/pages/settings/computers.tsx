@@ -16,7 +16,7 @@ import { pickDefault } from '../../lib/defaultAgent/pickDefault.ts'
 import { givenAgents, givenDefaults } from './givenAgents.ts'
 import { Readable } from './readable.tsx'
 import { recentText } from '../../lib/when.ts'
-import { detailsMine, isShared } from './sharingFacts.ts'
+import { detailsMine, isShared, sharedStatus } from './sharingFacts.ts'
 import './computer.css'
 import { savedComputer } from './workRoutes.ts'
 
@@ -36,6 +36,14 @@ export function ComputerRows() {
 }
 
 export function ComputerState({ computer }: { computer: ComputerRecord }) {
+  if (isShared(computer)) {
+    const status = sharedStatus(computer)
+    return <State tone={status === 'Online' ? 'review' : status === 'Paused' ? 'pending' : 'neutral'}>{status}</State>
+  }
+  return <PersonalState computer={computer} />
+}
+
+function PersonalState({ computer }: { computer: ComputerRecord }) {
   const { tone, label } = computerMark(computer, useAccounts(), useStore(s => s.agentAccounts))
   return <State tone={tone}>{label}</State>
 }
