@@ -2,11 +2,11 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentSession, SubagentsChat, SubagentsOfChat } from '../../../../shared/index.ts'
 import { testSignIn } from '../identity/index.ts'
-import { membersFor } from '../identity/testing/members.ts'
 import { CHATS_TO_STOP, forgetComputer, markOutside, markWaiting } from '../runs/testing/turns.ts'
 import { askRun, asker, office, send, FORKS, leaves, oldChat, question } from './testing/asks.ts'
 import { bench, turn, type Bench } from './testing/bench.ts'
 import { beforeQuery } from './testing/sideBySide.ts'
+import { shared } from './testing/shared.ts'
 import { family } from './testing/turns.ts'
 import { calm, give, PRICES, TO, turnsOf, working } from './testing/work.ts'
 
@@ -21,18 +21,6 @@ const mainOf = async (s: Bench, chat: string): Promise<SubagentsOfChat> => {
 const press = async (s: Bench, path: string, headers = s.person.headers) => {
   const res = await s.app.request(`/api/subagents/chats/${path}`, { method: 'POST', headers })
   return res.status === 200 ? (await res.json() as { stopped: number }).stopped : res.status
-}
-
-async function shared(s: Bench) {
-  const other = await testSignIn(s.app, s.platform)
-  const studio = await s.app.request('/api/auth/workspace', { method: 'POST', headers: { ...s.person.headers, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Studio', slug: 'studio' }) })
-  assert.equal(studio.status, 201)
-  const members = membersFor(s.platform.db, s.me)
-  await members.allowSeveral()
-  await members.join(other.accountId, 'Admin')
-  const inside = (headers: Record<string, string>) => ({ ...headers, 'x-legan-workspace': s.me })
-  const put = (visibility: 'Workspace' | 'Restricted') => s.write('documents', 'THEIRS', { title: 'Prices', blocks: [], owner: other.accountId, visibility, draft: false, access: [] })
-  return { owner: inside(s.person.headers), member: inside(other.headers), put }
 }
 
 const spent = (fresh: number, cached: number) => ({ tokens: { total: { model: { fresh, cached, written: 0, output: 10 } } } })

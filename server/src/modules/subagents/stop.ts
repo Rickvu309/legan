@@ -2,6 +2,7 @@ import type { AccountId, Platform, RunId, Tx } from '../../platform/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Asking } from './ask.ts'
+import type { Building } from './building.ts'
 import { once } from './calls.ts'
 import { endedBefore, endedByItsComputer } from './goesOn.ts'
 import type { Holding } from './keys.ts'
@@ -11,16 +12,16 @@ import { isThere } from './talkPairs.ts'
 import { askedBy } from './wake.ts'
 import { SESSION, type StartRow, type StoppedBy, type Stopping, type Store } from './store.ts'
 
-type Deps = { platform: Pick<Platform, 'db'>; store: Store; records: Pick<WorkspaceHandle, 'get'>; runs: Pick<RunsHandle, 'chats' | 'line' | 'stopTogether'>; next: Pick<Next, 'waiting' | 'stop'>; others: readonly Pick<Asking, 'stopping'>[]; keepIfWaited: (tx: Tx, accountId: AccountId, main: string, session: string) => Promise<void> }
-type Asked = Pick<StartRow, 'startedBy' | 'mainRun'> & { session?: string }
-type Which = <One extends Asked>(ones: readonly One[], tx: Tx) => readonly One[] | Promise<readonly One[]>
+type Deps = { platform: Pick<Platform, 'db'>; store: Store; records: Pick<WorkspaceHandle, 'get'>; runs: Pick<RunsHandle, 'chats' | 'line' | 'stopTogether'>; next: Pick<Next, 'waiting' | 'stop'>; others: readonly Pick<Asking, 'stopping'>[]; builds: Pick<Building, 'stop'>; keepIfWaited: (tx: Tx, accountId: AccountId, main: string, session: string) => Promise<void> }
+export type Asked = Pick<StartRow, 'startedBy' | 'mainRun'> & { session?: string }
+export type Which = <One extends Asked>(ones: readonly One[], tx: Tx) => readonly One[] | Promise<readonly One[]>
 
 export type Stopped = { chats: number; stopping: boolean; unread: number; mayHaveRead: boolean; isPersons: boolean; goesOn: boolean }
 type More = { main?: boolean; mainRun?: RunId; withOthers?: boolean; also?: (tx: Tx) => Promise<void> }
 
 const ofOne = (session: string, person: AccountId): Which => rows => rows.filter(row => row.session === session && row.startedBy === person)
 
-export function createStop({ platform, store, records, runs, next, others, keepIfWaited }: Deps) {
+export function createStop({ platform, store, records, runs, next, others, builds, keepIfWaited }: Deps) {
   async function stopIn(tx: Tx, accountId: AccountId, mainSession: string, by: StoppedBy, which: Which, { main = false, mainRun, withOthers = false, also }: More = {}): Promise<Stopped> {
     await store.hold(tx, accountId, mainSession)
     const waiting = (await next.waiting(tx, { accountId, main: mainSession })).map(message => ({ message, session: message.session, startedBy: message.person, mainRun: message.writtenBy?.by === 'agent' ? message.writtenBy.run : '' as RunId }))
@@ -101,16 +102,19 @@ export function createStop({ platform, store, records, runs, next, others, keepI
       })
     },
     async stopAll(accountId: AccountId, person: AccountId, mainSession: string): Promise<number> {
-      return stopThose(accountId, mainSession, 'with_main', rows => rows.filter(row => row.startedBy === person), { main: true, withOthers: true })
+      const which: Which = rows => rows.filter(row => row.startedBy === person)
+      return stopThose(accountId, mainSession, 'with_main', which, { main: true, withOthers: true })
     },
     async afterMain({ accountId, sessionId, runId }: { accountId: AccountId; sessionId: string; runId: RunId }): Promise<void> {
       let person: AccountId | undefined
-      await stopThose(accountId, sessionId, 'with_main', async (rows, tx) => {
+      const which: Which = async (rows, tx) => {
         if (!rows.length) return rows
         person ??= (await runs.chats.asker(tx, accountId, runId))?.person
         const until = await runs.chats.notAfter(tx, accountId, runId, rows.map(row => row.mainRun))
         return rows.filter(row => row.startedBy === person && until.has(row.mainRun))
-      }, { withOthers: true, mainRun: runId })
+      }
+      await stopThose(accountId, sessionId, 'with_main', which, { withOthers: true, mainRun: runId })
+      await builds.stop(accountId, sessionId, which)
     },
     async afterDeletion({ accountId, sessionId }: { accountId: AccountId; sessionId: string }): Promise<void> {
       const ifGone = (main: string, by: StoppedBy, which: Which, also: (tx: Tx) => Promise<void>) => platform.db.tx(async tx => {

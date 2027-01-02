@@ -2,16 +2,17 @@ import { z } from 'zod'
 import type { CheckTry, WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
 import { HttpError, newId, type Tx } from '../../../platform/index.ts'
 import type { Reader } from '../../workspace/index.ts'
+import { recordScope } from '../access.ts'
 import { keyOf, type About, type ActAs, type Builder } from '../actor.ts'
 import { attemptFor, CHANGED, startInput } from '../attempts.ts'
 import { readBuild, type BuildRead } from '../buildRead.ts'
-import { buildsOfChat, stopChatBuilds, type ChatBuilds } from '../chatBuilds.ts'
+import { buildsOfChat, stopChatBuilds, type ChatBuilds, type Only } from '../chatBuilds.ts'
 import { recordId, requestId } from '../content.ts'
 import type { Factory } from '../context.ts'
 import { factIn } from '../feedback.ts'
 import { createJoined } from '../joined.ts'
 import { checksInput, runChecksIn } from '../press.ts'
-import { createOrderPresses, pressInput, type Connections, type Pressed } from '../presses.ts'
+import { createOrderPresses, pressInput, type ChatGuard, type Connections, type Pressed } from '../presses.ts'
 import { idFrom, notFound } from '../store.ts'
 import { tryChecksIn, tryInput } from '../tries.ts'
 import { stopBuilds } from '../unwanted.ts'
@@ -30,12 +31,13 @@ export type BuildActions = {
   tryChecks(by: Builder, input: z.input<typeof tryInput>): Said<{ tried: CheckTry }>
   stop(by: Builder, attempt: string, input: Action): Said<{ stopped: boolean }>
   stopAll(by: Builder, project: string, input: Action): Said<{ stopped: string[]; removed: string[] }>
-  stopChat(by: Builder, chat: string, input: Action): Said<{ stopped: string[]; removed: string[] }>
-  leaveLine(by: Builder, order: string, input: Action): Said<{ workOrder: WorkOrder }>
+  stopChat(by: Builder, chat: string, input: Action & Only): Said<{ stopped: string[]; removed: string[] }>
+  leaveLine(by: Builder, order: string, input: Action): Said<{ workOrder: WorkOrder; left: boolean }>
   goOn(by: Builder, hold: string, input: z.input<typeof goOnInput>): Said<{ hold: string }>
   read(tx: Tx, reader: Reader, attempt: string): Promise<BuildRead>
   ofChat(tx: Tx, reader: Reader, chat: string): Promise<ChatBuilds>
   connections(act: ActAs): void
+  fromLine(guard: ChatGuard): void
 }
 
 export function createBuildActions(factory: Factory, connections: Connections): BuildActions {
@@ -134,16 +136,19 @@ export function createBuildActions(factory: Factory, connections: Connections): 
       const { answer, isNew } = await act(by, 'stop-all', project, input, id => ({ projects: [id] }), (tx, id) => stopAll(tx, by, id))
       return { ...answer, isNew }
     },
-    stopChat: async (by, chat, input) => {
-      const { answer, isNew } = await act(by, 'stop-chat', chat, input, id => ({ chats: [id] }), (tx, id) => stopChatBuilds(factory, tx, by, id))
+    stopChat: async (by, chat, { runs: asked, orders: only, ...input }) => {
+      const { answer, isNew } = await act(by, 'stop-chat', chat, input, id => ({ chats: [id] }), (tx, id) => stopChatBuilds(factory, tx, by, id, { ...(asked && { runs: asked }), ...(only && { orders: only }) }))
       return { ...answer, isNew }
     },
     leaveLine: async (by, order, input) => {
+      let left = true
       const { answer: workOrder, isNew } = await act(by, 'leave-line', order, input, id => ({ workOrders: [id] }), async (tx, id) => {
         await store.askFor(tx, by, id)
-        return orders.line(tx, by.workspace, id, null)
+        const now = await orders.leaveLine(tx, by, id)
+        left = now.left
+        return now.workOrder
       })
-      return { workOrder, isNew }
+      return { workOrder, left, isNew }
     },
     goOn: async (by, given, input) => {
       const { requestId: request = newId('req') } = goOnInput.parse(input)
@@ -160,12 +165,20 @@ export function createBuildActions(factory: Factory, connections: Connections): 
       return { ...answer, isNew }
     },
     ...guarded(store, {
-      read: (tx: Tx, reader: Reader, id: string) => readBuild(factory, tx, reader, idFrom(id)),
+      async read(tx: Tx, reader: Reader, given: string) {
+        const id = idFrom(given)
+        await store.requireOpen(tx, reader, recordScope('workAttempts', id))
+        return readBuild(factory, tx, reader, id)
+      },
       ofChat: (tx: Tx, reader: Reader, chat: string) => buildsOfChat(factory, tx, reader.workspace, idFrom(chat)),
     }),
     connections(given) {
       if (connections.act) throw new Error('The connections are registered already.')
       connections.act = given
+    },
+    fromLine(guard) {
+      if (connections.chats) throw new Error('The guard of the chats is registered already.')
+      connections.chats = guard
     },
   }
 }

@@ -1,16 +1,24 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { WorkAttempt } from '../../../../../shared/index.ts'
 import { Button, Callout, Composer, toast } from '../../../design-system/index.ts'
 import { useDraft } from '../../../lib/drafts.ts'
+import { getRoute, navigate, useRoute } from '../../../lib/router.ts'
 import { isRefusal, refusalOf } from '../kit/refusal.ts'
 import { answerBuild } from './runApi.ts'
-import { answerBoxId, answerKey, dropAnswer, useUnsentAnswer } from './useAttempt.ts'
+import { answerBoxId, answerKey, dropAnswer, focusAnswer, useUnsentAnswer } from './useAttempt.ts'
 import { useSend } from './useSend.ts'
 
 export function Answer({ attempt, run, question }: { attempt: WorkAttempt; run: string; question: string | null }) {
   const [text, setText] = useDraft(answerKey(attempt.id))
   const [problem, setProblem] = useState<string | null>(null)
   const { busy, send } = useSend(run)
+  const { query } = useRoute()
+  const isAsked = !!query['answer'] && Number(query['attempt']) === attempt.n
+  useEffect(() => {
+    if (!isAsked) return
+    focusAnswer(attempt.id)
+    navigate(`${getRoute().path}?attempt=${attempt.n}`, { replace: true })
+  }, [isAsked, attempt.id, attempt.n])
   const submit = () => {
     const answer = text.trim()
     if (!answer) return

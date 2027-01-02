@@ -23,7 +23,7 @@ export type Store = {
   byKey(q: Queryable, accountId: AccountId, mainSession: string, key: string): Promise<KeptStart | null>
   latest(q: Queryable, accountId: AccountId, mainSession: string): Promise<LatestStart[]>
   given(q: Queryable, accountId: AccountId, mainSession: string): Promise<number>
-  every(q: Queryable, accountId: AccountId, mainSession: string): Promise<{ starts: EveryStart[]; hasAsked: boolean; hasWished: boolean; hasDeleted: boolean }>
+  every(q: Queryable, accountId: AccountId, mainSession: string): Promise<{ starts: EveryStart[]; hasAsked: boolean; hasWished: boolean; hasDeleted: boolean; hasBuilt: boolean }>
   runsOf(q: Queryable, accountId: AccountId, main: string, turns: readonly RunId[]): Promise<{ runs: RunId[]; others: RunId[] }>
   kinOf(q: Queryable, accountId: AccountId, session: string): Promise<'main' | 'subagent' | null>
   isSubagent(q: Queryable, accountId: AccountId, session: string): Promise<boolean>
@@ -108,12 +108,12 @@ export const createStore = ({ config }: Pick<Platform, 'config'>): Store => ({
     return rows[0]?.given ?? 0
   },
   async every(q, accountId, mainSession) {
-    const { rows } = await q.query<EveryStart & { hasAsked: boolean; hasWished: boolean; hasDeleted: boolean }>(
-      `select chat.*, start.* from (select exists (select 1 from subagents_asks where account_id = $1 and main_session = $2) as "hasAsked", exists (select 1 from subagents_wishes where account_id = $1 and main_session = $2) as "hasWished", exists (select 1 from subagents_deleted where account_id = $1 and main_session = $2) as "hasDeleted") chat
+    const { rows } = await q.query<EveryStart & { hasAsked: boolean; hasWished: boolean; hasDeleted: boolean; hasBuilt: boolean }>(
+      `select chat.*, start.* from (select exists (select 1 from subagents_asks where account_id = $1 and main_session = $2) as "hasAsked", exists (select 1 from subagents_wishes where account_id = $1 and main_session = $2) as "hasWished", exists (select 1 from subagents_deleted where account_id = $1 and main_session = $2) as "hasDeleted", exists (select 1 from subagents_builds where account_id = $1 and main_session = $2) as "hasBuilt") chat
          left join lateral (select n, ${FIELDS}, tell_each as each, main_stop_run as "mainStop", case when main_stop_run is null then stopped_by else stop_actor end as "stoppedBy" from subagents_starts where account_id = $1 and main_session = $2) start on true order by start.n`,
       [accountId, mainSession],
     )
-    return { starts: rows.filter(({ run }) => run), hasAsked: !!rows[0]?.hasAsked, hasWished: !!rows[0]?.hasWished, hasDeleted: !!rows[0]?.hasDeleted }
+    return { starts: rows.filter(({ run }) => run), hasAsked: !!rows[0]?.hasAsked, hasWished: !!rows[0]?.hasWished, hasDeleted: !!rows[0]?.hasDeleted, hasBuilt: !!rows[0]?.hasBuilt }
   },
   async runsOf(q, accountId, main, turns) {
     const { rows } = await q.query<{ runs: RunId[]; others: RunId[] }>(
@@ -122,7 +122,7 @@ export const createStore = ({ config }: Pick<Platform, 'config'>): Store => ({
     return rows[0]!
   },
   async kinOf(q, accountId, session) {
-    const { rows } = await q.query<{ is_main: boolean; is_subagent: boolean }>('select exists (select 1 from subagents_starts where account_id = $1 and main_session = $2) or exists (select 1 from subagents_asks where account_id = $1 and main_session = $2) or exists (select 1 from subagents_wishes where account_id = $1 and main_session = $2) or exists (select 1 from subagents_deleted where account_id = $1 and main_session = $2) as is_main, exists (select 1 from subagents_starts where account_id = $1 and session_id = $2) as is_subagent', [accountId, session])
+    const { rows } = await q.query<{ is_main: boolean; is_subagent: boolean }>('select exists (select 1 from subagents_starts where account_id = $1 and main_session = $2) or exists (select 1 from subagents_asks where account_id = $1 and main_session = $2) or exists (select 1 from subagents_wishes where account_id = $1 and main_session = $2) or exists (select 1 from subagents_deleted where account_id = $1 and main_session = $2) or exists (select 1 from subagents_builds where account_id = $1 and main_session = $2) as is_main, exists (select 1 from subagents_starts where account_id = $1 and session_id = $2) as is_subagent', [accountId, session])
     return rows[0]?.is_main ? 'main' : rows[0]?.is_subagent ? 'subagent' : null
   },
   async isSubagent(q, accountId, session) {

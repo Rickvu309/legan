@@ -69,9 +69,10 @@ export function lookAtLine(): void {
   }
 }
 
-export function leaveLine(order: WorkOrder): WorkOrder {
+export function leaveLine(order: WorkOrder): { workOrder: WorkOrder; left: boolean } {
+  if (!order.line && stageIs(order.stage, 'beingBuilt')) throw new ApiError({ code: 'work_order_building', message: `${order.key} is already being built, so it’s no longer in line. To end it, stop the build.`, status: 409 })
   patch('workOrders', order.id, { line: null })
-  return { ...order, line: null }
+  return { workOrder: { ...order, line: null }, left: !!order.line }
 }
 
 export function goOn(hold: string): void {

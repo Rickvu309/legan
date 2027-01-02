@@ -38,6 +38,7 @@ import { createIssueReads } from './issues.ts'
 import { createOrders, createWorkOrders, stageOfText } from './workOrders.ts'
 
 export type { Actor, FactoryHandle }
+export { BUILD_ENDED_TOPIC } from './buildEnded.ts'
 
 const FROZEN = ['id', 'key', 'project', 'createdAt'] as const
 const FACTS = ['factoryRevisions', 'workReviews', 'specProposals', 'guidanceNotes', 'workDeliveries', 'factorySuggestions'] as const
@@ -140,7 +141,7 @@ export const factory: Module<FactoryHandle> = {
       buildGate: createBuildGate(platform),
     }
     const built: Factory = { ...parts, starts: createStarts(parts), holds: createHolds(parts) }
-    const connections: Connections = { act: null }
+    const connections: Connections = { act: null, chats: null }
     const actions = createActions(built, connections)
     const context = { ...built, membershipIn: signedIn.membershipIn, actions, connections }
     context.machines.workSwitch(createSwitch(records))
@@ -154,7 +155,7 @@ export const factory: Module<FactoryHandle> = {
     })
     return {
       ...actions,
-      erase: { close: accountId => endPresses(platform, accountId) },
+      erase: { close: accountId => endPresses(platform, accountId), personal: { factory_line_left: { person: 'left_by' } } },
       routes(app) {
         for (const lane of lanes) lane.routes?.(app)
       },

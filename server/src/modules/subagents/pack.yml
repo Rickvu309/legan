@@ -6,6 +6,10 @@ dependencies:
   - server/src/modules/identity
   - server/src/modules/identity#testing
   - server/src/modules/workspace
+  - server/src/modules/factory
+  - server/src/modules/factory#testing
+  - server/src/modules/documents
+  - server/src/modules/decks
   - server/src/modules/files
   - server/src/modules/files#testing
   - server/src/modules/machines
@@ -18,4 +22,4 @@ public:
   testing: [testing/wishes.ts]
 enforce_public_types: true
 max_public_names: 6
-owns_tables: [subagents_asks, subagents_counts, subagents_deleted, subagents_goes_on, subagents_move_suggestions, subagents_reviews, subagents_runs, subagents_spent, subagents_starts, subagents_talks, subagents_told, subagents_wishes]
+owns_tables: [subagents_asks, subagents_builds, subagents_counts, subagents_deleted, subagents_goes_on, subagents_move_suggestions, subagents_reviews, subagents_runs, subagents_spent, subagents_starts, subagents_talks, subagents_told, subagents_wishes]

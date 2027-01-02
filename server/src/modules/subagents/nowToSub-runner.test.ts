@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentSession, WaitingAnswer } from '../../../../shared/index.ts'
+import { decks } from '../decks/index.ts'
+import { documents } from '../documents/index.ts'
+import { factory } from '../factory/index.ts'
 import type { RunView } from '../runs/index.ts'
 import { NETWORK_MS, realRunner, until } from '../runs/testing/realRunner.ts'
 import { subagents } from './index.ts'
@@ -34,7 +37,7 @@ hears(async (text, read) => {
 type Line = { who: 'main' | 'sub'; text?: string; from?: number; answer?: string }
 
 test('with the real runner a main agent writes to its sub-agent, which reads it in the same turn, and the result comes back once', async t => {
-  const { app, platform, me, headers, post, lines, said, records, machine } = await realRunner<Line>(t, { script: AGENT, more: [subagents], options: { router: true, subagents: { mode: 'on' } } })
+  const { app, platform, me, headers, post, lines, said, records, machine } = await realRunner<Line>(t, { script: AGENT, more: [decks, documents, factory, subagents], options: { router: true, subagents: { mode: 'on' } } })
   const size = await app.request(`/api/machines/${machine}/at-once`, { method: 'PUT', headers, body: JSON.stringify({ atOnce: 4 }) })
   assert.ok(size.ok, `${size.status}`)
   await records.mutate(me, 'browser', [{ mutationId: 'settings', collection: 'settings', id: 'computer', op: 'put', data: { agent: 'claude', models: {}, subagents: { on: true } } }])

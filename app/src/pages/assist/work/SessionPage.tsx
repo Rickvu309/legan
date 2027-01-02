@@ -19,7 +19,8 @@ import { AskFirst } from '../AskFirst.tsx'
 import { MessagesUsed } from '../MessagesUsed.tsx'
 import { SubagentsBlock } from '../SubagentsBlock.tsx'
 import { Talks } from '../Talks.tsx'
-import { countOf, stopsAlso, subagentsOf } from '../subagents.ts'
+import { alsoStops } from '../builds.ts'
+import { BuildsBlock } from '../BuildsBlock.tsx'
 import { useReadSubagents } from '../subagentsRead.ts'
 import { computersOf, modelName, modelsOf } from '../../../lib/agent/computer.ts'
 import { AccountLine, usesText } from '../AccountLine.tsx'
@@ -247,7 +248,7 @@ export function SessionPage({ session, back = null, notice }: { session: Session
   useEffect(() => { markSeen(session.id) }, [session.id, session.activities.length, live])
   useNoticeRead(session.id)
   useReadSubagents(session)
-  const also = useStore(s => (isOwnChat(session, s) ? stopsAlso(subagentsOf(s.agentSessions, session.id), s) : 0))
+  const also = useStore(s => (isOwnChat(session, s) ? alsoStops(session, s) : null))
   useToastClearance(foot)
   useEffect(() => { if (session.markedUnread) markUnread(session.id, false) }, [session.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const closePane = () => {
@@ -310,6 +311,7 @@ export function SessionPage({ session, back = null, notice }: { session: Session
               onReply={a => { setQuote({ label: promptTitle(a.body), text: a.body!, runId: a.runId }); reply.current?.focus() }} replyBox={reply} />
             <AskFirst session={session} />
             <SubagentsBlock session={session} />
+            <BuildsBlock session={session} />
             <Talks key={session.id} session={session} keepsPlace={follow.letGo} />
             <MessagesUsed session={session} />
             {last?.type !== 'error' && last?.discard && <div className="ses-end-actions"><Button size="sm" variant="ghost" onClick={last.discard}>Discard</Button></div>}
@@ -324,7 +326,7 @@ export function SessionPage({ session, back = null, notice }: { session: Session
           <QuoteChip quote={quote} onRemove={() => { setQuote(null); reply.current?.focus({ preventScroll: true }) }} />
           <EditedAnswer session={session} />
           <ChatWeb chat={session} />
-          <ReplyPill value={text} onChange={setText} onSend={() => send()} onSendLater={takes ? () => send(true) : undefined} onStop={() => stopRun(session.id)} busy={live || (lines && sending)} keeps={lines || !!goesOnByItself(session)} sending={sending && !lines} stopping={run?.state === 'stopping'} stopLabel={also ? `Stop, also ${countOf(also)}` : undefined} model={model} inputRef={reply} mentions={mentions} {...attach.pill} />
+          <ReplyPill value={text} onChange={setText} onSend={() => send()} onSendLater={takes ? () => send(true) : undefined} onStop={() => stopRun(session.id)} busy={live || (lines && sending)} keeps={lines || !!goesOnByItself(session)} sending={sending && !lines} stopping={run?.state === 'stopping'} stopLabel={also ? `Stop, also ${also}` : undefined} model={model} inputRef={reply} mentions={mentions} {...attach.pill} />
           {(!live || edit) && <AccountLine uses={uses} className="as-sess-uses" />}
         </div>
       </Panel>

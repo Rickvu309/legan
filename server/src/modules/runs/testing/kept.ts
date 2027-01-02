@@ -62,3 +62,6 @@ export async function whileItStarts<T>(platform: Pick<Platform, 'db'>, run: stri
   })
   return pressed
 }
+
+export const keptPlace = async (db: Queryable, run: RunId): Promise<{ factory: object | null; project: string | null; person: AccountId | null; kind: string } | undefined> =>
+  (await db.query<{ factory: object | null; project: string | null; person: AccountId | null; kind: string }>('select factory, project_id as project, started_by as person, kind from runs_runs where id = $1', [run])).rows[0]

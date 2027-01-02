@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { HttpError, intervals, startModules, type ModuleHandle } from '../../platform/index.ts'
+import { HttpError, intervals, newId, startModules, type ModuleHandle } from '../../platform/index.ts'
 import { countAccount, eraseAccount, testPlatform } from '../../platform/testing/index.ts'
 import { reviewLimitOf } from './line.ts'
+import { keepLeft, keepWhy } from './lineLeft.ts'
 import { setup, withFactory } from './testing/bench.ts'
 import { pullRequest } from './testing/deliveries.ts'
 import { orderIn, setupPresses } from './testing/presses.ts'
@@ -522,6 +523,18 @@ test('a press without a pick keeps what the rule chose then, also when another s
   assert.equal((await s.attemptOf(id))?.target.machineName, 'Desk')
 })
 
+test('leaving the line of an order whose build has started is refused with why, and the build goes on', async () => {
+  const s = await setupPresses()
+  const id = await s.add([s.id])
+  await s.pressAll([id])
+  await s.see(await s.open(), 'merged')
+  assert.equal(await s.stage(id), 'queued')
+  const refused = await s.post<{ error: { message: string } }>(`/factory/work-orders/${id}/leave-line`)
+  const { key } = (await s.orderOf(id)).data
+  assert.deepEqual([...codeOf(refused), refused.body.error.message], [409, 'work_order_building', `${key} is already being built, so it’s no longer in line. To end it, stop the build.`])
+  assert.deepEqual([await s.stage(id), (await s.attemptOf(id))?.state], ['queued', 'queued'])
+})
+
 test('canceling, archiving, going back to draft and leaving take an order out of the line for good', async () => {
   const s = await setupPresses()
   const ids = [await s.add([s.id]), await s.add([s.id]), await s.add([s.id]), await s.add([s.id])] as const
@@ -530,8 +543,9 @@ test('canceling, archiving, going back to draft and leaving take an order out of
   await s.post(`/factory/work-orders/${canceled}/cancel`)
   await s.post(`/factory/work-orders/${draft}/draft`)
   await s.sync(s.person, { mutationId: 'away', collection: 'workOrders', id: archived, op: 'patch', data: { archivedAt: '2026-01-01T00:00:00.000Z' } })
-  const left = await s.post<{ workOrder: { line: null } }>(`/factory/work-orders/${leaves}/leave-line`)
-  assert.deepEqual([left.status, left.body.workOrder.line], [200, null])
+  const left = await s.post<{ workOrder: { line: null }; left: boolean }>(`/factory/work-orders/${leaves}/leave-line`)
+  assert.deepEqual([left.status, left.body.workOrder.line, left.body.left], [200, null, true])
+  assert.equal((await s.post<{ left: boolean }>(`/factory/work-orders/${leaves}/leave-line`)).body.left, false)
   for (const id of ids) assert.equal((await s.orderOf(id)).data.line, null, id)
   await s.post(`/factory/work-orders/${canceled}/reopen`)
   await s.post(`/factory/work-orders/${draft}/ready`)
@@ -606,6 +620,27 @@ test('an account that is being erased starts nothing from its line, and none of 
   await s.look()
   assert.equal(tries, 0)
   assert.equal((await countAccount(own, handles, accountId)).rows['factory_presses'], undefined)
+})
+
+test('why an order left the line stays when a person is erased who took out another one, and goes with the account', async t => {
+  const s = await setupPresses()
+  const { accountId } = s.person
+  const person = newId('acct')
+  const now = s.platform.clock.now()
+  await s.inTx(async tx => {
+    await keepWhy(tx, accountId, 'press', 'refused', now, { kind: 'refused', reason: 'costs', text: 'This was not built.' })
+    await keepLeft(tx, { workspace: accountId, person }, 'press', 'theirs', now)
+  })
+  const own = await testPlatform({ database: s.platform.database })
+  t.after(() => own.close())
+  const handles = startModules(withFactory(), own)
+  const kept = async () => (await own.db.query<{ of: string }>('select work_order as of from factory_line_left order by work_order')).rows.map(row => row.of)
+  const erases = (who: typeof person) => eraseAccount({ db: own.db, log: own.log, files: s.platform.files }, handles, who, { settleMs: 0, stopMs: 0 })
+  assert.deepEqual(await kept(), ['refused', 'theirs'])
+  await erases(person)
+  assert.deepEqual(await kept(), ['refused'])
+  await erases(accountId)
+  assert.deepEqual(await kept(), [])
 })
 
 const TURNED_OFF = { kind: 'refused', reason: 'factory_off', text: 'The Factory was turned off, so the rest of this press was not built. To build this, press Build again.' }

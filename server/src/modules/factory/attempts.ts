@@ -278,7 +278,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     if (onto?.resolve && (goesOn || carry) && !from && !otherPrompt) throw new HttpError(409, 'commit_missing', 'The earlier resolution couldn’t reach this computer. Choose the computer that has it.')
     const builtOn = following ? missing : goesOn ? goesOnFrom(goesOn) : before && builtOnAt({ ...before, comes: !!otherPrompt, noReport: !!other?.noReport })
     const chat = await chatOf(runs, tx, by)
-    await by?.mayBuild?.(tx, { order: id, project: order.project, repository })
+    await by?.mayBuild?.(tx, { order: id, project: order.project, repository, ...(press && { press }) })
     const run = await builds.start({
       startedBy: person, openBuilds: own.openBuilds, sessionId: own.sessionId, requestId: `attempt:${attemptId(id, n)}`, projectId: order.project, title: firstPart(`${order.key} ${title}`, 200), message: `Attempt ${n}`, prompt, otherPrompt,
       pick, agent: target.agent, model, machineId: target.machine as MachineId,

@@ -5,6 +5,7 @@ import { ASK_FOR_PART, SHORTENED } from './askText.ts'
 import { shownQuestion } from './questions.ts'
 import { withItsEnd } from './rounds.ts'
 import { endInChat, endLine, GO_ON, isKnownEnd, PERSON_GOES_ON } from './whyEnded.ts'
+import { buildSays } from './buildText.ts'
 import { oneLine, quoted } from './names.ts'
 import { isRefused, notAgain, refusedBecause, WAITS_FOR_OWN, workSays } from './workText.ts'
 
@@ -13,7 +14,7 @@ export const ALL_CHARS = 24_000
 export const MOST_FILES = 20
 const TASK_CHARS = 80
 
-export type Part = { name: string; title: string; isOwnTitle: boolean; what: What; run: Pick<Progress, 'runId' | 'text' | 'question' | 'error' | 'reason' | 'resetsAt' | 'waits' | 'isClean' | 'stopAsked' | 'files' | 'state'>; given?: number; stoppedBy: 'main_agent' | 'person' | 'with_main' | null; asksPerson: boolean; hears: 'words' | 'later' | 'never' | 'closed' | 'other'; isAsked?: true; isWork?: true; isWish?: true; isReview?: true; wentOn?: true; isUnread?: true; isDeleted?: true; note?: string; tasks?: readonly string[]; maybeRead?: string; isEarlier?: true }
+export type Part = { name: string; title: string; isOwnTitle: boolean; what: What; run: Pick<Progress, 'runId' | 'text' | 'question' | 'error' | 'reason' | 'resetsAt' | 'waits' | 'isClean' | 'stopAsked' | 'files' | 'state'>; given?: number; stoppedBy: 'main_agent' | 'person' | 'with_main' | null; asksPerson: boolean; hears: 'words' | 'later' | 'never' | 'closed' | 'other'; isAsked?: true; isWork?: true; isWish?: true; isBuild?: true; isReview?: true; wentOn?: true; isUnread?: true; isDeleted?: true; note?: string; tasks?: readonly string[]; maybeRead?: string; isEarlier?: true }
 
 const WENT_ON = 'Its computer restarted once, and it went on by itself.'
 const WITH_WORDS: ReadonlySet<What> = new Set(['done', 'failed', 'asks'])
@@ -32,7 +33,12 @@ const askSays = (what: What, run: Part['run'], isByPerson: boolean, isReview: bo
   return 'can’t answer yet, because its computer is busy or away. You can wait, or read that chat with read_chat.'
 }
 
-const says = ({ name, what, run, stoppedBy, asksPerson, hears, isAsked, isWork, isWish, isReview, isUnread, isDeleted }: Part): string => {
+const isOutOfReach = ({ isBuild, what, hears, run }: Part): boolean => !!isBuild && (what === 'done' || what === 'failed') && (hears === 'closed' || (hears === 'words' && run.text === null && run.error === null))
+
+const says = (part: Part): string => {
+  const { name, what, run, stoppedBy, asksPerson, hears, isAsked, isWork, isWish, isBuild, isReview, isUnread, isDeleted } = part
+  if (isBuild && what === 'done' && hears === 'words' && isOutOfReach(part)) return 'is built.'
+  if (isBuild) return buildSays(what, run, stoppedBy !== 'with_main')
   if (isWish || isUnread || isDeleted) return run.waits ?? ''
   if (isWork) return workSays(name, what, run, endInChat(run))
   if (isAsked) return askSays(what, run, stoppedBy === 'person', !!isReview)
@@ -56,8 +62,8 @@ type Titled = Pick<Part, 'name' | 'title' | 'isOwnTitle'> & { waitsForOwn?: true
 const labelOf = ({ name, title, isOwnTitle }: Titled): string => (isOwnTitle && title ? `${name} ${quoted(title)}` : name)
 const titleOf = ({ title, isOwnTitle }: Titled): string | null => (isOwnTitle || !title ? null : `Its title: ${oneLine(title)}`)
 
-export const beforeOf = (parts: readonly Titled[]): BroughtPart[] =>
-  parts.map(part => ({ says: labelOf(part), words: titleOf(part) }))
+export const beforeOf = (parts: readonly (Titled & { isBuild?: true })[]): BroughtPart[] =>
+  parts.map(part => ({ ...(part.isBuild && { isBuild: true as const }), says: labelOf(part), words: titleOf(part) }))
 
 const WORDS: Partial<Record<What, string>> = { done: 'Its answer:', failed: 'What it said:', asks: 'Its question:' }
 
@@ -108,15 +114,15 @@ const LEFT_OUT = {
   other: 'because its last turn belongs to another person.',
 }
 
-export const notesOf = (parts: readonly Pick<Part, 'hears' | 'what' | 'run' | 'isAsked'>[]): string[] =>
+export const notesOf = (parts: readonly Pick<Part, 'hears' | 'what' | 'run' | 'isAsked' | 'isBuild'>[]): string[] =>
   (['closed', 'other'] as const).flatMap(why => {
-    const left = parts.filter(part => part.hears === why && !part.isAsked && bringsAny(part))
+    const left = parts.filter(part => part.hears === why && !part.isAsked && !part.isBuild && bringsAny(part))
     const isAskLeft = parts.some(part => part.hears === why && part.isAsked && bringsAny(part))
     return [...(isAskLeft ? [`An answer of another chat is left out here, ${LEFT_OUT[why]}`] : []), ...[left.some(one => hasWords(one)) && 'An answer', left.some(one => !hasWords(one)) && 'A file'].flatMap(it => (it ? [`${it} of a sub-agent is left out here, ${LEFT_OUT[why]}`] : []))]
   })
 
-export const notDone = (parts: readonly Titled[]): BroughtPart[] =>
-  parts.length ? [{ says: [`Not done yet: ${parts.map(labelOf).join(', ')}.`, ...parts.flatMap(part => (part.waitsForOwn ? [`${part.name}: ${WAITS_FOR_OWN}`] : []))].join(' '), words: null }] : []
+export const notDone = (parts: readonly (Titled & { isBuild?: true })[]): BroughtPart[] =>
+  parts.length ? [{ ...(parts.every(({ isBuild }) => isBuild) && { isBuild: true as const }), says: [`Not done yet: ${parts.map(labelOf).join(', ')}.`, ...parts.flatMap(part => (part.waitsForOwn ? [`${part.name}: ${WAITS_FOR_OWN}`] : []))].join(' '), words: null }] : []
 
 export function partsOf(parts: readonly Part[]): BroughtPart[] {
   const words = parts.map(part => (part.hears === 'words' ? wordsOf(part) : ''))
@@ -135,17 +141,21 @@ export function partsOf(parts: readonly Part[]): BroughtPart[] {
       part.hears === 'words' && part.what === 'done' && part.note,
       part.hears === 'later' && `${its} hold text from someone else, and this turn may use the web, so they are not here. Legan starts another turn with them after this one.`,
       part.hears === 'never' && `${its} hold text from someone else, and the AI of this chat can’t read such text. The person can read them in ${part.isAsked ? 'that chat' : 'the chat of that sub-agent'}.`,
-      part.hears === 'closed' && `${its} came from a document or an issue that this chat may no longer read, so they are not here.`,
+      isOutOfReach(part) && 'This chat can’t get what it brought.',
+      part.hears === 'closed' && !part.isBuild && `${its} came from a document or an issue that this chat may no longer read, so they are not here.`,
       part.hears === 'other' && 'Its last turn belongs to another person, so its words are not here.',
       part.hears === 'words' && filesLine(filesOf(part).length, part.given ?? files[i]!.length, part.name),
-      text && WORDS[part.what],
+      text && (part.isBuild ? 'What it brought:' : WORDS[part.what]),
       isCut && (part.isReview ? SHORTENED : part.isAsked && !part.isWork ? `(Cut, because it is long. ${ASK_FOR_PART})` : `(Cut, because it is long. Read the rest with read_chat and the name ${part.name}.)`),
     ].filter(Boolean).join(' ')
-    return { ...(part.isAsked && { isAsked: true as const }), says: line, words: [titleOf(part), text && (part.isReview ? withItsEnd : cut)(text, room[i]!)].filter(Boolean).join('\n') || null }
+    return { ...(part.isAsked && { isAsked: true as const }), ...(part.isBuild && { isBuild: true as const }), says: line, words: [titleOf(part), text && (part.isReview ? withItsEnd : cut)(text, room[i]!)].filter(Boolean).join('\n') || null }
   })
 }
 
-export const wakeMessage = (parts: readonly { what: What; hasFound: boolean; isAsked?: boolean; isWork?: boolean; isWish?: boolean; isDeleted?: boolean }[], isMoreComing: boolean): string => {
+export const wakeMessage = (parts: readonly { what: What; hasFound: boolean; isAsked?: boolean; isWork?: boolean; isWish?: boolean; isBuild?: boolean; isDeleted?: boolean }[], isMoreComing: boolean): string => {
+  if (parts.every(({ isBuild }) => isBuild)) return parts.every(({ what }) => what === 'done')
+    ? `The ${parts.length > 1 ? 'builds that you started are' : 'build that you started is'} done. Look at ${parts.length > 1 ? 'the results' : 'its result'}, and go on with the person’s last request.`
+    : 'There is news about the builds that you started. Look at it, and go on with the person’s last request.'
   if (parts.every(({ isWish }) => isWish)) return 'The person answered your request about another chat. Look at it, and go on with the person’s last request.'
   const asked = parts.filter(({ isAsked }) => isAsked)
   if (asked.some(({ isWork }) => isWork)) {
