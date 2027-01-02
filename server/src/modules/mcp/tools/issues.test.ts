@@ -363,7 +363,7 @@ for (const [kind, text] of Object.entries({ long:'a'.repeat(100_000), mixed:'Hel
     ] as const) {
       const sent = await use(tool,args)
       const value = sent.isError ? undefined : (await stored(idOf(sent),collection))?.[field]
-      console.log('office-text',kind,tool,sent.isError ? sent.content[0].text.slice(0,100) : value === text ? 'same' : 'changed')
+      t.diagnostic([kind,tool,sent.isError ? sent.content[0].text.slice(0,100) : value === text ? 'same' : 'changed'].join(' '))
       assert.ok(sent.isError ? kind === 'long' : value === text,tool)
     }
   })
