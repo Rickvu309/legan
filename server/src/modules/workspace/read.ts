@@ -716,13 +716,12 @@ export async function readValue<K extends keyof SyncedValues>(q: Queryable, acco
 }
 
 export async function readAtTake(q: Queryable, accountId: AccountId, ids: readonly string[]) {
-  const web = new Map<string, unknown>()
   const deletedIssues = new Set<string>()
   const deletedDocuments = new Set<string>()
   const inspect = new Set<string>()
   const parents = new Map<string, string[]>()
   if (ids.length) {
-    const { rows } = await q.query<{ id: string; collection: string; deleted: boolean; importedPrivate: unknown; project: unknown; web: unknown; issue: string | null; copied: unknown; holder: string | null; reused: boolean }>(
+    const { rows } = await q.query<{ id: string; collection: string; deleted: boolean; importedPrivate: unknown; project: unknown; issue: string | null; copied: unknown; holder: string | null; reused: boolean }>(
       `with wanted as (
          select id, collection, deleted, data, case when collection = 'issues' then
            case when deleted then (select data ->> 'document' from workspace_changes where account_id = $1 and collection = 'issues' and id = r.id and data is not null order by seq desc limit 1)
@@ -731,7 +730,7 @@ export async function readAtTake(q: Queryable, accountId: AccountId, ids: readon
            and (id = any($2) or (collection = 'issues' and (deleted or data ->> 'document' = any($2))))
        )
        select r.id, r.collection, r.deleted, r.data -> 'importedPrivate' as "importedPrivate", r.data -> 'project' as project,
-         r.data -> 'web' as web, r.data ->> 'issue' as issue, r.data -> 'copiedFor' as copied, r.holder,
+         r.data ->> 'issue' as issue, r.data -> 'copiedFor' as copied, r.holder,
          r.collection = 'issues' and exists (select from workspace_changes where account_id = $1 and collection = 'issues' and id = r.id and data is null) as reused
        from wanted r where r.id = any($2) or r.holder = any($2)`,
       [accountId, ids],
@@ -754,11 +753,10 @@ export async function readAtTake(q: Queryable, accountId: AccountId, ids: readon
         if (requested.has(row.id)) inspect.add(row.id)
         if (row.holder && held.has(row.holder)) inspect.add(row.holder)
       }
-      if (!row.deleted && leganMayRead(row) && row.web) web.set(row.id, row.web)
     }
     if (requested.has(UNKNOWN_ORIGIN)) inspect.add(UNKNOWN_ORIGIN)
   }
-  return { web, deletedIssues, deletedDocuments, inspect, parents }
+  return { deletedIssues, deletedDocuments, inspect, parents }
 }
 
 export async function readAnyOutside(q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<boolean> {
