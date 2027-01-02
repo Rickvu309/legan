@@ -4,7 +4,7 @@ import type { PullRequest, WorkOrder } from '../../../../shared/index.ts'
 import type { AccountId, RunId } from '../../platform/index.ts'
 import { SHARED_REPORT } from '../machines/testing/install.ts'
 import { setStarter } from '../runs/testing/kept.ts'
-import { DUE } from './freshPulls.ts'
+import { DUE, type Looked } from './freshPulls.ts'
 import { BODY, CRITERIA, setup } from './testing/bench.ts'
 import { REPO } from './testing/builds.ts'
 import { pullRequest, setupDeliveries } from './testing/deliveries.ts'
@@ -59,7 +59,12 @@ async function pulls({ delivered = true } = {}) {
     const next = (await row())?.next_at
     return next ? Math.round((next.getTime() - clock.now().getTime()) / MINUTE) : null
   }
-  return { ...t, clock, outbox, db, accountId, jobs, round, beat, after, answer, fail, waiting, quiet, row, minutesLeft }
+  const secondsLeft = async () => {
+    const next = (await row())?.next_at
+    return next ? Math.round((next.getTime() - clock.now().getTime()) / 1000) : null
+  }
+  const look = (id: string, who = t.person) => t.call<Looked>(who, 'POST', `/factory/deliveries/${id}/look`, {})
+  return { ...t, clock, outbox, db, accountId, jobs, round, beat, after, answer, fail, waiting, quiet, row, minutesLeft, secondsLeft, look }
 }
 
 test('a merged pull request shows on the work order without its record being opened, and is not asked again', async () => {
@@ -387,9 +392,8 @@ test('one round asks at most three for an account, the oldest first, and a sleep
   }
 })
 
-test('four open pull requests of one account are asked three in the first round and one in the next', async () => {
-  const t = await pulls()
-  const copies = ['a', 'b', 'c']
+async function copied(t: Awaited<ReturnType<typeof pulls>>, copies: readonly string[]) {
+  const ids = [(await t.delivery())!.id]
   for (const name of copies) {
     const order = `${t.id}${name}`
     const delivery = (await t.delivery())!
@@ -400,7 +404,38 @@ test('four open pull requests of one account are asked three in the first round 
     await put('workDeliveries', `${delivery.id}${name}`, { ...delivery, order, attempt: `${order}:1` })
     await t.db.query('insert into factory_attempts (account_id, id, body) select account_id, $2, body from factory_attempts where id = $1', [t.attemptId, `${order}:1`])
     await t.db.query('insert into factory_pulls (account_id, order_id, delivery, machine, next_at, soon_until, until) select account_id, $1, $2, machine, next_at, soon_until, until from factory_pulls where order_id = $3', [order, `${delivery.id}${name}`, t.id])
+    ids.push(`${delivery.id}${name}`)
   }
+  return ids
+}
+
+test('twelve open pull requests share ten looks a minute, and the other two follow a minute later', async () => {
+  const t = await pulls()
+  const ids = await copied(t, ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k'])
+  t.clock.advance(5 * MINUTE)
+  await t.beat()
+  const round = async () => {
+    const looked = []
+    for (const id of ids) looked.push((await t.look(id)).body.looking)
+    return looked.filter(Boolean).length
+  }
+  assert.deepEqual([await round(), (await t.quiet()).length], [10, 10])
+  for (const run of await t.beat()) await t.answer(run, { number: 7 })
+  t.clock.advance(30_000)
+  await t.beat()
+  assert.equal((await t.quiet()).length, 10)
+  await round()
+  assert.equal((await t.quiet()).length, 10)
+  t.clock.advance(31_000)
+  await t.beat()
+  await round()
+  assert.ok((await t.quiet()).length <= 20)
+  assert.ok((await t.quiet()).length >= 12)
+})
+
+test('four open pull requests of one account are asked three in the first round and one in the next', async () => {
+  const t = await pulls()
+  await copied(t, ['a', 'b', 'c'])
   t.clock.advance(30 * MINUTE)
   await t.beat()
   await t.round()
@@ -595,12 +630,87 @@ test('waiting checks are read every 5 minutes during the first day, and any othe
   assert.equal(await t.minutesLeft(), 30)
 })
 
-test('a pull request that opens before GitHub lists its checks is read again after 5 minutes, once', async () => {
+test('a pull request that opens before GitHub lists its checks is read again half a minute later, once', async () => {
   const t = await pulls({ delivered: false })
   await t.deliverAs('d1', { seenAt: t.clock.now().toISOString(), checks: { state: 'none' } })
-  assert.equal(await t.minutesLeft(), 5)
-  await t.answer((await t.after(5))[0], { checks: { state: 'none' } })
+  assert.equal(await t.secondsLeft(), 30)
+  await t.answer((await t.after(0.5))[0], { checks: { state: 'none' } })
   assert.equal(await t.minutesLeft(), 30)
+})
+
+test('an unknown merge state or running checks are read soon, less often as time passes, then at the usual times', async () => {
+  const t = await pulls({ delivered: false })
+  await t.deliverAs('d1', { seenAt: t.clock.now().toISOString(), merge: 'unknown' })
+  const waits: number[] = []
+  let next = await t.secondsLeft()
+  while (waits.length < 20) {
+    waits.push(next!)
+    await t.answer((await t.after(next! / 60))[0], { merge: 'unknown' })
+    next = await t.secondsLeft()
+  }
+  assert.deepEqual([waits.slice(0, 5), waits.at(-1)], [[30, 30, 30, 30, 30], 300])
+  assert.ok(waits.every((one, i) => !i || one >= waits[i - 1]!), String(waits))
+  await t.answer((await t.after(5))[0], { merge: 'clean' })
+  assert.equal(await t.minutesLeft(), 30)
+})
+
+test('a look asks GitHub once however many tabs send it, and a merge then shows', async () => {
+  const t = await pulls()
+  const { id } = (await t.delivery())!
+  const looked = async () => (await t.look(id)).body
+  assert.deepEqual([(await looked()).looking, await t.quiet()], [false, []])
+  t.clock.advance(26_000)
+  await t.beat()
+  const both = await Promise.all([looked(), looked()])
+  assert.deepEqual([both.map(one => one.looking), await t.quiet()], [[true, true], ['queued']])
+  await t.answer((await t.beat())[0], { state: 'merged' })
+  assert.equal((await t.delivery())?.pullRequest?.state, 'merged')
+  t.clock.advance(MINUTE)
+  assert.deepEqual([(await looked()).looking, await t.quiet()], [false, ['done']])
+})
+
+test('a look that says nothing new writes nothing, and the next one says when it was', async () => {
+  const t = await counted()
+  const [before, known] = [await t.writes(), await t.delivery()]
+  t.clock.advance(MINUTE)
+  await t.beat()
+  await t.look(known!.id)
+  await t.answer((await t.beat())[0])
+  const at = t.clock.now().toISOString()
+  assert.deepEqual([(await t.look(known!.id)).body, await t.writes(), await t.delivery()], [{ checkedAt: at, looking: false }, before, known])
+})
+
+test('a look starts nothing for an offline or paused computer, or when the Factory is off, and a stranger finds nothing', async () => {
+  const t = await pulls()
+  const { id } = (await t.delivery())!
+  const seen = (await t.delivery())?.pullRequest?.seenAt
+  t.clock.advance(10 * MINUTE)
+  assert.deepEqual((await t.look(id)).body, { checkedAt: seen, looking: false })
+  await t.beat()
+  await t.machines.setPaused(t.accountId, t.desk.machineId, true)
+  assert.equal((await t.look(id)).body.looking, false)
+  await t.machines.setPaused(t.accountId, t.desk.machineId, false)
+  await t.turn(t.person, false)
+  assert.equal((await t.look(id)).status, 403)
+  await t.turn(t.person, true)
+  assert.equal((await t.look(id, await t.someone('lan@example.com'))).status, 404)
+  assert.deepEqual(await t.quiet(), [])
+})
+
+test('looks that fail come further apart, and the third says why', async () => {
+  const t = await pulls()
+  const { id } = (await t.delivery())!
+  const said = []
+  for (const seconds of [26, 51, 101]) {
+    t.clock.advance((seconds - 2) * 1000)
+    await t.beat()
+    assert.equal((await t.look(id)).body.looking, false)
+    t.clock.advance(2000)
+    assert.equal((await t.look(id)).body.looking, true)
+    await t.fail((await t.beat())[0], 'github_unreachable')
+    said.push((await t.delivery())?.unseen?.reason)
+  }
+  assert.deepEqual(said, [undefined, undefined, 'github_unreachable'])
 })
 
 test('a good pull request state is kept, a bad field is dropped, and the same answer writes nothing', async () => {

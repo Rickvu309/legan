@@ -185,6 +185,7 @@
   "GET /api/factory/attempts/:id/github": ["signed-in", "GitHub items chosen for this attempt", "factory"],
   "GET /api/factory/attempts/:id/pull-request": ["signed-in", "title and text of a pull request", "factory"],
   "POST /api/factory/attempts/:id/deliver": ["signed-in", "a delivery", "factory"],
+  "POST /api/factory/deliveries/:id/look": ["signed-in", "a delivery", "factory"],
   "POST /api/factory/deliveries/:id/refresh": ["signed-in", "a delivery", "factory"],
   "POST /api/factory/proposals/:id/accept": ["signed-in", "a proposal", "factory"],
   "POST /api/factory/proposals/:id/dismiss": ["signed-in", "a proposal", "factory"],

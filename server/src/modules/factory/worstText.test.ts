@@ -155,7 +155,7 @@ test('an address with an id that no record can have finds nothing', async () => 
   const t = await setupBuilds()
   const routes = [
     ...['ready', 'draft', 'cancel', 'reopen', 'links', 'pins', 'attempts'].map(action => `work-orders/:id/${action}`), 'test-results/:id/fix', 'blueprints/:id/approve',
-    ...['review', 'checks', 'deliver'].map(action => `attempts/:id/${action}`), 'deliveries/:id/refresh',
+    ...['review', 'checks', 'deliver'].map(action => `attempts/:id/${action}`), 'deliveries/:id/refresh', 'deliveries/:id/look',
     'proposals/:id/accept', 'proposals/:id/dismiss', 'guidance/:id/keep', 'guidance/:id/dismiss',
   ].map(path => ['POST', path] as const)
   for (const [method, path] of [...routes, ['GET', 'attempts/:id'], ['GET', 'attempts/:id/pull-request'], ['GET', 'revisions/:id/1']] as const) for (const id of ['a%00b', '%00', '%20', 'x'.repeat(129)]) {

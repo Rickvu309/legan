@@ -16,7 +16,7 @@ import { WALL_PATH } from '../../../runner/grok-wall.mjs'
 import { agentCalls, mailbox, SECRETS } from '../../acceptance/local.mjs'
 import { changeRemote, CHECKS, checkoutThere, makeBench, pullRequests } from '../factory/bench.mjs'
 import { logsWith, standInModel } from '../factory/hub.mjs'
-import { setMode, TOOLS } from '../factory/state.mjs'
+import { changeOnGitHub, setMode, TOOLS } from '../factory/state.mjs'
 import { grokCalls, grokProcess } from '../factory/grok.mjs'
 import { teamTimes } from '../factory/team.mjs'
 import { legan } from '../../../runner/home.mjs'
@@ -430,6 +430,7 @@ async function main() {
     },
     'GET /hub-key': async () => (model ? { key: model.key, withKey: model.withKey(), logs: logsWith(work, model.key) } : { error: 'the hub has no key yet; second-computer hub-on first' }),
     'GET /pull-requests': async () => pullRequests(computer.home),
+    'POST /github': async ({ change }) => ({ number: changeOnGitHub(computer.home, change) }),
     'POST /stand-in': async ({ tool, mode, second: there }) => {
       setMode(there ? bench.computers.account.home : computer.home, tool, mode)
       return { tool, mode, what: TOOLS[tool][mode] }

@@ -227,7 +227,8 @@ test('reading a pull request reports what GitHub says and changes nothing', only
   const event = await send(hub, { pullRequest: 1 })
   assert.equal(event.pullRequest.state, 'merged')
   assert.equal(event.text, 'Pull request #1 is merged.')
-  assert.deepEqual(hub.read().calls.map(call => call.slice(0, 2)), [['pr', 'view'], ['repo', 'view']])
+  assert.equal(event.pullRequest.otherBranch, undefined)
+  assert.deepEqual(hub.read().calls.map(call => call.slice(0, 2)), [['api', 'graphql']])
 })
 
 test('reading a pull request says when the accepted commit is gone from it, in every state', only, async t => {
@@ -597,18 +598,14 @@ test('an open pull request reports its draft, merge, review and checks, and a fa
   assert.deepEqual(hidden.checks, { state: 'unreadable' })
   const undecided = { isDraft: false, mergeable: 'UNKNOWN', reviewDecision: null, statusCheckRollup: null }
   put([asGraph(undecided), asGraph({ ...undecided, mergeable: 'CONFLICTING' })])
-  assert.equal((await read()).merge, 'conflicts', 'GitHub works out conflicts only once it is asked')
-  put([asGraph(undecided), 'not-json'])
-  assert.equal((await read()).merge, 'unknown')
+  assert.equal((await read()).merge, 'unknown', 'GitHub is asked once, and a later look asks again')
+  assert.equal(hub.read().calls.length, 1)
   put('not-json')
-  const bare = await read()
-  assert.equal(bare.state, 'open')
-  assert.equal(bare.merge, undefined)
-  assert.equal(bare.review, undefined)
-  assert.equal(bare.checks, undefined)
+  assert.equal((await send(hub, { pullRequest: 1 })).reason, 'pull_request_refused')
   hub.set(({ prs }) => ({ prs: prs.map(pr => ({ ...pr, state: 'MERGED' })), calls: [], graphql: { 1: asGraph({ isDraft: true, mergeable: 'CONFLICTING', reviewDecision: 'APPROVED', statusCheckRollup: { state: 'SUCCESS' } }) } }))
-  assert.equal((await read()).state, 'merged')
-  assert.deepEqual(hub.read().calls.map(call => call.slice(0, 2)), [['pr', 'view'], ['repo', 'view']])
+  const merged = await read()
+  assert.deepEqual([merged.state, merged.merge, merged.checks], ['merged', undefined, undefined])
+  assert.deepEqual(hub.read().calls.map(call => call.slice(0, 2)), [['api', 'graphql']])
 })
 
 test('a stop while an open pull request’s state is being read stops the delivery', only, async t => {

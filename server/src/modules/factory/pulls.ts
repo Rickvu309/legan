@@ -5,6 +5,9 @@ const MINUTE = 60_000
 const DAY = 24 * 60 * MINUTE
 export const SOON_MS = 5 * MINUTE
 export const LATER_MS = 30 * MINUTE
+export const FIRST_MS = MINUTE / 2
+const FRESH_MS = 25_000
+export const LOOKS_A_MINUTE = 10
 const SOON_FOR_MS = DAY
 const ASKED_FOR_MS = 14 * DAY
 const LONGEST_MS = 6 * 60 * MINUTE
@@ -30,11 +33,17 @@ export async function follow(tx: Tx, accountId: AccountId, now: Date, { order, i
   return rows[0]!
 }
 
-export async function plan(tx: Tx, accountId: AccountId, now: Date, pull: Pull, soon: boolean, change: { run: RunId | null; misses: number }): Promise<void> {
-  const every = soon ? SOON_MS : LATER_MS
-  const next = plus(now, change.misses ? Math.min(every * 2 ** change.misses, LONGEST_MS) : every)
+export async function plan(tx: Tx, accountId: AccountId, now: Date, pull: Pull, every: number, change: { run: RunId | null; misses: number }): Promise<void> {
+  const next = plus(now, change.misses ? Math.min(Math.max(every, SOON_MS) * 2 ** change.misses, LONGEST_MS) : every)
   await tx.query('update factory_pulls set asked_at = $3, next_at = $4, run = $5, misses = $6 where account_id = $1 and order_id = $2', [accountId, pull.order_id, now, next < pull.until ? next : pull.until, change.run, change.misses])
 }
+
+export async function othersAsked(tx: Tx, accountId: AccountId, order: string, now: Date): Promise<number> {
+  const { rows } = await tx.query<{ count: number }>('select count(*)::int as count from factory_pulls where account_id = $1 and order_id <> $2 and asked_at > $3', [accountId, order, plus(now, -MINUTE)])
+  return rows[0]!.count
+}
+
+export const freshFor = (others: number, misses: number): number => Math.min(Math.max(FRESH_MS, (others + 1) * MINUTE / LOOKS_A_MINUTE) * 2 ** misses, LATER_MS)
 
 export const keepSeen = async (tx: Tx, accountId: AccountId, order: string, at: string): Promise<unknown> =>
   tx.query('update factory_pulls set seen_at = $3 where account_id = $1 and order_id = $2', [accountId, order, at])
