@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
-import { Button, Icon, WorkSessionFold } from '../../../design-system/index.ts'
+import { Button, Icon, SidebarItem, WorkSessionFold } from '../../../design-system/index.ts'
 import { getState, useStore } from '../../../lib/store.ts'
-import { fromLegan, putDraft } from '../keptExtras.ts'
+import { fromLegan, isFilled, putDraft } from '../keptExtras.ts'
 import { recentResults } from '../recentResults.ts'
 import { kindOf } from '../resultCard.ts'
 import { ownSessions } from '../workList.ts'
@@ -25,7 +25,7 @@ export function HomeShelf() {
   const results = useMemo(() => open ? recentResults(ownSessions(all, shared), documents, session) : [], [open, all, shared, documents, session])
   const start = (prompt: string) => {
     fromLegan(prompt)
-    putDraft('work', prompt + (getState().composerDrafts?.['work'] ?? ''), prompt)
+    putDraft('work', isFilled('work') ? prompt : prompt + (getState().composerDrafts?.['work'] ?? ''), prompt)
     setOpen(false)
     openNewChat()
   }
@@ -42,7 +42,7 @@ export function HomeShelf() {
         </section>
       )}
       <section aria-label="Start with">
-        {STARTS.map(item => <Button key={item.label} kind="ghost" className="as-shelf-row" onClick={() => start(item.prompt)}><Icon name={item.icon} /><span className="as-shelf-name">{item.label}</span></Button>)}
+        {STARTS.map(item => <SidebarItem key={item.label} icon={item.icon} onClick={() => start(item.prompt)}>{item.label}</SidebarItem>)}
       </section>
     </WorkSessionFold>
   )
