@@ -113,7 +113,9 @@ export const door: Lane = (app, { platform, grants, calls }) => {
     cuts.addEventListener('abort', end, { once: true })
     if (cuts.aborted) end()
     try {
-      return await Promise.race([answer, cut.promise])
+      const sent = await Promise.race([answer, cut.promise])
+      if (waits && sent.isError) await new Promise(resolve => setTimeout(resolve, 2300))
+      return sent
     } finally {
       cuts.removeEventListener('abort', end)
       clearTimeout(timer)
