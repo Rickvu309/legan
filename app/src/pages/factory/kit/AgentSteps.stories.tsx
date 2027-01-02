@@ -422,11 +422,12 @@ export const ProbePhone: Story = {
     reject.focus()
     await expect(reject).toHaveFocus()
     for (const row of box.querySelectorAll('li')) {
-      await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth)
-      await expect(row.querySelector('.fac-sug-by')!.getBoundingClientRect().width).toBeGreaterThan(20)
-      await expect(row.querySelector('.fac-sug-title')!.getBoundingClientRect().width).toBeGreaterThan(20)
+      await expect.soft(row.closest("ul")!.scrollWidth, "list").toBeLessThanOrEqual(row.closest("ul")!.clientWidth)
+      for (const b of row.querySelectorAll("button")) await expect.soft(b.getBoundingClientRect().right,"button").toBeLessThanOrEqual(box.getBoundingClientRect().right)
+      await expect.soft(row.querySelector('.fac-sug-by')!.getBoundingClientRect().width).toBeGreaterThan(20)
+      await expect.soft(row.querySelector('.fac-sug-title')!.getBoundingClientRect().width).toBeGreaterThan(20)
     }
-    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(390)
+    await expect.soft(doc.documentElement.scrollWidth).toBeLessThanOrEqual(390)
     await user.keyboard('{Enter}')
     await waitFor(() => expect(boxOf(doc,LONG_AGENT)).toBeVisible())
     await waitFor(() => expect(next).toHaveFocus())
