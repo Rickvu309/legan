@@ -1,3 +1,4 @@
+import { update } from '../../lib/store.ts'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
@@ -454,3 +455,29 @@ export const AgentsNames = shown('Distinct actions', {
   await expect(buttons).toHaveLength(2)
   await expect(buttons[0]?.getAttribute('aria-label')).not.toEqual(buttons[1]?.getAttribute('aria-label'))
 })
+
+const beside = (path: string, officeClosed: boolean, open: boolean): Story => {
+  const address = fn(async () => open ? ADDRESS : null)
+  return {
+    ...page(path, { setup: () => update({ officeClosed }), beforeEach: calling({ address }) }),
+    play: async ({ canvasElement }) => {
+      const c = within(canvasElement)
+      await waitFor(() => expect(address).toHaveBeenCalled())
+      const item = { name: 'Connected agents' }
+      if (open) {
+        await userEvent.click(await c.findByRole('link', item))
+        await opened(canvasElement)
+      } else {
+        await userEvent.type(c.getByRole('textbox', { name: 'Search settings' }), 'mcp')
+        expect(c.queryByRole('link', item)).toBeNull()
+      }
+    },
+  }
+}
+
+export const BesideMembers = beside('/members', false, true)
+export const BesideTeams = beside('/teams', false, true)
+export const BesideMembersClosed = beside('/members', true, true)
+export const BesideTeamsClosed = beside('/teams', true, true)
+export const BesideMembersOff = beside('/members', false, false)
+export const BesideTeamsOff = beside('/teams', true, false)
