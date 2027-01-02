@@ -21,7 +21,7 @@ const choice = (changes: Partial<AiSource>, on: Partial<Computer> = {}, kept: st
 
 test('an address stands after the sign-ins by its own name, and says who pays', () => {
   assert.deepEqual(choicesFor('chat', listOf([gateway])).map(one => one.value), ['claude/mark/one', 'asrc_one/1'])
-  assert.deepEqual(choice({}), ['Claude Code, Team gateway', 'Charged per use', false])
+  assert.deepEqual(choice({}), ['Claude Code, Team gateway', 'May be charged per use', false])
   assert.deepEqual(choice({ kind: 'local', agent: 'codex', name: 'Small model' }), ['Codex, Small model', 'Runs on Laptop', false])
 })
 
@@ -29,17 +29,17 @@ test('an address that is off or blocked shows it and can’t be picked, unless i
   assert.deepEqual(choice({ state: 'off' }).slice(1), ['Off', true])
   assert.deepEqual(choice({ state: 'off' }, {}, gateway.source).slice(1), ['Off', false])
   assert.deepEqual(choice({ state: 'company_settings' }).slice(1), ['Blocked by company settings', true])
-  assert.deepEqual(choice({ state: 'key_refused' }).slice(1), ['Key refused. Charged per use', false])
+  assert.deepEqual(choice({ state: 'key_refused' }).slice(1), ['Key refused. May be charged per use', false])
 })
 
 test('an address follows its computer, and needs the program there but not its sign-in', () => {
   const without = (problem: string) => ({ agents: LAPTOP.agents.map(agent => ({ ...agent, problem })) })
-  assert.deepEqual(choice({}, { status: 'offline' }).slice(1), ['Computer is offline. Charged per use', false])
-  assert.deepEqual(choice({}, { pausedAt: '2026-12-24T09:00:00.000Z' }).slice(1), ['Its computer is paused. Charged per use', false])
-  assert.deepEqual(choice({}, { agents: [] }).slice(1), ['Not installed. Charged per use', false])
-  assert.deepEqual(choice({}, without('outdated')).slice(1), ['Needs an update. Charged per use', false])
+  assert.deepEqual(choice({}, { status: 'offline' }).slice(1), ['Computer is offline. May be charged per use', false])
+  assert.deepEqual(choice({}, { pausedAt: '2026-12-24T09:00:00.000Z' }).slice(1), ['Its computer is paused. May be charged per use', false])
+  assert.deepEqual(choice({}, { agents: [] }).slice(1), ['Not installed. May be charged per use', false])
+  assert.deepEqual(choice({}, without('outdated')).slice(1), ['Needs an update. May be charged per use', false])
   assert.deepEqual(choice({ kind: 'local' }, { status: 'offline' }).slice(1), ['Computer is offline', false])
-  assert.deepEqual(choice({}, without('signed_out')).slice(1), ['Charged per use', false])
+  assert.deepEqual(choice({}, without('signed_out')).slice(1), ['May be charged per use', false])
 })
 
 test('two addresses with one name are told apart by their computer, and one on Windows or on a computer that left is not listed', () => {

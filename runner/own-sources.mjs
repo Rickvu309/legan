@@ -88,6 +88,14 @@ async function add(home, values, { print, terminal, now, managed }) {
     const name = values.name?.trim() || await ask('Name, as you will see it in Legan: ')
     if (!name || name.length > LONGEST_NAME || INVISIBLE.test(name)) { print(`A name has 1 to ${LONGEST_NAME} characters.`); return 1 }
     if (LIKE_A_KEY.test(name)) { print('That name looks like a key, and Legan shows the name on its pages. Choose another name.'); return 1 }
+    const known = home.readSources()
+    const id = idOf(name)
+    const old = known[id]
+    const ids = Object.keys(known)
+    if (!old && ids.length >= MOST) {
+      print(usage(`This computer has ${ids.length} AI addresses. Legan can use at most ${MOST}. To add another, remove ${ids.length - MOST + 1} first.\n  legan source list\n  legan source remove <name>`))
+      return 1
+    }
     const given = values.address?.trim() || await ask('Address: ')
     const key = await ask(isHere(given) ? 'Key (most programs on this computer need none, so leave it empty): ' : 'Key (it stays hidden): ', { secret: true })
     const { address } = checkedSource({ address: given, key })
@@ -95,19 +103,13 @@ async function add(home, values, { print, terminal, now, managed }) {
     if (model && !MODEL.test(model)) { print('That isn’t a model name that Legan can use.'); return 1 }
     if (secretsOf({ key }).some(secret => [name, model, address].some(text => text.includes(secret)))) { print('The key is also in the name, the address or the model, which Legan shows on its pages. Leave it out there.'); return 1 }
     if (home.readRepos().some(repo => hidesAddress(repo, secretsOf({ key })))) { print('This key is also in the address of a repository here, so Legan would hide that repository. Leave the key empty if the program needs none, or use another key.'); return 1 }
-    const known = home.readSources()
-    const id = idOf(name)
-    const old = known[id]
-    if (!old && Object.keys(known).length >= MOST) {
-      print(usage(`This computer already has ${MOST} AI addresses. Remove one before adding another. To see their names, run:\n  legan source list`))
-      return 1
-    }
     const usual = old?.agent ?? 'claude'
     const hint = CHOICES.includes(usual) ? ` (leave it empty for ${usual})` : ''
     const agent = values.agent ?? ((await ask(`Use it with ${PROGRAM_CHOICE}${hint}: `)).toLowerCase() || usual)
     if (!CHOICES.includes(agent)) { print(NOT_OFFERED); return 1 }
     home.writeSources({ ...known, [id]: { agent, protocol: PROTOCOLS[agent], name, address, key, model: model || null, rev: Math.max((old?.rev ?? 0) + 1, Math.floor(now() / 1000)) } })
     print(`${old ? 'Changed' : 'Added'} “${name}”. The key is kept in ${home.sources}, with access only for your account on this computer.`)
+    if (ids.indexOf(id) >= MOST) print(`Legan uses only the first ${MOST} AI addresses on this computer. This address is outside that limit.`)
     if (kindOf({ address, key }) === 'key') print('Work on it can cost money for each use, and Legan can’t show you how much. Legan uses it only when you choose it.')
     if (kindOf({ address, key }) === 'key') print('Whoever runs that address can read what the work sends to it.')
     if (address.startsWith('http:') && kindOf({ address, key: null }) === 'key') print('The address starts with http, so the key and the work are not encrypted on their way unless your network does it.')

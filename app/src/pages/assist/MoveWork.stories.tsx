@@ -254,15 +254,15 @@ export const MovePaid: Story = {
     },
     beforeEach: taking(never),
   }),
-  name: 'The person chooses an address charged per use',
+  name: 'The person chooses an address that may be charged per use',
   play: async ({ canvasElement }) => {
     const dialog = await open(canvasElement)
     await waitFor(() => expect(dialog.getByLabelText('Agent and account')).toHaveTextContent('Choose an account'))
     await expect(dialog.getByRole('button', { name: 'Move' })).toBeDisabled()
     await userEvent.click(dialog.getByLabelText('Agent and account'))
-    await userEvent.click(await screen.findByRole('menuitemradio', { name: /My gateway.*\(charged per use\)/ }))
-    await waitFor(() => expect(dialog.getByLabelText('Agent and account')).toHaveTextContent('(charged per use)'))
-    await expect(dialog.getByText('Charged per use.')).toBeVisible()
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: /My gateway.*\(may be charged per use\)/ }))
+    await waitFor(() => expect(dialog.getByLabelText('Agent and account')).toHaveTextContent('(may be charged per use)'))
+    await expect(dialog.getByText('May be charged per use.')).toBeVisible()
     await expect(dialog.getByLabelText('Model')).toHaveTextContent('Use the model set for this address')
     await expect(dialog.getByRole('button', { name: 'Move to Office desktop' })).toBeEnabled()
     await expect(sent).toEqual([])
@@ -619,7 +619,7 @@ export const ChargeOnPhone: Story = {
   name: 'The charge fits below a long account name on a phone',
   play: async ({ canvasElement }) => {
     const { doc, win } = await frameReady(canvasElement, 'pages-move--move-paid', found => found.querySelector('.ses-move-to p'))
-    const charge = within(doc.body).getByText('Charged per use.')
+    const charge = within(doc.body).getByText('May be charged per use.')
     await expect(charge).toBeVisible()
     await expect(charge.scrollWidth).toBeLessThanOrEqual(charge.clientWidth)
     await expect(charge.getBoundingClientRect().right).toBeLessThanOrEqual(win.innerWidth)

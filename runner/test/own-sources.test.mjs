@@ -70,8 +70,13 @@ test('at twenty addresses a person can change a key or remove one to make room',
   const add = (name, key = KEY) => say(['add'], [name, ADDRESS, key])
   for (let n = 1; n <= 20; n++) assert.equal(await add(`Desk ${n}`), 0)
   const before = home.readSources()
-  assert.equal(await add('Extra'), 1)
-  assert.match(lines.at(-1), /20 AI addresses.*Remove one/)
+  const questions = []
+  const terminal = () => ({ ask: async question => { questions.push(question); return 'Extra' }, close() {} })
+  assert.equal(await say(['add'], [], { terminal }), 1)
+  assert.deepEqual(questions, ['Name, as you will see it in Legan: '])
+  assert.match(lines.at(-1), /20 AI addresses.*at most 20.*remove 1 first/)
+  assert.match(lines.at(-1), /legan source list/)
+  assert.match(lines.at(-1), /legan source remove <name>/)
   assert.deepEqual(home.readSources(), before)
   assert.equal(await add('desk 1', `${KEY}-new`), 0)
   assert.equal(Object.values(home.readSources())[0].key, `${KEY}-new`)
@@ -79,6 +84,27 @@ test('at twenty addresses a person can change a key or remove one to make room',
   assert.equal(await add('Extra'), 0)
   assert.equal(report().length, 20)
   assert.equal(report().at(-1).name, 'Extra')
+})
+
+test('a list from an older runner can shrink and change but cannot grow past twenty', UNIX, async t => {
+  const { say, lines, home } = setup(t)
+  const add = (n, key = KEY) => say(['add'], [`Desk ${n}`, ADDRESS, key])
+  for (let n = 1; n <= 20; n++) assert.equal(await add(n), 0)
+  const first = home.readSources()
+  home.writeSources({})
+  for (let n = 21; n <= 25; n++) assert.equal(await add(n), 0)
+  const all = { ...first, ...home.readSources() }
+  home.writeSources(all)
+  assert.equal(await add(26), 1)
+  assert.match(lines.at(-1), /25 AI addresses.*at most 20.*remove 6 first/)
+  assert.deepEqual(home.readSources(), all)
+  assert.equal(await add(20, `${KEY}-changed`), 0)
+  assert.ok(!lines.some(line => line.includes('only the first 20')))
+  assert.equal(await add(21, `${KEY}-new`), 0)
+  assert.ok(lines.some(line => line.includes('only the first 20')))
+  assert.deepEqual(Object.values(home.readSources()).slice(19, 21).map(one => one.key), [`${KEY}-changed`, `${KEY}-new`])
+  assert.equal(await say(['remove', 'Desk 25']), 0)
+  assert.equal(Object.keys(home.readSources()).length, 24)
 })
 
 test('the same name keeps its id and gets a higher number, also after it was removed', UNIX, async t => {
