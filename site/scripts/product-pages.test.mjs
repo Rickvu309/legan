@@ -103,7 +103,7 @@ test('the hub and the conversation wait for their settings, also with a record',
   assert.doesNotMatch(main(off('bot')), /\bconversation\b|\bcards?\b|\bdelete/i)
   assert.doesNotMatch(main(on('bot')), /\bdelete/i)
   assert.equal(main(off('router')).match(/\bhub\b/gi).length, 1)
-  assert.ok(off('router').includes('<p class="part">A hub on your own network · In development</p>'))
+  assert.ok(off('router').includes('<p class="part">A hub on your own network · Beta</p>'))
   assert.ok(!on('router').includes('class="part"'))
 })
 

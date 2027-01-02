@@ -67,14 +67,14 @@ test('the note of a product follows its line, and goes when the list drops it', 
 })
 
 test('the hub is named with its own stage until it is on for everyone', () => {
-  const hub = '<span>A hub on your own network · In development</span>'
+  const hub = '<span>A hub on your own network · Beta</span>'
   assert.ok(page(PRODUCTS, { on: { ...ON_FOR_EVERYONE, HUB: false } }).includes(hub))
   assert.ok(!page(PRODUCTS, { on: { ...ON_FOR_EVERYONE, HUB: true } }).includes(hub))
 })
 
 test('Router and Bot say as much as is on for everyone, and no more', () => {
   const line = (key, on) => words(page(PRODUCTS, { on: { ...ON_FOR_EVERYONE, ...on } }).split(`>${PRODUCTS.find(product => product.key === key).name}</a> <span>`)[1].split('</div>')[0]).trim()
-  assert.equal(line('router', { HUB: false }), 'Beta Use your own AI, signed in on each computer. A hub on your own network · In development')
+  assert.equal(line('router', { HUB: false }), 'Beta Use your own AI, signed in on each computer. A hub on your own network · Beta')
   assert.equal(line('router', { HUB: true }), 'Beta Use your own AI, signed in on each computer or from one hub on your own network.')
   assert.equal(line('bot', { BOT_THREAD: false }), 'Beta Send Legan work by email or Telegram, and get the result back there.')
   assert.equal(line('bot', { BOT_THREAD: true }), 'Beta One conversation with Legan, in the app and on Telegram. Mail you send shows in it as cards. Ask what is waiting, start work in your own words, hear when it is done.')
@@ -119,7 +119,7 @@ test('a line that promises what is not on for everyone stops the build', () => {
     ['factory', { note: 'Your team builds together.' }, /Factory says "team" on the home page, which waits for H10/],
     ['router', { parts: [{ key: 'cards', name: 'Cards for your hub', stage: 'In development', setting: 'HUB' }] }, /Router says "Cards" on the home page, which waits for BOT_THREAD/],
   ]
-  for (const [key, fields, message] of refused) assert.throws(() => page(change(key, fields)), message)
+  for (const [key, fields, message] of refused) assert.throws(() => page(change(key, fields), { on: { ...ON_FOR_EVERYONE, HUB: false, BOT_THREAD: false } }), message)
 })
 
 test('the list that is asked on opening day holds every outside address of the home page and the product pages, and no other', () => {

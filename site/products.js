@@ -1,8 +1,8 @@
 export const SITE = "https://legan.app"
 
 export const ON_FOR_EVERYONE = {
-  "BOT_THREAD": false,
-  "HUB": false
+  "BOT_THREAD": true,
+  "HUB": true
 }
 
 export const PRODUCTS = [
@@ -80,7 +80,7 @@ export const PRODUCTS = [
       {
         "key": "hub",
         "name": "A hub on your own network",
-        "stage": "In development",
+        "stage": "Beta",
         "setting": "HUB"
       }
     ],

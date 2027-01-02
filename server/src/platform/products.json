@@ -1,8 +1,8 @@
 {
   "site": "https://legan.app",
   "onForEveryone": {
-    "BOT_THREAD": false,
-    "HUB": false
+    "BOT_THREAD": true,
+    "HUB": true
   },
   "steps": [
     { "who": "You", "text": "ask: in the app, by email or by Telegram." },
@@ -61,7 +61,7 @@
       "oldAddresses": [],
       "stage": "Beta",
       "parts": [
-        { "key": "hub", "name": "A hub on your own network", "stage": "In development", "setting": "HUB" }
+        { "key": "hub", "name": "A hub on your own network", "stage": "Beta", "setting": "HUB" }
       ]
     },
     {
