@@ -2,13 +2,15 @@ import type { AgentId, PlanLimit, RunMove, RunState } from './agents.ts'
 import type { Block } from './documents.ts'
 import type { PriorityId } from './org.ts'
 import type { ByOrder } from './router.ts'
-import type { IssueFile, IssueFilter } from './work.ts'
+import type { AgentSignature, IssueFile, IssueFilter } from './work.ts'
 
 export type SpecKind = 'requirement' | 'blueprint'
 
 export type Criterion = { id: string; text: string }
 
 export type SpecPin = { id: string; revision: number }
+
+export type AgentStep = { by: string; agent: AgentSignature }
 
 export type ApprovedRevision = { revision: number; at: string; by: string; requirements: SpecPin[] }
 
@@ -261,6 +263,7 @@ export type ShownChecks = { checks: { command: string; online: boolean }[]; inst
 
 export type CheckPress = {
   run: string
+  startedBy?: AgentStep
   at: string
   state: 'running' | 'done' | 'failed'
   install: boolean
@@ -505,6 +508,7 @@ export type WorkAttempt = {
   review: string | null
   press?: CheckPress
   unfinished?: WorkUnfinished
+  startedBy?: AgentStep
   resumed?: { why: string; some?: true }
   moving?: RunMove
   startedAt: string
