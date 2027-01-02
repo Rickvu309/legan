@@ -73,7 +73,14 @@ export const Quiet: Story = {
     await expect(jobs(canvasElement, 'Latest jobs')).toHaveLength(2)
   },
 }
-export const OneComputer: Story = { ...shows({ computers: [LAPTOP], runs: [], signedIn: SIGNED_IN.slice(0, 1), calls: { jobs: async () => NOT_COUNTED } }), name: 'One computer and no job yet' }
+export const OneComputer: Story = {
+  ...shows({ computers: [LAPTOP], runs: [], signedIn: SIGNED_IN.slice(0, 1), calls: { jobs: async () => NOT_COUNTED } }),
+  name: 'One computer and no job yet',
+  play: async ({ canvasElement }) => {
+    await heading(canvasElement, 'Ready for work')
+    await expect(within(await pageMain(canvasElement)).getByRole('link', { name: 'Open Office' })).toBeVisible()
+  },
+}
 export const WithoutHubs: Story = {
   ...shows({ computers: [LAPTOP, DESKTOP, STUDIO, MINI], calls: { open: async () => false } }),
   name: 'A workspace that can’t have a hub yet sees no place for one',

@@ -1,15 +1,26 @@
 import type { ReactNode } from 'react'
 import { Button, Icon, Tooltip } from '../../../design-system/index.ts'
 import type { WeekRead } from '../hubUsage.tsx'
-import { HUB_SETUP } from '../moved.ts'
+import { HUB_SETUP, computerPath } from '../moved.ts'
 import { JobRow, Part } from './HubParts.tsx'
 import { homeWeek, type HomeJobs } from './homeFacts.ts'
-import { compact } from './tableFacts.ts'
+import { compact, shortName } from './tableFacts.ts'
 
 const ROWS = 4
 const nothing = () => {}
 
 const OFFICE = '/workspace'
+
+export type GuideState = {
+  computers: number
+  online: number
+  windowsOnly: boolean
+  ready: boolean
+  computerNote: string
+  aiNote: string
+  target: { id: string; name: string } | null
+  onAddComputer?: () => void
+}
 
 export function HomeJobsPart({ jobs: { now, waiting, latest }, onAll }: { jobs: HomeJobs; onAll: () => void }) {
   const open = [...now.map(job => ({ job, kind: 'now' as const })), ...waiting.map(job => ({ job, kind: 'waits' as const }))]
@@ -66,10 +77,59 @@ export const WhyAHub = () => (
   </Part>
 )
 
+type StepState = 'done' | 'now' | 'next'
+
+function GuideStep({ id, step, state, title, text, action }: { id: string; step: number; state: StepState; title: string; text: string; action?: ReactNode }) {
+  const status = state === 'done' ? 'Done' : state === 'now' ? 'Next step' : null
+  return (
+    <section aria-labelledby={`hubt-${id}`} className="hubt-guide-step" data-state={state}>
+      <header className="hubt-guide-head">
+        <span className="hubt-guide-mark" aria-hidden="true">
+          {state === 'done' ? <Icon name="checkCircle" size={18} /> : step}
+        </span>
+        <h2 id={`hubt-${id}`}>{title}</h2>
+        {status && <span className="hubt-guide-tag">{status}</span>}
+      </header>
+      <p className="hubt-quiet">{text}</p>
+      {action && <div className="hubt-guide-act">{action}</div>}
+    </section>
+  )
+}
+
+export function GettingStarted({ state }: { state: GuideState }) {
+  const { computers, online, windowsOnly, ready, computerNote, aiNote, target, onAddComputer } = state
+  const computerReady = computers > 0 && online > 0 && !windowsOnly
+  const step1: StepState = computerReady ? 'done' : 'now'
+  const step2: StepState = ready ? 'done' : computerReady ? 'now' : 'next'
+  const step3: StepState = ready ? 'now' : 'next'
+  const step1Action = computers > 0 && !computerReady
+    ? windowsOnly && onAddComputer
+      ? <Button size="sm" kind="secondary" onClick={onAddComputer}>Add Mac or Linux</Button>
+      : target && <Button size="sm" kind="secondary" to={computerPath(target.id)}>Open {shortName(target.name)}</Button>
+    : undefined
+  const step2Action = step2 === 'now' && target
+    ? <Button size="sm" kind="secondary" to={computerPath(target.id)}>Open {shortName(target.name)}</Button>
+    : undefined
+  const step3Action = step3 === 'now'
+    ? <Button size="sm" kind="primary" icon="openOut" to={OFFICE}>Open Office</Button>
+    : undefined
+  return (
+    <div className="hubt-parts" data-guide>
+      <GuideStep id="how-computer" step={1} state={step1} title="Add a computer" text={computerNote} action={step1Action} />
+      <GuideStep id="how-ai" step={2} state={step2} title="Connect your AI" text={aiNote} action={step2Action} />
+      <GuideStep id="how-work" step={3} state={step3} title="Start your first job" text={ready ? 'Your setup is ready. Ask Legan for something in Office, and the job appears here.' : 'Ask in Office or Factory. Router picks the computer and account, and shows you why.'} action={step3Action} />
+    </div>
+  )
+}
+
 export const HowItWorks = () => (
-  <div className="hubt-parts">
-    <Part id="how-computer" title="1. Add a computer"><p className="hubt-quiet">Run one command on a Mac or a Linux computer. Legan finds the AI that’s already there.</p></Part>
-    <Part id="how-ai" title="2. Use the AI you pay for"><p className="hubt-quiet">Your plan, an API key or a local model. Sign-ins stay on your computer, never in Legan.</p></Part>
-    <Part id="how-work" title="3. Hand over work"><p className="hubt-quiet">Ask in Office. Router picks the computer and the account, and shows you why.</p></Part>
-  </div>
+  <GettingStarted state={{
+    computers: 0,
+    online: 0,
+    windowsOnly: false,
+    ready: false,
+    computerNote: 'Run one command on a Mac or a Linux computer. Takes under a minute, and Legan detects AI tools already there.',
+    aiNote: 'Use your Claude or ChatGPT plan, an API key or a local model. Sign-ins stay on your computer, never in Legan.',
+    target: null,
+  }} />
 )
