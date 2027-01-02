@@ -43,6 +43,9 @@
     "givenKey(run.id, given)": [],
     "givenKey(run.id, row)": []
   },
+  "documents/agentWrites.ts": {
+    "`documents:${randomUUID()}`": []
+  },
   "documents/copies.ts": {
     "`copy:${requestId}`": []
   },

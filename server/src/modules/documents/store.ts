@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import type { Doc, ProposedIssue, VersionChecks } from '../../../../shared/index.ts'
+import type { AgentSignature, Doc, ProposedIssue, VersionChecks } from '../../../../shared/index.ts'
 import { HttpError, whole, type AccountId, type Platform, type Queryable, type Row, type Tx } from '../../platform/index.ts'
 import type { DeckFile } from '../decks/index.ts'
 import type { FilesHandle } from '../files/index.ts'
-import type { Reader, Origin, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
+import type { MutationResult, Reader, Origin, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import { parseDeck, parseDocumentBody, type DocumentBody, type Problem, type Slide } from './model.ts'
 import { behindThen, type Behind } from './origins.ts'
 import { checkPictures, type Pictures } from './pictures.ts'
@@ -91,19 +91,31 @@ const changed = (): HttpError => new HttpError(409, 'document_changed', 'The doc
 
 export const notFound = (): HttpError => new HttpError(404, 'not_found', 'Nothing is here.')
 
+export function notWritten(result: MutationResult | undefined): Error {
+  if (result?.status !== 'refused') return new Error('A document save was not applied once.')
+  if (result.reason === 'too_large') return new HttpError(413, 'too_large', 'This document is too large to save. Split it into two documents.')
+  return result.reason === 'deleted' || result.reason === 'not_found' ? notFound() : new HttpError(400, result.reason, result.message)
+}
+
 export type Store = {
   versions: Versions
   read(accountId: AccountId, documentId: string, options?: { tx?: Tx }): Promise<DocState | null>
   outside: Pictures['outside']
+  hold(tx: Tx, accountId: AccountId, lockKey: string): Promise<void>
   locked<T>(accountId: AccountId, lockKey: string, fn: (tx: Tx) => Promise<T>): Promise<T>
   remembered<T>(q: Queryable, accountId: AccountId, key: string): Promise<T | null>
   remember(tx: Tx, accountId: AccountId, key: string, response: unknown): Promise<void>
-  commit(tx: Tx, accountId: AccountId, doc: DocState, next: VersionContent, how: { seen: DocState | null; origin: Origin; by: string; reason: VersionReason; run?: string | null; restoredFrom?: number | null; title?: string | undefined; kept?: boolean; unchecked?: boolean; checks?: VersionChecks | null; proposals?: ProposedIssue[] | null; outside?: boolean; usedWeb?: boolean | null; behind?: string[] }): Promise<Commit>
+  commit(tx: Tx, accountId: AccountId, doc: DocState, next: VersionContent, how: { seen: DocState | null; origin: Origin; by: string; undoBy?: Reader; agent?: { reader: Reader; signature: AgentSignature }; reason: VersionReason; run?: string | null; restoredFrom?: number | null; title?: string | undefined; kept?: boolean; unchecked?: boolean; checks?: VersionChecks | null; proposals?: ProposedIssue[] | null; outside?: boolean; usedWeb?: boolean | null; behind?: string[] }): Promise<Commit>
+  requireWriter(tx: Tx, reader: Reader, id: string, phase: 'check' | 'write'): Promise<void>
   checkWriter(reader: Reader, id: string): Promise<void>
   writing<T>(reader: Reader, id: string, work: (tx: Tx) => Promise<T>): Promise<T>
   save(reader: Reader, documentId: string, input: SaveInput): Promise<SaveResult>
   restore(reader: Reader, documentId: string, n: number, requestId: string, keepTitle?: boolean, rev?: number): Promise<RestoreResult>
   allowWeb(reader: Reader, documentId: string, answer: { requestId: string; allowed: boolean; seen: number }): Promise<void>
+}
+
+const hold: Store['hold'] = async (tx, accountId, lockKey) => {
+  await tx.query(`select pg_advisory_xact_lock(hashtextextended('documents:' || $1 || ':' || $2, 0))`, [accountId, lockKey])
 }
 
 export function createStore(platform: Platform, records: WorkspaceHandle, wroteOutside: WroteOutside, behind: Behind, pictures: Pictures, files: FilesHandle, designOf: DesignOf): Store {
@@ -117,7 +129,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, wroteO
 
   const locked = <T>(accountId: AccountId, lockKey: string, fn: (tx: Tx) => Promise<T>) =>
     db.tx(async tx => {
-      await tx.query(`select pg_advisory_xact_lock(hashtextextended('documents:' || $1 || ':' || $2, 0))`, [accountId, lockKey])
+      await hold(tx, accountId, lockKey)
       return fn(tx)
     })
 
@@ -150,36 +162,31 @@ export function createStore(platform: Platform, records: WorkspaceHandle, wroteO
     const latest = await versions.latest(tx, accountId, doc.id)
     const at = clock.now()
     const web = doc.data['web'] as Doc['web']
-    const endsWeb = !!web && (!records.allowedWeb({ workspace: accountId, person: how.by as AccountId }, web) || (how.outside === true && (how.reason !== 'saved' || !doc.outside)))
+    const endsWeb = !how.undoBy && !!web && (!records.allowedWeb({ workspace: accountId, person: how.by as AccountId }, web) || (how.outside === true && (how.reason !== 'saved' || !doc.outside)))
     const [ended] = endsWeb ? await records.mutate(accountId, 'server:documents', [{ mutationId: `documents:${randomUUID()}`, collection: DOCUMENTS_COLLECTION, id: doc.id, op: 'patch', baseRev: doc.rev, data: { web: null } }], { tx }) : []
-    const [result] = await records.mutate(accountId, how.origin, [{
+    const [result] = await records.mutate(how.undoBy ?? how.agent?.reader ?? accountId, how.origin, [{
       mutationId: `documents:${randomUUID()}`,
       collection: DOCUMENTS_COLLECTION,
       id: doc.id,
       op: 'patch',
       baseRev: ended?.status === 'applied' ? ended.record.rev : doc.rev,
       data: { ...next, ...(how.reason === 'restore' && 'slides' in next && 'design' in doc.content && { design: undefined }), ...(how.outside && { outside: true }), ...(how.behind?.length && { copiedFor: how.behind }), ...(how.title === undefined ? {} : { title: how.title }), updatedAt: at.toISOString(), updatedBy: how.by },
-    }], { tx })
-    if (!result || result.status === 'duplicate') throw new Error('A document save was not applied once.')
-    if (result.status === 'conflict') return { status: 'conflict', rev: result.record?.rev ?? doc.rev }
-    if (result.status === 'refused') {
-      if (result.reason === 'too_large') throw new HttpError(413, 'too_large', 'This document is too large to save. Split it into two documents.')
-      if (result.reason === 'deleted' || result.reason === 'not_found') throw notFound()
-      throw new HttpError(400, result.reason, result.message)
-    }
+    }], { tx, ...(how.undoBy && { restoring: true }), ...(how.agent && { agent: how.agent.signature }) })
+    if (result?.status === 'conflict') return { status: 'conflict', rev: result.record?.rev ?? doc.rev }
+    if (result?.status !== 'applied') throw notWritten(result)
     const rev = result.record.rev
     const title = how.title ?? doc.title
     const kept = how.kept ?? false
     const sent = how.usedWeb ?? null
     const usedWeb = how.reason === 'restore' ? sent : how.reason === 'agent' ? strongerMark(current.usedWeb, sent) : current.usedWeb
-    const version = { kind: doc.kind, reason: how.reason, by: how.by, run: how.run ?? null, restoredFrom: how.restoredFrom ?? null, rev, title, content: next, kept, unchecked: how.unchecked ?? false, checks: how.checks ?? null, proposals: how.proposals ?? null, outside: doc.outside || how.outside === true, usedWeb }
+    const version = { kind: doc.kind, reason: how.reason, by: how.by, ...(how.agent && { agent: records.signatureOf(how.agent.signature) }), run: how.run ?? null, restoredFrom: how.restoredFrom ?? null, rev, title, content: next, kept, unchecked: how.unchecked ?? false, checks: how.checks ?? null, proposals: how.proposals ?? null, outside: doc.outside || how.outside === true, usedWeb }
     const grouped = latest !== null && !kept && !latest.kept && how.reason === 'saved' && latest.reason === 'saved' && latest.by === how.by && latest.n === current.n
       && at.getTime() - latest.openedAt.getTime() < SAVED_GROUP_MS
     const written = grouped ? await versions.replace(tx, accountId, doc.id, latest.n, version) : await versions.add(tx, accountId, doc.id, version)
     return { status: 'applied', rev, version: written }
   }
 
-  const requireWriter = async (tx: Tx, reader: Reader, id: string, phase: 'check' | 'write') => {
+  const requireWriter: Store['requireWriter'] = async (tx, reader, id, phase) => {
     const role = await records.documentWriter(tx, reader, id, phase)
     if (!role) throw notFound()
     if (role === 'Can view') throw new HttpError(403, 'forbidden', 'You can only view this document.')
@@ -270,7 +277,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, wroteO
       const covers = [...(doc.outside ? [doc.id] : []), ...(around?.data && records.isOutside(around.data) ? [around.id] : [])]
       if (allowed && !covers.length) throw new HttpError(409, 'not_outside', 'Legan can already use the web for this document.')
       if (allowed && doc.issue) throw new HttpError(409, 'issue_decides', 'Allow the web on the issue of this document.')
-      if (allowed && (await versions.list(tx, accountId, documentId)).some(version => version.n > seen && version.applied && version.reason !== 'saved')) {
+      if (allowed && (await versions.list(tx, accountId, documentId)).some(version => version.n > seen && version.applied && (version.reason !== 'saved' || version.agent))) {
         throw new HttpError(409, 'document_changed', 'This document has newer text. Read it, then allow the web again.')
       }
       const key = records.replayKey(reader, requestId)
@@ -280,5 +287,5 @@ export function createStore(platform: Platform, records: WorkspaceHandle, wroteO
       if (result?.status === 'refused') throw new HttpError(409, result.reason, result.message)
     })
 
-  return { versions, checkWriter, writing, read, outside: pictures.outside, locked, remembered, remember, commit, save, restore, allowWeb }
+  return { versions, requireWriter, checkWriter, writing, read, outside: pictures.outside, hold, locked, remembered, remember, commit, save, restore, allowWeb }
 }

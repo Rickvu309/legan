@@ -1,11 +1,12 @@
 import { BUSY, FAILED, LOST, NO_LETTERS, OVER_LIMIT, TIMEOUT, type ConvertReason, type ExportedFile } from './files.ts'
 import type { DocumentLanguage } from './documentLanguage.ts'
 import type { DocxTemplate } from './docxLayout.ts'
-import type { DocumentBody, Result, Slide } from './model.ts'
+import type { ReadBody } from './markdown.ts'
+import type { DocumentBody, Slide } from './model.ts'
 import type { DrawnPicture } from './pictures.ts'
 
 export type ConvertJob =
-  | { op: 'readReport'; text: string; previous: DocumentBody; by: string | null }
+  | { op: 'readReport'; text: string; previous: DocumentBody; by: string | null; charts: boolean }
   | { op: 'writeReports'; bodies: readonly DocumentBody[] }
   | { op: 'docx'; title: string; project?: string | null; body: DocumentBody; template: DocxTemplate | null; language?: DocumentLanguage | undefined; at: string }
   | { op: 'pdf'; title: string; project?: string | null; body: DocumentBody; template: DocxTemplate | null; language?: DocumentLanguage | undefined; at: string }
@@ -13,7 +14,7 @@ export type ConvertJob =
   | { op: 'pptx'; title: string; slides: Slide[]; at: string }
 
 export type ConvertReply =
-  | { op: 'readReport'; result: Result<DocumentBody> }
+  | { op: 'readReport'; result: ReadBody }
   | { op: 'writeReports'; texts: string[] }
   | { op: 'pages'; pages: number }
   | { op: 'file'; file: ExportedFile }
