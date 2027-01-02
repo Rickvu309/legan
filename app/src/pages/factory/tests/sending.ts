@@ -7,11 +7,14 @@ import { navigate } from '../../../lib/router.ts'
 import { getState, useStore } from '../../../lib/store.ts'
 import { factoryApi, standIn } from '../api.ts'
 import { recordSaved } from '../kit/useEdits.ts'
-import { recordPath } from '../kit/kinds.ts'
+import { listPath, recordPath } from '../kit/kinds.ts'
 import { savedFirst } from './savedFirst.ts'
 import { createUnsent, unsentIn, type Unsent } from './unsent.ts'
 
 const CANNOT_SEND = new Set(['starting', 'offline', 'signed-out', 'stopped'])
+
+const gone = ({ run, case: of }: Pick<TestResult, 'run' | 'case'>, runs = getState().testRuns, cases = getState().testCases): boolean =>
+  !runs?.some(one => one.id === run) || !cases?.some(one => one.id === of)
 
 function tell({ result, refused }: Unsent): void {
   const run = getState().testRuns?.find(one => one.id === result.run)
@@ -20,7 +23,9 @@ function tell({ result, refused }: Unsent): void {
     if (refused?.code !== 'nothing_to_undo') toast(`${testCase?.key ?? 'This result'} can’t be undone now`, { tone: 'error' })
     return
   }
-  toast(`${testCase?.key ?? 'A test result'} wasn’t recorded`, { tone: 'error', ...(run && testCase && { action: 'View', onAction: () => navigate(`${recordPath('testRun', run.key)}?case=${testCase.key}`) }) })
+  const here = getState().testRuns?.[0]?.project
+  const to = run && testCase ? `${recordPath('testRun', run.key)}?case=${testCase.key}` : here && listPath('testRun', here)
+  toast(`${testCase?.key ?? 'A test result'} wasn’t recorded`, { tone: 'error', ...(to && { action: 'View', onAction: () => navigate(to) }) })
 }
 
 export const unsent = createUnsent({
@@ -31,6 +36,7 @@ export const unsent = createUnsent({
   send: result => factoryApi().recordTestResult(result),
   arrived: id => remote()?.reached('testResults', id, 1) ?? Promise.resolve(),
   refused: tell,
+  gone,
   later: (fn, ms) => {
     const timer = setTimeout(fn, ms)
     return () => clearTimeout(timer)
@@ -64,6 +70,13 @@ const useStuck = (): boolean => useSyncExternalStore(unsent.subscribe, unsent.st
 export const useOffline = (): boolean => {
   const { online } = useSaveState()
   return useStuck() || !online
+}
+
+export function useLostResults(): readonly Unsent[] {
+  const all = unsentIn(useStore(s => s.composerDrafts))
+  const runs = useStore(s => s.testRuns)
+  const cases = useStore(s => s.testCases)
+  return useMemo(() => all.filter(one => one.refused && gone(one.result, runs, cases)), [all, runs, cases])
 }
 
 export type RunUnsent = { waiting: readonly TestResult[]; refused: readonly Unsent[] }

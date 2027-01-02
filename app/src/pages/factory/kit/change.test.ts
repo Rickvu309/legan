@@ -65,3 +65,12 @@ test('a closed release pull request is not described as merged', () => {
   const closed = { ...pull(57, 'closed'), target: 'release', otherBranch: true as const }
   assert.deepEqual(waitOf({ blockedBy: ['o'] }, orders, [delivery('d1', 1, closed)]), { kind: 'not_merged', order: 'o' })
 })
+
+test('an accepted result outside GitHub is unseen, and one that may still be merged on GitHub is waited for', () => {
+  const made = (id: string, stage: WorkOrder['stage'], repository: string) => [id, { stage, repository, latestDelivery: null } as WorkOrder] as const
+  const orders = new Map([made('local', 'accepted', 'git.example.com/k/p'), made('hub', 'accepted', 'github.com/k/p'), made('review', 'review', 'git.example.com/k/p')])
+  assert.deepEqual(waitOf({ blockedBy: ['local'] }, orders, []), { kind: 'unseen', orders: ['local'] })
+  assert.deepEqual(waitOf({ blockedBy: ['hub'] }, orders, []), { kind: 'merge', orders: ['hub'] })
+  assert.deepEqual(waitOf({ blockedBy: ['review'] }, orders, []), { kind: 'merge', orders: ['review'] })
+  assert.deepEqual(waitOf({ blockedBy: ['local', 'hub'] }, orders, []), { kind: 'merge', orders: ['local', 'hub'] })
+})

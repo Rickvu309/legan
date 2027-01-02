@@ -15,11 +15,14 @@ test('the dialog says what waits in line, and promises a start only when no bloc
   assert.equal(startWords(0, [merge, merge]), '2 wait in line and start without another press.')
   assert.equal(startWords(0, [over]), '1 waits in line.')
   assert.equal(startWords(2, [merge, over, merge]), '2 start now. 3 wait in line.')
+  assert.equal(startWords(0, [{ kind: 'unseen', orders: ['12'] }]), '1 waits in line.')
 })
 
 test('a waiting row says why in one sentence', () => {
   assert.equal(says({ kind: 'merge', orders: ['12'] }), 'Waiting for WO-12 to be merged')
   assert.equal(says({ kind: 'merge', orders: ['12', '13'] }), 'Waiting for WO-12 and WO-13 to be merged')
+  assert.equal(says({ kind: 'unseen', orders: ['12'] }), 'Legan can’t see whether WO-12 was merged. If so, build anyway.')
+  assert.equal(says({ kind: 'unseen', orders: ['12', '13'] }), 'Legan can’t see whether WO-12 and WO-13 were merged. If so, build anyway.')
   assert.equal(says({ kind: 'not_merged', order: '12' }), 'The pull request of WO-12 was closed without a merge')
   assert.equal(says({ kind: 'not_merged', order: '14' }), 'WO-14 was canceled without a merge')
   assert.equal(says({ kind: 'not_merged', order: '15' }), 'WO-15 was archived without a merge')

@@ -8,6 +8,7 @@ import type { ModulePageProps } from '../frame/modules.ts'
 import '../frame/frame.css'
 import { listPath } from '../kit/kinds.ts'
 import { RecordCrumb } from '../kit/RecordCrumb.tsx'
+import { LostResults } from './NotRecorded.tsx'
 import { RunPage } from './RunPage.tsx'
 import { TestCases } from './TestCases.tsx'
 import { TestRuns } from './TestRuns.tsx'
@@ -29,5 +30,5 @@ export function Tests({ project, section, kind, record }: ModulePageProps) {
 }
 
 const List = ({ project, label, opened, children }: { project: Project; label: string; opened?: TestCase | undefined; children: ReactNode }) => (
-  <Panel className="fac-module" bodyClassName="tst-body" title={<Crumbs items={[{ label: 'Tests', to: listPath('testCase', project.id) }, ...(opened ? [{ label, to: listPath('testCase', project.id) }, { label: <RecordCrumb record={opened} /> }] : [{ label }])]} />} actions={<AgentButton context={{ type: 'project', id: project.id }} />}>{children}</Panel>
+  <Panel className="fac-module" bodyClassName="tst-body" title={<Crumbs items={[{ label: 'Tests', to: listPath('testCase', project.id) }, ...(opened ? [{ label, to: listPath('testCase', project.id) }, { label: <RecordCrumb record={opened} /> }] : [{ label }])]} />} actions={<AgentButton context={{ type: 'project', id: project.id }} />}><LostResults />{children}</Panel>
 )

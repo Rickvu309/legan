@@ -21,7 +21,7 @@ export async function askToLook({ outbox, clock }: Pick<Platform, 'outbox' | 'cl
   if (rowCount) await outbox.add(tx, LOOK_TOPIC, newId('look', clock.now().getTime()), { accountId } satisfies LookAsked)
 }
 
-export type Unmerged = { id: string; key: string | null; ended: boolean; target?: string }
+export type Unmerged = { id: string; key: string | null; ended: boolean; unseen?: boolean; target?: string }
 
 export async function unmergedOf({ records, store }: Pick<Factory, 'records' | 'store'>, tx: Tx, accountId: AccountId, order: Pick<WorkOrder, 'blockedBy'>): Promise<Unmerged[]> {
   const unmerged: Unmerged[] = []
@@ -37,7 +37,8 @@ export async function unmergedOf({ records, store }: Pick<Factory, 'records' | '
     }
     if (pull?.state === 'merged' && !pull.otherBranch) continue
     const closed = (pull?.state === 'merged' && pull.otherBranch) || blocker?.stage === 'closed' || (blocker?.stage === 'delivery_failed' && delivery?.reason === 'pull_request_closed')
-    unmerged.push({ id, ...(pull?.state === 'merged' && pull.otherBranch && pull.target && { target: pull.target }), key: blocker?.key ?? null, ended: !blocker || !!blocker.canceledAt || !!blocker.archivedAt || closed })
+    const unseen = (blocker?.stage === 'accepted' || blocker?.stage === 'delivery_failed') && !!blocker.repository && !blocker.repository.startsWith('github.com/')
+    unmerged.push({ id, ...(unseen && { unseen }), ...(pull?.state === 'merged' && pull.otherBranch && pull.target && { target: pull.target }), key: blocker?.key ?? null, ended: !blocker || !!blocker.canceledAt || !!blocker.archivedAt || closed })
   }
   return unmerged
 }
@@ -48,10 +49,12 @@ const named = (list: readonly Unmerged[]): string => listed.format(list.map(one 
 
 export function waitsText(key: string, unmerged: readonly Unmerged[]): string {
   const ended = unmerged.filter(one => one.ended && !one.target)
-  const coming = unmerged.filter(one => !one.ended)
+  const unseen = unmerged.filter(one => one.unseen && !one.ended)
+  const coming = unmerged.filter(one => !one.ended && !one.unseen)
   return [
     ...unmerged.flatMap(one => one.target ? [`${one.key} was merged into ${one.target}. ${key} waits for it on the default branch.`] : []),
     ...(coming.length ? [`${key} waits for ${named(coming)} to be merged.`] : []),
+    ...(unseen.length ? [`Legan can’t see whether ${named(unseen)} ${unseen.length === 1 ? 'was' : 'were'} merged.`] : []),
     ...(ended.length ? [`${key} waits for ${named(ended)}, which ended without a merge.`] : []),
   ].join(' ')
 }
@@ -61,5 +64,6 @@ export const reviewsWait = (count: number): string => `${count === 1 ? '1 result
 export function waitOf(unmerged: readonly Unmerged[]): LineReason | null {
   const ended = unmerged.find(one => one.ended)
   if (ended) return { kind: 'not_merged', order: ended.id, ...(ended.target && { target: ended.target }) }
-  return unmerged.length ? { kind: 'merge', orders: unmerged.map(one => one.id) } : null
+  if (!unmerged.length) return null
+  return { kind: unmerged.every(one => one.unseen) ? 'unseen' : 'merge', orders: unmerged.map(one => one.id) }
 }
