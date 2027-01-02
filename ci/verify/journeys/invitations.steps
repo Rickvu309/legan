@@ -284,7 +284,7 @@ server documents has no Private agenda notes
 tab B
 click button More for Alex Birch
 click menuitem Remove from workspace
-in alertdialog Remove Alex Birch?: click button Remove
+in alertdialog Remove Alex Birch?: click button Remove member
 see Member removed
 find-no button More for Alex Birch
 go /projects

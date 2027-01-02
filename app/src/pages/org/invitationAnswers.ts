@@ -4,7 +4,7 @@ import type { api } from '../../lib/remote/index.ts'
 
 type Members = ReturnType<typeof api>['members']
 type Answer = Awaited<ReturnType<Members['invite']>>
-type Result = { address: string; sent: boolean; message: string }
+type Result = { address: string; status: Answer['status'] | 'error'; message: string }
 
 type State = NonNullable<Parameters<typeof available>[1]>
 
@@ -44,15 +44,15 @@ export async function sendInvitations(list: string[], role: 'Member' | 'Admin', 
         nameError = answer.message
         break
       }
-      results.push({ address, sent: answer.status === 'sent', message: message(answer) })
+      results.push({ address, status: answer.status, message: message(answer) })
       if (answer.status === 'wait') break
     } catch (error) {
       const status = error && typeof error === 'object' && 'status' in error && error.status
       const code = error && typeof error === 'object' && 'code' in error && error.code
       const factory = code === 'factory_closed' || code === 'factory_for_members'
-      results.push({ address, sent: false, message: factory ? membershipError(error) : status === 403 ? 'Only an Owner or Admin can invite people.' : status === 404 ? 'Invitations are closed.' : 'Couldn’t invite. Try again.' })
+      results.push({ address, status: 'error', message: factory ? membershipError(error) : status === 403 ? 'Only an Owner or Admin can invite people.' : status === 404 ? 'Invitations are closed.' : 'Couldn’t invite. Try again.' })
       if (factory || status === 403 || status === 404) break
     }
   }
-  return { results, nameError, remaining: list.filter((_, index) => !results[index]?.sent).join(', ') }
+  return { results, nameError, remaining: list.filter((_, index) => results[index]?.status !== 'sent').join(', ') }
 }

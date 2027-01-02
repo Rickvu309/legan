@@ -207,6 +207,37 @@ test('an account without a workspace stays at legan.app until it has one', async
   assert.equal((await person.follow(begin(TASK))).end, TASK + NEXT)
 })
 
+test('a member of another workspace with no workspace of their own can hand over to an app', async t => {
+  const { platform, browser } = await setup(t)
+  const owner = browser()
+  await owner.signIn(HUB, 'owner@example.com')
+  const ownerId = (await platform.db.query<{ id: string }>(`select id from identity_accounts where email = $1`, ['owner@example.com'])).rows[0]!.id
+  const member = browser()
+  await member.signIn(HUB, 'member@example.com', { workspace: false })
+  const memberId = (await platform.db.query<{ id: string }>(`select id from identity_accounts where email = $1`, ['member@example.com'])).rows[0]!.id
+  await platform.db.query(`insert into identity_members (account_id, person_id, role) values ($1, $2, 'Member')`, [ownerId, memberId])
+  assert.equal((await member.follow(begin(TASK))).end, TASK + NEXT)
+})
+
+test('a standing session redirected back to / stops after three rounds instead of looping', async t => {
+  const { browser } = await setup(t)
+  const person = browser()
+  await person.signIn(HUB, 'ada@example.com')
+  await person.follow(begin(TASK, null))
+  const seen = []
+  for (let i = 0; i < 3; i++) seen.push((await person.visit(begin(TASK, null))).to.href)
+  assert.deepEqual(seen, [TASK + '/', TASK + '/', fallback(TASK, null)])
+})
+
+test('a session on an app whose account has no workspace goes through issue to legan.app/login instead of bouncing back to /', async t => {
+  const { platform, browser } = await setup(t)
+  const person = browser()
+  await person.signIn(HUB, 'ada@example.com')
+  await person.follow(begin(TASK, null))
+  await platform.db.query(`delete from identity_members; delete from identity_workspaces`)
+  assert.equal((await person.follow(begin(TASK, null))).end, `${HUB}/login?app=task`)
+})
+
 test('the server remembers the app and the page with the sign-in request, and the mail holds neither', async t => {
   const { platform, browser, later, mailTo } = await setup(t)
   const stored = async () => (await platform.db.query<{ app: string | null; next: string | null }>(`select app, next from identity_sign_ins order by created_at desc limit 1`)).rows[0]
