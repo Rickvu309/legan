@@ -51,6 +51,10 @@
 .setlist-row.is-compact, .setlist-card.is-flush > .setlist-row.is-compact { min-height: var(--space-12); }
 a.setlist-row, button.setlist-row { width: 100%; text-align: left; }
 a.setlist-row[href], button.setlist-row:enabled { color: inherit; }
+.setlist-card.is-flush > .setlist-row:is(a[href], button:enabled):focus-visible { --focus-offset: calc(-1 * var(--space-0-5)); border-radius: var(--r-item); }
+@media (hover: hover) {
+  .setlist-card.is-flush > .setlist-row:is(a[href], button:enabled):hover { background: var(--hover-row); }
+}
 
 .setlist-section { container: settings-section / inline-size; }
 @container settings-section (max-width: 440px) {

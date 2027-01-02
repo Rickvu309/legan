@@ -1,16 +1,22 @@
-import type { Computer, ComputerAudienceKind, ComputerSharing, Team } from '../../../../shared/index.ts'
+import type { Computer, ComputerAudienceKind, ComputerSharing, SharingText, Team } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
 
 type Audience = NonNullable<ComputerSharing['audience']>
 type Request = NonNullable<ComputerSharing['shareRequest']>
 
-export const TRUST = 'People you share with can: run builds here with this computer’s AI key, and send their work to GitHub with this computer’s GitHub account. GitHub’s own checks may then run their code. Share only with people you trust with these repositories.'
+export const TRUST = 'Share only with people you trust with these repositories.'
+export const RISKS = [
+  'Their builds use this computer’s AI key and charge its account.',
+  'They can send work to GitHub and open pull requests using this computer’s GitHub account.',
+  'GitHub’s own checks may run their code.',
+]
 export const BUILDS_ONLY = 'This computer then runs builds only. For your own chats and documents, use another computer.'
-export const WAITS_YES = 'The Owner or an Admin has to say yes.'
-
-export { detailsMine, isSharedComputer as isShared } from '../../lib/agent/computer.ts'
+export const WAITS_YES = 'Waiting for the Owner or an Admin'
 
 export const asksAnswer = (computer: Computer): boolean => !!computer.may?.answer && !!computer.shareRequest
+export const sharedStatus = (computer: Computer) => computer.pausedAt ? 'Paused' : computer.status === 'online' ? 'Online' : 'Offline'
+
+export { detailsMine, isSharedComputer as isShared } from '../../lib/agent/computer.ts'
 
 export const showsWhoFor = (computer: Computer): boolean => !!computer.may && !!computer.audience
 
@@ -30,9 +36,18 @@ export function listLine(audience: Audience | undefined): string | null {
 
 export const requestLine = (name: string, computer: string, request: Request, workspace: string): string => `${name} wants to share ${computer} with ${toWhom(request, workspace)}`
 
-export const askedLine = (request: Request, workspace: string): string => `You asked to share this with ${toWhom(request, workspace)}. ${WAITS_YES}`
+export const askedLine = (request: Request, workspace: string): string => `You asked to share this with ${toWhom(request, workspace)}.`
 
 export const commandIn = (text: string): string | null => /(\S*legan(?: [a-z][a-z-]*)+?)(?= on |\.|$)/.exec(text)?.[1] ?? null
+
+export function shareFix({ code, text }: SharingText, mine: boolean) {
+  const command = code === 'shared_account' || code === 'shared_update' ? commandIn(text) : null
+  if (!command) return { text, command }
+  return {
+    text: code !== 'shared_account' ? 'Update Legan on this computer first.' : mine ? 'Add an AI address with a key or a local model. Run this on the computer.' : 'The person who connected this computer needs to add an AI address with a key or a local model.',
+    command,
+  }
+}
 
 export function teamChoices(teams: readonly Team[], me: string, role: AppState['workspace']['role']): Team[] {
   const open = teams.filter(team => !team.archived)
@@ -58,4 +73,4 @@ export const aiWords = (sources: ComputerSharing['shareSources']): string[] =>
   [...new Set((sources ?? []).filter(source => source.ready).map(source => source.kind === 'local' ? 'Local model' : 'API key'))]
 
 export const allowRisk = (request: Request, workspace: string): string =>
-  `${request.kind === 'workspace' ? `Everyone in ${workspace}` : `People on ${teamWords(request.teamName)}`} can then: run builds here with this computer’s AI key, and send their work to GitHub with this computer’s GitHub account. GitHub’s own checks may then run their code.`
+  `${request.kind === 'workspace' ? `Everyone in ${workspace}` : `People on ${teamWords(request.teamName)}`} can run builds here.`
