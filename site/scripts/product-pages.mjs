@@ -1,5 +1,6 @@
 import { join } from 'node:path'
 import { lineOf, linkOf, ON_FOR_EVERYONE, PRODUCTS } from '../products.js'
+import { productCard, shareValues } from './cards.mjs'
 import { CHAPTERS } from './chapters.mjs'
 import { checkClaims, checkPart } from './claims.mjs'
 import { appDir, buildCss, buildPage, escape, landingFont, legalLinks, readImages } from './pages.mjs'
@@ -202,6 +203,9 @@ export function productPage(key, { products = PRODUCTS, on = ON_FOR_EVERYONE, pa
   for (const { title, steps } of shown) [title, ...steps].forEach(claim)
   if (shot) [shot.caption, shot.alt].forEach(claim)
   const facts = { on }
+  const card = productCard(product, pathOf(key))
+  claim(card.lines.join(' '))
+  const description = [claim(CHAPTERS[key]?.line ?? lineOf(product, on)), product.note && claim(product.note)].filter(Boolean).join(' ')
   const name = escape(product.name)
   const address = linkOf(product)
   return buildPage('product.html', {
@@ -211,8 +215,7 @@ export function productPage(key, { products = PRODUCTS, on = ON_FOR_EVERYONE, pa
     values: {
       name,
       stage: escape(product.stage),
-      path: pathOf(key),
-      line: escape([claim(CHAPTERS[key]?.line ?? lineOf(product, on)), product.note && claim(product.note)].filter(Boolean).join(' ')),
+      ...shareValues({ ...card, description }),
       parts: waitingParts(product, on).map(part => `<p class="part">${part}</p>`).join('\n        '),
       open: address ? `<a class="button" href="${address}">Open Legan ${name}</a>` : '',
       docs,
@@ -231,9 +234,12 @@ export function productPage(key, { products = PRODUCTS, on = ON_FOR_EVERYONE, pa
   })
 }
 
-export const productFiles = more => PRODUCTS.map(({ key }) => ({
-  file: `${pathOf(key).slice(1)}.html`,
-  path: pathOf(key),
+const productCards = PRODUCTS.map(product => ({ key: product.key, card: productCard(product, pathOf(product.key)) }))
+
+export const productFiles = more => productCards.map(({ key, card }) => ({
+  card,
+  file: `${card.path.slice(1)}.html`,
+  path: card.path,
   when: 'products',
   html: published => productPage(key, { ...more, published }),
 }))

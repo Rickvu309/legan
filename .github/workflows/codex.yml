@@ -405,7 +405,7 @@ jobs:
         with:
           browser: 'true'
           playwright-version: 1.65.0
-          cache-scope: app-server
+          cache-scope: app-server-site
       - run: node ci/journeys.mjs --without messages-now subagents chats-ask-each-other chats-review
 
   tell:

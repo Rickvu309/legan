@@ -1,5 +1,6 @@
 {
   "task": {
+    "share": ["Turn an email", "into a memo."],
     "label": "AI associate",
     "title": "An AI associate<br>for your firm.",
     "intro": "Legan turns email threads into client memos and drafts proposals in your firm’s own style.",
@@ -12,6 +13,7 @@
     "alt": "Silhouette of a business meeting in an Amsterdam office with cityscape view."
   },
   "bot": {
+    "share": ["Send a task.", "Get a draft."],
     "label": "AI coworker across channels",
     "title": "An AI coworker,<br>one message away.",
     "intro": "Send a request by email or Telegram. Legan asks for any missing details and returns the work in the same thread.",
@@ -24,6 +26,7 @@
     "alt": "Professional man in a gray suit using his phone next to a luxury car."
   },
   "factory": {
+    "share": ["From brief to", "pull request."],
     "label": "AI product builder",
     "title": "From brief to<br>working software.",
     "intro": "Describe your product and approve the plan. AI agents build and test the software, then send you the code for review.",
@@ -36,6 +39,7 @@
     "alt": "IT professional working on a computer in a modern office setting, focused on coding and tasks."
   },
   "router": {
+    "share": ["Choose where", "your AI runs."],
     "label": "AI subscriptions & compute",
     "title": "Your firm’s AI,<br>under your control.",
     "intro": "Choose which AI accounts and computers handle each kind of work. Track usage across your firm’s subscriptions.",
