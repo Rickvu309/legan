@@ -10,7 +10,7 @@ import './step.css'
 export function useNamed() {
   const people = useDisplayPeople()
   const { me, account } = useStore(s => s.session)
-  return (id: string) => people.find(one => one.id === (id === account ? me : id))
+  return (id: string) => people.find(one => one.id === (id))
 }
 
 export function useNameOf(): (id: string) => string {

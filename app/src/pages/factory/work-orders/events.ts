@@ -13,5 +13,5 @@ export function eventsOf(order: Pick<WorkOrder, 'id' | 'createdAt' | 'canceledAt
     ...reviews.filter(one => one.order === order.id).map(review => ({ id: review.id, at: review.at, text: review.decision === 'accepted' ? `accepted attempt ${numberOf(review.attempt)}` : `asked for changes after attempt ${numberOf(review.attempt)}`, step: stepOf(review) })),
     ...deliveries.filter(one => one.order === order.id && one.state === 'delivered').map(delivery => ({ id: delivery.id, at: delivery.endedAt ?? delivery.startedAt, text: `delivered attempt ${numberOf(delivery.attempt)}`, step: delivery.startedBy })),
     ...(order.canceledAt ? [{ id: 'canceled', at: order.canceledAt, text: 'canceled the work order', step: order.canceledBy }] : []),
-  ].toSorted((a, b) => a.at.localeCompare(b.at))
+  ].toSorted((a, b) => b.at.localeCompare(a.at))
 }

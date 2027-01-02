@@ -15,7 +15,7 @@ import { NewRecordDialog } from '../suggest/NewRecordDialog.tsx'
 import { OrderActivity } from '../work-orders/OrderActivity.tsx'
 import { addOrder, startOver } from '../work-orders/samples.ts'
 
-const meta = { title: 'Pages/Factory steps by an agent', id: 'pages-factory-agent-steps', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
+const meta = { globals: { theme: 'dark' }, title: 'Pages/Factory steps by an agent', id: 'pages-factory-agent-steps', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 export default meta
 
 type Story = StoryObj<typeof meta>
@@ -106,7 +106,7 @@ export const EveryStep: Story = {
 }
 
 export const EveryStepOnAPhone: Story = {
-  ...inFrame(SHEET, 390, 'Steps by an agent on a phone'),
+  ...inFrame(SHEET, 320, 'Steps by an agent on a phone'),
   play: async ({ canvasElement }) => {
     const { doc } = await frameReady(canvasElement, SHEET, found => found.body.textContent.includes('delivered attempt 2'))
     await showsAll(doc)
@@ -135,7 +135,7 @@ export const WaitingForApproval: Story = {
 }
 
 export const WaitingOnAPhone: Story = {
-  ...inFrame(WAITING, 390, 'A blueprint by an agent on a phone'),
+  ...inFrame(WAITING, 320, 'A blueprint by an agent on a phone'),
   play: async ({ canvasElement }) => {
     const { doc } = await frameReady(canvasElement, WAITING, authorReady)
     const author = authorReady(doc)!
@@ -242,7 +242,7 @@ export const ApprovedRow: Story = {
 }
 
 export const ApprovedRowOnAPhone: Story = {
-  ...inFrame(APPROVED, 390, 'Who approved the blueprint of a work order, on a phone'),
+  ...inFrame(APPROVED, 320, 'Who approved the blueprint of a work order, on a phone'),
   play: async ({ canvasElement }) => {
     const { doc } = await frameReady(canvasElement, APPROVED, approvedRow)
     await saysWhoApproved(doc)
@@ -321,7 +321,7 @@ export const NewWorkOrders: Story = {
 }
 
 export const NewOnAPhone: Story = {
-  ...inFrame('pages-factory-agent-steps--new-in-an-empty-list', 390, 'A new requirement by an agent on a phone'),
+  ...inFrame('pages-factory-agent-steps--new-in-an-empty-list', 320, 'A new requirement by an agent on a phone'),
   play: async ({ canvasElement }) => {
     const { doc } = await frameReady(canvasElement, 'pages-factory-agent-steps--new-in-an-empty-list', found => within(found.body).queryByRole('region', { name: /^Suggestions from/ }))
     const [bounds, frame] = [boxOf(doc, LONG_AGENT).getBoundingClientRect(), doc.documentElement.clientWidth]
@@ -337,7 +337,7 @@ export const EightWait: Story = {
 }
 
 export const EightOnAPhone: Story = {
-  ...inFrame('pages-factory-agent-steps--eight-wait', 390, 'Eight new requirements by an agent on a phone'),
+  ...inFrame('pages-factory-agent-steps--eight-wait', 320, 'Eight new requirements by an agent on a phone'),
   play: async ({ canvasElement }) => {
     const { doc } = await frameReady(canvasElement, 'pages-factory-agent-steps--eight-wait', found => within(found.body).queryByRole('region', { name: /^Suggestions from/ }))
     const box = boxOf(doc, LONG_AGENT)
@@ -381,7 +381,7 @@ const FRAMES = [['order-rows', ORDER_ROWS], ['decided-rows', DECIDED_ROWS], ['su
 
 export const SmallRows: Story = {
   name: 'The small rows of a work order, a review and a suggestion name the agent and the person at phone width',
-  render: () => <div style={{ display: 'flex', gap: 16, width: 'max-content' }}>{FRAMES.map(([id]) => <iframe key={id} title={id} src={`iframe.html?id=pages-factory-agent-steps--${id}&viewMode=story`} style={{ display: 'block', width: 390, height: 1600, border: 0 }} />)}</div>,
+  render: () => <div style={{ display: 'flex', gap: 16, width: 'max-content' }}>{FRAMES.map(([id]) => <iframe key={id} title={id} src={`iframe.html?id=pages-factory-agent-steps--${id}&viewMode=story`} style={{ display: 'block', width: 320, height: 1600, border: 0 }} />)}</div>,
   play: async ({ canvasElement }) => {
     for (const [i, [id, rows]] of FRAMES.entries()) {
       const doc = await waitFor(() => {
