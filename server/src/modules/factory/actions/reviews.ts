@@ -79,10 +79,19 @@ export function createReviewActions(factory: Factory): ReviewActions {
       const id = idFrom(given)
       const { requestId, options } = deliverBody.parse(input)
       const about = aboutAttempt(by, id)
-      return store.onceFor(by, { about }, `delivery:${id}:${records.replayKey(by, requestId)}`, async tx => {
-        const ready = await deliveries.prepareToDeliver(tx, by, id, options?.target)
-        return deliveries.deliver(tx, by, ready, options)
+      const scope = { about, records: [['workAttempts', id]] as const }
+      const ready = await store.forAction(by, scope, tx => deliveries.prepareToDeliver(tx, by, id, options?.target)).catch(async (error: unknown) => {
+        if (by.agent) {
+          await factory.platform.db.tx(async tx => {
+            await by.still(tx, await about(tx))
+            await store.letIn(tx, by)
+            const order = await orderOf(tx, by, id)
+            if (order) await store.askFor(tx, by, order)
+          })
+        }
+        throw error
       })
+      return store.onceFor(by, scope, `delivery:${id}:${records.replayKey(by, requestId)}`, tx => deliveries.deliver(tx, by, ready, options))
     },
     async checkPullRequest(by, given, input) {
       const id = idFrom(given)

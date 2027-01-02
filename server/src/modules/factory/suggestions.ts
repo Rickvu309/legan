@@ -318,10 +318,7 @@ export function createSuggestionSteps(factory: Factory): SuggestionSteps {
     for (const candidate of waiting) {
       seen.add(candidate)
       const suggestion = await read(tx, accountId, candidate)
-      if (!suggestion) {
-        if (ids.includes(candidate)) throw notFound()
-        continue
-      }
+      if (!suggestion) continue
       const { kind, of, made, record, tests, project } = suggestion
       if (!project) throw notFound()
       projects.add(project)

@@ -16,7 +16,7 @@ import { connect, ENDED, LOCKS, NOT_ALLOWED } from './testing/caller.ts'
 import { pullRequest, setupDeliveries } from './testing/deliveries.ts'
 import { withHandle } from './testing/handle.ts'
 import { setupPresses } from './testing/presses.ts'
-import { giveDeskTo, jobsOf, removeDesk, somebodyElse } from './testing/twoPeople.ts'
+import { factoryMember, giveDeskTo, jobsOf, removeDesk, somebodyElse } from './testing/twoPeople.ts'
 
 const MISSING = { status: 404, code: 'not_found', message: 'Nothing is here.' }
 const LATER = '2025-12-11T08:00:00.000Z'
@@ -135,7 +135,7 @@ const REFUSED: Refused[] = [
   review('nothing asked for', 'change_required', asking({ note: '' })),
   review('a proposal for something the attempt did not use', 'spec_not_used', asking({ change: ELSEWHERE })),
   review('a review while the delivery runs', 'work_order_delivering', asking(), s => s.send(s.page)),
-  review('a review after the delivery', 'work_order_delivered', asking(), delivered),
+  review('accepting again after the delivery', 'work_order_delivered', accepting(), delivered),
   review('a review of canceled work', 'work_order_canceled', accepting(), cancel),
   review('a review with the Factory off', 'factory_off', accepting(), off),
   review('a review of an attempt with a newer one', 'attempt_superseded', accepting(), async s => assert.equal((await s.press('again')).status, 200), { decision: 'changes_requested' }),
@@ -174,8 +174,8 @@ for (const [name, code, options, ready, path, body, act] of REFUSED) {
 }
 
 test('an agent delivers only from a computer of its own person, and the job is that person’s', async t => {
-  const s = await reviewing(t, {}, async () => true)
-  const colleague = somebodyElse()
+  const s = await reviewing(t)
+  const colleague = await factoryMember(s)
   const theirs = s.agentOf('one', colleague)
   await assert.rejects(s.send(theirs), { status: 409, code: 'machine_revoked' })
   assert.deepEqual([(await s.order()).stage, (await jobsOf(s, 'deliver')).length], ['accepted', 0])
@@ -583,9 +583,9 @@ test('two connections and the page decide about suggestions under one request id
   assert.deepEqual([accepted, rejected, page].map(([one]) => one?.outcome), ['accepted', 'rejected', 'accepted'])
   assert.deepEqual([page[0]?.decision, new Set([accepted, rejected, page].map(([one]) => one?.decision)).size], ['same', 3])
   assert.deepEqual([(await s.readRequirement()).title, await s.stateOf('one'), await s.stateOf('two'), await s.stateOf('three')], ['Third title', 'accepted', 'accepted', 'rejected'])
-  assert.deepEqual(s.abouts.at(-1), { factorySuggestions: ['three'], requirements: [s.requirementId] })
+  assert.deepEqual(s.abouts.at(-1), { factorySuggestions: ['three'], requirements: [s.requirementId], projects: ['portal'] })
   await s.actions.undo(s.agentOf('two'), { requestId: 'undo', decision: rejected[0]?.decision ?? '' })
-  assert.deepEqual(s.abouts.at(-1), { factorySuggestions: ['three'], requirements: [s.requirementId] })
+  assert.deepEqual(s.abouts.at(-1), { factorySuggestions: ['three'], requirements: [s.requirementId], projects: ['portal'] })
   await afterTheCommit(s, () => s.actions.undo(s.agentOf(), { requestId: 'undo', decision: 'same' }))
   assert.deepEqual([(await s.readRequirement()).title, await s.stateOf('two'), await s.stateOf('three')], ['Second title', 'open', 'open'])
   const { versions } = (await s.call<{ versions: { reason: string; by: string; agent?: object; acceptedBy?: string }[] }>(s.person, 'GET', `/factory/versions/${s.requirementId}`)).body
