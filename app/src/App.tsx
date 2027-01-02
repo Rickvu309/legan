@@ -1,5 +1,5 @@
 import { homePath } from './shell/sidebarItems.ts'
-import { hiddenPath } from './lib/available.ts'
+import { hiddenPath, mayShow, officeOpen } from './lib/available.ts'
 import { Suspense, lazy, startTransition, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useRoute, navigate, hrefTo } from './lib/router.ts'
 import { pageResolver } from './lib/routeMatch.ts'
@@ -9,6 +9,7 @@ import { useStore } from './lib/store.ts'
 import { DesignSystemProvider, OverlayHost, EmptyState, Button, Frame, Panel, toast, useDelayedPending, paintStatusBar } from './design-system/index.ts'
 import { WorkspaceFrame, HomeSidebar } from './shell/Shell.tsx'
 import { OfflineLine } from './OfflineLine.tsx'
+import { OfficeClosed } from './OfficeClosed.tsx'
 import { Boundary, PageCantShow, WholeApp, useTheme } from './Boundary.tsx'
 import { Auth } from './auth/Auth.tsx'
 import { actions } from './shell/actions.ts'
@@ -120,6 +121,8 @@ function Shown() {
   const { path, query, raw } = useRoute()
   const isAuth = path.startsWith('/auth') || path === '/login' || path === '/signup'
   const isSystem = path === '/design-system'
+  const office = useStore(officeOpen)
+  const closed = useStore(s => !mayShow(s, path))
   const title = (signedIn && productOf(path)?.title) || 'Legan'
   useLayoutEffect(() => { document.title = title }, [title])
   const hit = resolve(path)
@@ -132,9 +135,11 @@ function Shown() {
     const [p, q = ''] = under.split('?') as [string, string?]
     return { path: p, query: Object.fromEntries(new URLSearchParams(q)), hit: resolve(p) }
   }, [under])
-  const page = !signedIn || isAuth || isSystem || path === '/' || hiddenPath(path) ? null
+  const goesHome = signedIn && (isAuth || path === '/' || (!closed && hiddenPath(path)))
+  const page = !signedIn || isSystem || goesHome || closed ? null
     : { path, query, raw, hit, modal, under, underlay }
-  const { ready, failed } = usePagePacks(page ? packsOf(page.hit, page.underlay?.hit) : [], raw)
+  const inSettings = !office && !!page && !ownFrame(hit?.route) && layoutOf(hit?.route) !== 'bare'
+  const { ready, failed } = usePagePacks(page ? [...new Set([...packsOf(page.hit, page.underlay?.hit), ...(inSettings ? ['settings'] : [])])] : [], raw)
   const lastReady = useRef<typeof page>(null)
   if (page && ready) lastReady.current = page
   const shown = ready ? page : failed ? null : lastReady.current
@@ -146,8 +151,8 @@ function Shown() {
   useEffect(() => {
     if (isSystem) return
     if (!signedIn && !isAuth) navigate('/login', { replace: true })
-    if (signedIn && (isAuth || path === '/' || hiddenPath(path))) navigate(home, { replace: true })
-  }, [signedIn, isAuth, isSystem, path, home])
+    if (goesHome) navigate(home, { replace: true })
+  }, [signedIn, isAuth, isSystem, path, home, goesHome])
 
   useEffect(() => { if (signedIn) prefetchPacks() }, [signedIn])
   useEffect(() => {
@@ -164,12 +169,13 @@ function Shown() {
 
   if (isSystem) return wrap(<Suspense fallback={null}><Styleguide /></Suspense>)
   if (!signedIn) return wrap(SignIn && <SignIn />)
+  const hosts = packNames.flatMap(pack => { const Host = loadedPack(pack)?.Host; return Host ? [<Host key={pack} />] : [] })
+  if (closed && !goesHome) return wrap(<>{hosts}<OfflineLine /><OfficeClosed /></>)
   if (!page || !view) return wrap(null)
 
-  const hosts = packNames.flatMap(pack => { const Host = loadedPack(pack)?.Host; return Host ? [<Host key={pack} />] : [] })
   const area = view.hit?.route.area || 'home'
   const Component = shown && (view.hit ? componentOf(view.hit.route) : actions.NotFound || NotFound)
-  const OwnSidebar = own && actions.sidebars[own]
+  const OwnSidebar = (own || inSettings) && actions.sidebars[own ?? 'settings']
   const Modal = shown?.modal && componentOf(shown.hit!.route)
   const content = Component
     ? <Boundary at={shown?.raw ?? raw} instead={<PageCantShow />}><Component params={view.hit?.params || {}} query={view.query} path={view.path} /></Boundary>
@@ -178,7 +184,7 @@ function Shown() {
     <>
       {hosts}
       <OfflineLine />
-      {layout === 'bare' ? content : own ? <Frame sidebar={OwnSidebar && <OwnSidebar />}>{content}</Frame> : (
+      {layout === 'bare' ? content : own || inSettings ? <Frame className={own ? undefined : 's-app'} sidebar={OwnSidebar && <OwnSidebar />}>{content}</Frame> : (
         <WorkspaceFrame area={area} sidebar={layout === 'home' && <HomeSidebar />}>
           {content}
         </WorkspaceFrame>

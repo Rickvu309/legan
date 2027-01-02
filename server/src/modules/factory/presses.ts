@@ -16,7 +16,7 @@ import { LOOK_TOPIC, reviewLimitOf, reviewsWait, unmergedOf, waitOf, type LookAs
 import { isOnTheMove } from './moving.ts'
 import { readTogether, startTogether, type Together } from './pressReads.ts'
 import { idIn, notFound } from './store.ts'
-import { createSwitch, onEverSince, requireOn, switchedOnAt } from './switch.ts'
+import { createSwitch, isBuilder, onEverSince, requireOn, switchedOnAt } from './switch.ts'
 import { stopBuilds } from './unwanted.ts'
 
 const LOOK_EVERY_MS = 10_000
@@ -404,7 +404,7 @@ export function createLine(factory: WithActions & { connections: Connections }):
     const { rows } = await db.query<OpenPress>('select id, project, who, waiting, switch_rev::float8 as "switchRev", agent, asked_run as "askedRun" from factory_presses where account_id = $1 and ended_at is null order by created_at, id', [accountId])
     if (!rows.length || platform.shutdown.aborted) return
     const on = await switchedOnAt(records, accountId)
-    const known = on !== null && platform.config.factoryBuilders.has(accountId) && rows.every(row => row.switchRev === on)
+    const known = on !== null && isBuilder(platform.config, accountId) && rows.every(row => row.switchRev === on)
     const published = known ? rows : await stillOpen(accountId, rows)
     const presses = published.some(one => one.who !== accountId) ? await withAccess(accountId, published) : published
     for (const open of presses) {

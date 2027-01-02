@@ -134,6 +134,7 @@ type LaterState = {
   workspaceInvites?: boolean
   workspaceFactory?: boolean
   workspaceFactoryMembers?: boolean
+  officeClosed?: boolean
   subagentsHere?: boolean
   chatBuilds?: Record<string, readonly ChatBuild[]>
   linesUp?: boolean

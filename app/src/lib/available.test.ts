@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, relative } from 'node:path'
-import { available, factoryOn } from './available.ts'
+import { available, factoryOn, mayShow, officeOpen } from './available.ts'
 
 const src = join(import.meta.dirname, '..')
 const own = readFileSync(join(import.meta.dirname, 'available.ts'), 'utf8')
@@ -54,4 +54,19 @@ test('Factory is on for a person when the workspace switch is on and this person
     }
   }
   assert.equal(factoryOn({ settings: {} }), true)
+})
+
+const OFFICE_PAGES = ['/issues', '/issue/ADV-1', '/documents', '/document/one', '/library', '/projects', '/project/one', '/inbox', '/inbox/one', '/work', '/work/one', '/search?q=one', '/agent', '/workspace', '/views', '/view/one', '/automations', '/automation/new', '/initiatives', '/initiative/one', '/team/one', '/team/one/issues', '/reviews', '/review/one', '/bot', '/bot/email', '/settings/labels', '/settings/templates/one', '/settings/work', '/settings/connections', '/settings/project-statuses']
+const OPEN_PAGES = ['/members', '/members?invite=1', '/person/one', '/invitation/one', '/invitations', '/teams', '/settings', '/settings/teams/one', '/settings/preferences', '/settings/workspace/delete', '/settings/billing/plan', '/settings/security', '/settings/audit', '/settings/factory', '/settings/documents', '/settings/agents', '/factory', '/factory/one/documents/two', '/work-order/WO-1/review', '/requirement/REQ-1', '/router', '/router/hub/one']
+
+test('while Office is closed its pages are closed, and the account, Factory and Router stay open', () => {
+  for (const path of OFFICE_PAGES) assert.equal(mayShow({ officeClosed: true }, path), false, path)
+  for (const path of OPEN_PAGES) assert.equal(mayShow({ officeClosed: true }, path), true, path)
+})
+
+test('without a word from the server Office is open', () => {
+  for (const state of [{}, { officeClosed: false }]) {
+    assert.equal(officeOpen(state), true)
+    for (const path of [...OFFICE_PAGES, ...OPEN_PAGES]) assert.equal(mayShow(state, path), true, path)
+  }
 })

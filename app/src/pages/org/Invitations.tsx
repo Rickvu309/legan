@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Avatar, Badge, Button, Callout, copyWithToast, Crumbs, Dialog, EmptyState, Field, GroupHead, Icon, IconButton, Inline, Input, Select, SettingsCard, SettingsRow, Stack, Panel, Text, Textarea, Toggle, toast } from '../../design-system/index.ts'
 import { api, ApiError } from '../../lib/remote/index.ts'
+import { officeOpen } from '../../lib/available.ts'
 import { shownHost } from '../../lib/mode.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { getState, useStore } from '../../lib/store.ts'
@@ -42,7 +43,7 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
   }, [checkName])
   const [text, setText] = useState('')
   const [role, setRole] = useState<'Member' | 'Admin'>('Member')
-  const [factory, setFactory] = useState(false)
+  const [factory, setFactory] = useState(() => !officeOpen(getState()))
   const hasFactory = useStore(s => s.workspaceFactoryMembers === true)
   const offersFactory = hasFactory && role === 'Member'
   const [results, setResults] = useState<Results>([])

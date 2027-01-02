@@ -5,7 +5,7 @@ import { readPlaces } from '../lib/places/places.ts'
 import { createAuthApi } from '../lib/remote/auth.ts'
 import { CHOICES, factorySettings, type AppLink } from './apps.ts'
 import { keepLastApp, readLastApp } from './lastApp.ts'
-import { factoryAccess, straightTo, type Access } from './straightTo.ts'
+import { factoryAccess, isClosed, landing, type Access } from './straightTo.ts'
 import { ProductArt } from './ProductArt.tsx'
 import './choose.css'
 
@@ -16,8 +16,8 @@ type Known = ComponentProps<typeof LeavingDialog>['known']
 type SignOut = Pick<ReturnType<typeof createAuthApi>, 'signOut' | 'behind'>
 type Answer = Awaited<ReturnType<ReturnType<typeof createAuthApi>['session']>>
 type Workspace = { slug: string; name: string }
-type Session = { signIn?: string; account: { id: string; email?: string }; workspace: Workspace | null }
-type Ready = { signIn: string | undefined; account: string; email: string | undefined; workspace: Workspace; last: string | null }
+type Session = { signIn?: string; officeClosed?: true; account: { id: string; email?: string }; workspace: Workspace | null }
+type Ready = { signIn: string | undefined; account: string; email: string | undefined; workspace: Workspace; last: string | null; officeClosed: boolean }
 
 export type ChooseEnv = SignOut & {
   session: () => Promise<Answer>
@@ -89,16 +89,17 @@ function useChoose(env: ChooseEnv, apps: readonly AppLink[]) {
       if (!workspace) return env.leave('/login')
       const kept = readLastApp(account)
       const last = kept?.slug === workspace.slug ? kept.app : null
+      const officeClosed = session.officeClosed === true
       const accessSoon = Promise.race([access, new Promise<Access>(resolve => { patience = setTimeout(resolve, FACTORY_WAIT_MS, OPEN) })])
       void accessSoon.then(now => { if (live) setFactory(now) })
       if (!fromMenu && !api.notices.current().missed && !api.notices.current().words.length) {
-        const direct = straightTo(apps, last, null) ?? straightTo(apps, last, await accessSoon)
+        const direct = landing(apps, officeClosed, last, null) ?? landing(apps, officeClosed, last, await accessSoon)
         if (!live) return
         const target = direct?.href(workspace.slug)
         if (target && target !== '/' + workspace.slug) return env.leave(target)
       }
       if (workspace.slug !== env.slug()) env.show(path(workspace.slug))
-      setReady({ signIn: session.signIn, account, email: session.account.email, workspace, last })
+      setReady({ signIn: session.signIn, account, email: session.account.email, workspace, last, officeClosed })
     }
     void open().catch(() => { if (live) setFailed(true) })
     return () => {
@@ -221,12 +222,12 @@ function Failed({ again, retry }: { again: boolean; retry: () => void }) {
 }
 
 function AppLinks({ ready, apps, factory }: { ready: Ready; apps: readonly AppLink[]; factory: Access | null }) {
-  const { account, workspace: { slug }, last } = ready
+  const { account, workspace: { slug }, last, officeClosed } = ready
   const list = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
     const links = Array.from(list.current?.querySelectorAll('a') ?? [])
-    focusIfFree(links.find(link => link.dataset['app'] === last) ?? links[0])
-  }, [last, factory])
+    focusIfFree((!officeClosed && links.find(link => link.dataset['app'] === last)) || links[0])
+  }, [last, factory, officeClosed])
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.nativeEvent.isComposing) return
@@ -251,8 +252,9 @@ function AppLinks({ ready, apps, factory }: { ready: Ready; apps: readonly AppLi
   return (
     <nav ref={list} aria-label="Products" onKeyDown={onKeyDown}>
       {apps.map((app, index) => {
-        if (app.id === 'factory' && !factory?.mayUse) return null
-        const off = app.id === 'factory' && !factory?.enabled
+        if (!officeClosed && app.id === 'factory' && !factory?.mayUse) return null
+        const off = !officeClosed && app.id === 'factory' && !factory?.enabled
+        const closed = isClosed(app, officeClosed)
         const title = off ? 'Factory is off' : app.name
         const description = off
           ? factory?.mayEnable ? 'Turn it on in workspace settings' : 'Ask the Owner to turn it on in workspace settings.'
@@ -261,11 +263,12 @@ function AppLinks({ ready, apps, factory }: { ready: Ready; apps: readonly AppLi
           <>
             <ProductArt id={app.id} icon={app.icon} />
             <span className="choose-copy">
-              <span className="choose-name">{title}{app.minor && <Badge size="sm">{app.stage}</Badge>}</span>
+              <span className="choose-name">{title}{(closed || app.minor) && <Badge size="sm">{closed ? 'Private beta' : app.stage}</Badge>}</span>
               <span className="choose-description">{description}</span>
             </span>
           </>
         )
+        if (closed) return <div className="choose-option" key={app.id} role="group" aria-disabled="true" aria-label={`${app.name}, private beta, can’t be opened yet`}>{body}</div>
         if (off && !factory?.mayEnable) return <div className="choose-option" key={app.id}>{body}</div>
         const keep = () => { if (!off) keepLastApp(account, { app: app.id, slug }) }
         return (

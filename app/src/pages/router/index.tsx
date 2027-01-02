@@ -7,7 +7,7 @@ import { hrefTo, navigate } from '../../lib/router.ts'
 import { useOrder } from '../../lib/order/useOrder.ts'
 import { getState, useStore } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
-import { factoryOn } from '../../lib/available.ts'
+import { factoryOn, mayShow } from '../../lib/available.ts'
 import { useTime } from '../../lib/presentation.ts'
 import { recentText, whenText } from '../../lib/when.ts'
 import { happened, type Past } from './happened.ts'
@@ -77,8 +77,10 @@ const StopButton = ({ job }: { job: Pick<Job, 'run' | 'title'> }) => (
   }}>Stop</Button>
 )
 
+const useOpens = (to: string | null | undefined) => useStore(s => !!to && mayShow(s, to))
+
 const JobRow = ({ job }: { job: Job }) => (
-  <SettingsRow className="pc-row" label={job.to ? <a ref={watchJobLink} className="pc-link" href={hrefTo(job.to)}>{job.title}</a> : job.title} description={job.says}>
+  <SettingsRow className="pc-row" label={useOpens(job.to) && job.to ? <a ref={watchJobLink} className="pc-link" href={hrefTo(job.to)}>{job.title}</a> : job.title} description={job.says}>
     {job.stops && <StopButton job={job} />}
   </SettingsRow>
 )
@@ -104,7 +106,8 @@ function stayInList({ currentTarget }: MouseEvent<HTMLElement>) {
   })
 }
 
-const PastRow = ({ job: { run, title, state, at, says, to, stops }, time }: { job: Past; time: (text: string) => string }) => {
+const PastRow = ({ job: { run, title, state, at, says, to: path, stops }, time }: { job: Past; time: (text: string) => string }) => {
+  const to = useOpens(path) ? path : null
   const when = recentText(at) ?? time(whenText(at))
   const description = `${when.charAt(0).toUpperCase()}${when.slice(1)}. ${says}`
   const [startedWithStop] = useState(stops)
