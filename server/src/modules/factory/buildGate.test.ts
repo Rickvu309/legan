@@ -43,7 +43,7 @@ test('nothing that starts or answers a build gets around the list from inside th
   await s.press('go')
   const [run] = await s.desk.claim()
   assert.ok(run?.work)
-  await s.desk.report(run, [{ seq: 1, type: 'question', text: 'Which time zone?' }])
+  await s.desk.asks(run, 'Which time zone?')
   s.mayBuild(s.person, false)
   const { accountId } = s.person
   const refused = { status: 403, code: 'build_not_open', message: REASON }

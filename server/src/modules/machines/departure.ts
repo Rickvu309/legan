@@ -35,8 +35,8 @@ async function pair(tx: Tx, workspaces: readonly AccountId[]) {
 }
 
 async function computers(tx: Tx, person: AccountId, workspace: AccountId) {
-  return (await tx.query<{ id: MachineId; account_id: AccountId; name: string; revoked_at: Date | null }>(
-    'select id, account_id, name, revoked_at from machines_computers where coalesce(owner_id, account_id) = $1 and account_id = $2 order by id',
+  return (await tx.query<{ id: MachineId; name: string; revoked_at: Date | null; shared: boolean }>(
+    "select id, name, revoked_at, (audience <> 'person' and revoked_at is null) as shared from machines_computers where coalesce(owner_id, account_id) = $1 and account_id = $2 order by id",
     [person, workspace],
   )).rows
 }
@@ -44,7 +44,7 @@ async function computers(tx: Tx, person: AccountId, workspace: AccountId) {
 async function sharedMarks(tx: Tx, workspace: AccountId, person: AccountId, keys: readonly string[]) {
   return (await tx.query<{ key: string }>(`select distinct k.key from unnest($3::text[]) as k(key)
 join machines_accounts a on a.account_id = $1 and k.key in (a.agent || '/mark/' || (a.detected->>'mark'), a.agent || '/mark/' || (a.connected->>'mark'))
-join machines_computers c on c.id = a.machine_id and coalesce(c.owner_id, c.account_id) <> $2 order by k.key`, [workspace, person, keys])).rows.map(row => row.key)
+join machines_computers c on c.id = a.machine_id and (coalesce(c.owner_id, c.account_id) <> $2 or (c.audience <> 'person' and c.revoked_at is null)) order by k.key`, [workspace, person, keys])).rows.map(row => row.key)
 }
 
 async function lockLinks(tx: Tx, workspace: AccountId, person: AccountId) {

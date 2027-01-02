@@ -1,8 +1,8 @@
 import type {
-  Blueprint, CheckTry, Criterion, CriterionVerdict, DecideAsk, DecideResult, Feedback, FeedbackTheme, GuidanceNote, Requirement, SourceAnswer, SourcePick, SpecProposal, SpecRevisionContent, SpecRestored, SpecVersionContent, SpecVersionPage, TestCase, TestResult, TestRun, WorkAttempt, WorkAttemptContent, WorkDelivery, WorkOrder, WorkReview, WorkTargets,
+  Blueprint, PullOptions, CheckTry, Criterion, CriterionVerdict, DecideAsk, DecideResult, Feedback, FeedbackCheck, FeedbackComment, FeedbackPick, FeedbackRead, FeedbackTheme, GuidanceNote, IssueRead, Requirement, SourceAnswer, SourcePick, SpecProposal, SpecRevisionContent, SpecRestored, SpecVersionContent, SpecVersionPage, TestCase, TestResult, TestRun, WorkAttempt, WorkAttemptContent, WorkDelivery, WorkOrder, WorkReview, WorkTargets,
 } from '../../../../shared/index.ts'
 import type { Choice } from './target/target.ts'
-import type { api } from '../../lib/remote/index.ts'
+import { ApiError, type api } from '../../lib/remote/index.ts'
 
 type Request = ReturnType<typeof api>['request']
 
@@ -19,6 +19,7 @@ export type RestoreInput = { requestId: string; mark: string } & RestorePlace
 export const VERSION_CHANGED = 'This version changed since you opened it. Read it again, then restore.'
 
 export type ReviewRequest = WithRequestId & {
+  github?: FeedbackPick
   after: string | null
   decision: WorkReview['decision']
   acceptUnproved: boolean
@@ -43,7 +44,7 @@ export type PressAsk = { project: string; orders: string[]; pick: SourcePick; an
 
 export type StoppedAll = { stopped: string[]; removed: string[] }
 
-export type Access = { enabled: boolean; mayEnable?: boolean; mayBuild?: boolean; mayTest?: boolean }
+export type Access = { enabled: boolean; mayUse?: boolean; mayEnable?: boolean; mayBuild?: boolean; mayTest?: boolean }
 
 export const createCalls = (request: Request) => ({
   access: () => request<Access>('GET', '/factory'),
@@ -55,7 +56,34 @@ export const createCalls = (request: Request) => ({
     request<SpecVersionPage>('GET', `/factory/versions/${at(id)}${before === undefined ? '' : `?before=${at(before)}`}`, { signal }),
   version: async (id: string, n: number, options?: ReadOptions) => (await request<{ version: SpecVersionContent }>('GET', `/factory/versions/${at(id)}/${at(n)}`, options)).version,
   restoreSpec: async (id: string, input: RestoreInput) => (await request<{ restored: SpecRestored }>('POST', `/factory/specs/${at(id)}/restore`, { json: kept(input) })).restored,
-  createWorkOrder: async (input: WithRequestId) => (await request<{ workOrder: WorkOrder }>('POST', '/factory/work-orders', { json: kept(input) })).workOrder,
+  readIssue: async (repository: string, query: string, signal: AbortSignal) => {
+    const { id } = await request<{ id: string }>('POST', '/factory/github-issues', { json: { repository, query }, keepalive: true })
+    const deadline = AbortSignal.timeout(60_000)
+    const watching = AbortSignal.any([signal, deadline])
+    const stop = () => void request('POST', `/runs/${at(id)}/stop`, { keepalive: true }).catch(() => {})
+    if (watching.aborted) stop()
+    else watching.addEventListener('abort', stop, { once: true })
+    try {
+      while (true) {
+        watching.throwIfAborted()
+        await new Promise(resolve => setTimeout(resolve, 1000))
+        watching.throwIfAborted()
+        const { result } = await request<{ result: IssueRead | null }>('GET', `/factory/github-issues/${at(id)}`, { signal: watching })
+        if (result) return { id, result }
+      }
+    } catch (error) {
+      if (!watching.aborted) stop()
+      if (deadline.aborted) throw new Error('The computer hasn’t answered. Check that it’s online and try again.', { cause: error })
+      throw error
+    } finally {
+      watching.removeEventListener('abort', stop)
+    }
+  },
+  createWorkOrder: async (input: WithRequestId) => {
+    const { workOrder } = await request<{ workOrder: WorkOrder }>('POST', '/factory/work-orders', { json: kept(input) })
+    if (input['issueRun'] && !workOrder.githubIssue) throw new ApiError({ code: 'issue_missing', status: 409, message: `${workOrder.key} was created without the GitHub issue. Update the Legan server before trying again.` })
+    return workOrder
+  },
   changeWorkOrder: async (id: string, change: 'ready' | 'draft' | 'cancel' | 'reopen', input: WithRequestId) => (await request<{ workOrder: WorkOrder }>('POST', `/factory/work-orders/${at(id)}/${change}`, { json: kept(input) })).workOrder,
   moveWorkOrder: async (id: string, input: WithRequestId & { revision: number, blueprint?: string, criteria?: Criterion[] }) => (await request<{ workOrder: WorkOrder }>('POST', `/factory/work-orders/${at(id)}/pins`, { json: kept(input) })).workOrder,
   linkWorkOrder: async (id: string, input: WithRequestId & { parent?: string | null, blockedBy?: readonly string[] }) => (await request<{ workOrder: WorkOrder }>('POST', `/factory/work-orders/${at(id)}/links`, { json: kept(input) })).workOrder,
@@ -71,19 +99,25 @@ export const createCalls = (request: Request) => ({
     return (made.requirement ?? made.workOrder)!
   },
   createTheme: async (input: WithRequestId) => (await request<{ theme: FeedbackTheme }>('POST', '/factory/themes', { json: kept(input) })).theme,
+  readGithub: async (id: string, input: WithRequestId) => (await request<{ run: string }>('POST', `/factory/attempts/${at(id)}/github`, { json: kept(input) })).run,
+  stopGithub: async (run: string) => { await request('POST', `/runs/${at(run)}/stop`) },
+  githubRead: (id: string, run: string) => request<FeedbackRead>('GET', `/factory/attempts/${at(id)}/github/${at(run)}`),
+  githubGiven: async (id: string) => (await request<{ items: (FeedbackComment | FeedbackCheck)[] }>('GET', `/factory/attempts/${at(id)}/github`)).items,
   reviewAttempt: async (id: string, input: ReviewRequest) => (await request<{ review: WorkReview }>('POST', `/factory/attempts/${at(id)}/review`, { json: kept(input) })).review,
   decideProposal: async (id: string, decision: 'accept' | 'dismiss', input: WithRequestId & { mark?: string }) => (await request<{ proposal: SpecProposal }>('POST', `/factory/proposals/${at(id)}/${decision}`, { json: kept(input) })).proposal,
   decideSuggestions: async (input: { requestId: string; decision: 'accept' | 'reject'; items: DecideAsk[] }) => (await request<{ results: DecideResult[] }>('POST', '/factory/suggestions/decide', { json: kept(input) })).results,
   undoSuggestions: async (input: { requestId: string; decision: string }): Promise<void> => { await request('POST', '/factory/suggestions/undo', { json: kept(input) }) },
   decideGuidance: async (id: string, decision: 'keep' | 'dismiss', input: WithRequestId) => (await request<{ note: GuidanceNote }>('POST', `/factory/guidance/${at(id)}/${decision}`, { json: kept(input) })).note,
-  startAttempt: async (id: string, input: WithRequestId & { machine: string, account: string, model: string | null, pick?: SourcePick, answer?: string, anyway?: true }) => (await request<{ attempt: WorkAttempt }>('POST', `/factory/work-orders/${at(id)}/attempts`, { json: kept(input) })).attempt,
+  startAttempt: async (id: string, input: WithRequestId & { machine: string, account: string, model: string | null, pick?: SourcePick, answer?: string, anyway?: true, resolve?: true, from?: 'unfinished' | 'default_branch' }) => (await request<{ attempt: WorkAttempt }>('POST', `/factory/work-orders/${at(id)}/attempts`, { json: kept(input) })).attempt,
+  moveAttempt: async (id: string, input: WithRequestId & { machine: string, account: string, model: string | null, pick?: SourcePick, withoutCode?: true }) => (await request<{ attempt: WorkAttempt }>('POST', `/factory/attempts/${at(id)}/move`, { json: kept(input) })).attempt,
+  moveFresh: async (id: string, input: WithRequestId) => (await request<{ attempt: WorkAttempt }>('POST', `/factory/attempts/${at(id)}/move/fresh`, { json: kept(input) })).attempt,
   press: async (input: WithRequestId & PressAsk) => (await request<{ press: Pressed }>('POST', '/factory/presses', { json: kept(input) })).press,
   stopAll: (project: string, input: WithRequestId) => request<StoppedAll>('POST', `/factory/projects/${at(project)}/stop-all`, { json: kept(input) }),
   leaveLine: async (id: string, input: WithRequestId) => (await request<{ workOrder: WorkOrder }>('POST', `/factory/work-orders/${at(id)}/leave-line`, { json: kept(input) })).workOrder,
   goOn: async (hold: string, input: WithRequestId) => { await request('POST', `/factory/holds/${at(hold)}/go-on`, { json: kept(input) }) },
   attempt: async (id: string, options?: ReadOptions) => (await request<{ attempt: WorkAttemptContent }>('GET', `/factory/attempts/${at(id)}`, options)).attempt,
   pullRequestText: async (attemptId: string, options?: ReadOptions) => (await request<{ pullRequest: { title: string; body: string; branch: string; head: string; redacted: boolean; checkedAt?: string | null } }>('GET', `/factory/attempts/${at(attemptId)}/pull-request`, options)).pullRequest,
-  deliverAttempt: async (attemptId: string, input: WithRequestId) => (await request<{ delivery: WorkDelivery }>('POST', `/factory/attempts/${at(attemptId)}/deliver`, { json: kept(input) })).delivery,
+  deliverAttempt: async (attemptId: string, input: WithRequestId & { options?: PullOptions }) => (await request<{ delivery: WorkDelivery }>('POST', `/factory/attempts/${at(attemptId)}/deliver`, { json: kept(input) })).delivery,
   refreshDelivery: async (deliveryId: string, input: WithRequestId) => (await request<{ run: string }>('POST', `/factory/deliveries/${at(deliveryId)}/refresh`, { json: kept(input) })).run,
   usualTarget: async (repository: string | null, sessionId: string | null = null): Promise<Choice | null> => {
     const { chosen, refused } = await request<SourceAnswer>('POST', '/runs/resolve', { json: { kind: 'build', repository, sessionId } })

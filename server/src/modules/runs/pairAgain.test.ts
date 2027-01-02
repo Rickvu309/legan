@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { AccountId, MachineId, Tx } from '../../platform/index.ts'
 import { computerLocks, isHeld } from '../machines/testing/locks.ts'
 import { LOCK_ORDER } from './testing/locks.ts'
-import { bench, MARK, account, REPO, SHARED, type Paired } from './testing/router.ts'
+import { bench, joinedFactory, MARK, account, REPO, SHARED, type Paired } from './testing/router.ts'
 import { newAccount, setup } from './testing/setup.ts'
 
 test('a job that waits for a paused computer still waits after it is paired again, until the person resumes it', async () => {
@@ -200,7 +200,7 @@ test('work of a colleague from a page that was opened before their computer was 
   const s = await bench()
   const { accountId } = s.person
   await s.computer('Desk')
-  const colleague = newAccount()
+  const colleague = await joinedFactory(s)
   const first = await s.computer('Theirs', undefined, undefined, colleague)
   const again = await pairAgain(s, first, colleague)
   await s.poll(again, [account('claude', MARK)])

@@ -67,6 +67,7 @@ export const GRAMMAR = [
   ['in <role> <name>: <step>', 'run a click, find, find-no, fill, value, mark, point or arrow step inside that region only, such as in complementary Agent: click button Reply'],
   ['see <text>', 'wait until the page text holds it'],
   ['see-later <text>', 'the same, with a reload every ten seconds for up to a minute, for a page that asks once for what a computer reports later'],
+  ['see-within <seconds> <text>', 'the same as see, but wait up to that many seconds, from 1 to 60, for a time that the product itself promises'],
   ['see-once <text>', 'wait until the page text holds it exactly once'],
   ['see-after <earlier> = <words>', 'wait until the page text holds the words, in any letter case, after the last place where it holds the earlier text, as an answer below its question'],
   ['see-no <text>', 'wait until the page text no longer holds it; see no <text> is the same'],
@@ -77,6 +78,12 @@ export const GRAMMAR = [
   ['drawn', 'wait until the main region shows content, and fail on the app\'s not-found page or on any uncaught error or console error since the page loaded'],
   ['server-refuses {link}', 'wait until the server answers 404 when this browser asks for the workspace of {link} by its id; a server step on a page of that workspace comes earlier in the drive, while the person could still read it'],
   ['invitations-open', 'this stack lets people invite others to their workspace; journeys.mjs, drive --base and a remote drive start such a stack for steps that hold this one, and stack up takes --invitations'],
+  ['subagents-on', 'on this stack a chat may start sub-agents, and both computers have a stand-in Codex; journeys.mjs, drive --base and a remote drive start such a stack for steps that hold this one, and stack up takes --on subagents'],
+  ['shared-on', 'on this stack workspaces may use AI addresses, the sandbox of shared computers starts on this computer, and the connected computer holds a local model for Claude Code and starts again, so it may be shared; run it after connect-computer; it sets the sandbox up first where LEGAN_CHECK_SUDO is 1; stack up takes --on addresses'],
+  ['messages-now-on', 'on this stack a message that a person writes while an agent works goes to that agent at once; stacks start as for subagents-on, and stack up takes --on messages-now'],
+  ['grok-on', 'on this stack Grok Build is open and the second computer has a stand-in Grok Build; it runs only in the real sandbox of this computer, so the step fails where that does not start, and sets it up first where LEGAN_CHECK_SUDO is 1; stacks start as for subagents-on, and stack up takes --on grok'],
+  ['woken', 'wait until the chat that last started sub-agents with {stand-in:team:all} or {stand-in:team:lost} had its next turn, and print the time from its call to the start of each sub-agent and from the end of the last one to the start of that turn'],
+  ['every-pair-talks', 'on a stack with subagents-on and grok-on, for each AI in AGENTS of the runner: a chat of it is told two things, and then a chat of each AI, also the same one, asks it two questions and has both answers in its own answer; beside them one chat asks a question that is answered only after its call has ended, and goes on by itself with the answer; fail with the first that has not'],
   ['wait run settled', 'wait until a run made since the drive began or the last wait run settled, or one whose state changed since then, is done, failed, stopped, lost or waiting for an answer; fail when no step started one'],
   ['wait run settled <state>', 'the same, and fail when that run ended in another state; <state> is done, failed, stopped, lost or waiting_input'],
   ['agent-started with model <model> [and file <name>]', "on the local stack, read how the newest agent since the drive began was started: the --model it got and the files in its folder"],
@@ -96,12 +103,16 @@ export const GRAMMAR = [
   ['stop-computer', 'kill the runner and its agent at once, as when a computer is lost mid-run; on a live site without connect-computer it acts on the one throwaway runner paired to the account'],
   ['start-computer', 'start that same runner again, as when the lost computer comes back'],
   ['same-computer', 'the computer from connect-computer still runs in the same process, with the same saved server address and identity, so nobody connected it again'],
+  ['agent-reads', 'tell an agent that works until told, from {stand-in:until-told}, to read the messages that went to it while it works; it says “I read:” and each of them'],
+  ['delete-chat', 'delete the chat on this page from another device of the signed-in person, which ends its work; the pages of Legan have no button for it'],
   ['agent-finish', 'tell an agent that works until told, from {stand-in:until-told}, to finish; in a chat it has written the first half of its answer by then'],
   ['connect-second-computer [name]', 'pair a second computer with the code in the open Add computer dialog; it has its own Claude Code sign-in, and no repository until repository add there'],
-  ['second-computer stop|start|proxy-on|proxy-off|sign-in|hub-on|hub-off', 'kill the second computer, start it again, or run legan proxy on, legan proxy off, legan account login claude, legan hub on or legan hub off on it; hub-on also adds a stand-in provider with a made-up key; the stack needs --on hub'],
+  ['second-computer stop|start|proxy-on|proxy-off|sign-in|hub-on|hub-off|lose', 'kill the second computer, start it again, lose it (kill it and its agents at once, when the server has the answer of each agent that had ended there), or run legan proxy on, legan proxy off, legan account login claude, legan hub on or legan hub off on it; hub-on also adds a stand-in provider with a made-up key; the stack needs --on hub'],
   ['hub-key-hidden', "check that the stand-in provider was asked with its made-up key, and that the key is in no log of the stack and not on the page"],
   ['hub-asked <n>', 'wait until the stand-in provider behind the hub has answered at least that many requests since the stack started, and the hub has saved their count'],
   ['agents-ran <n> here, <n> there', 'wait until the coding stand-in was started exactly that many times on the connected computer and on the second one, since the first page of this drive'],
+  ['silence-over', 'let the minute be over now that the server waits for a sign of life from the second computer, after second-computer lose, so the server says it lost contact; a chat with sub-agents waits another minute by itself'],
+  ['agents-working <n> here, <n> there', 'wait until exactly that many stand-ins run at this moment on the connected computer and on the second one'],
   ['jobs-started <n> here, <n> there', 'the same count for every job of the stand-in: chats, work on issues, tools and builds'],
   ['pull-requests <n> [with <words>]', 'wait until GitHub holds exactly that many pull requests, and one of them has the words in its title or text'],
   ['stand-in <tool> <mode> [there]', `change what a stand-in on the connected computer, or there on the second one, answers from now on: ${Object.entries(TOOLS).map(([tool, modes]) => `${tool} ${Object.keys(modes).join('|')}`).join(', ')}`],
@@ -121,7 +132,7 @@ export const GRAMMAR = [
   ['note <line>', 'add a line to proof.md'],
 ]
 
-export const LOCAL_ONLY = ['sign-in', 'invitations-open', 'move', 'sign-in-here', 'may-build', 'mail-later', 'mail-link', 'telegram-link', 'same-computer', 'agent-finish', 'asks-first', 'unsent', 'workspace-copy', 'copy-number', 'snapshot-unchanged', 'session-expires', 'kept-page', 'connect-grok-computer', 'connect-second-computer', 'second-computer', 'hub-asked', 'hub-key-hidden', 'agents-ran', 'jobs-started', 'pull-requests', 'stand-in', 'remote', 'repository', 'server-down', 'server-up', 'telegram-start', 'telegram', 'telegram-reply', 'email', 'email-forward', 'email-automatic', 'email-reply', 'mail-sent', 'telegram-sent']
+export const LOCAL_ONLY = ['sign-in', 'invitations-open', 'subagents-on', 'grok-on', 'shared-on', 'messages-now-on', 'woken', 'every-pair-talks', 'silence-over', 'agents-working', 'move', 'sign-in-here', 'may-build', 'mail-later', 'mail-link', 'telegram-link', 'same-computer', 'agent-finish', 'agent-reads', 'delete-chat', 'asks-first', 'unsent', 'workspace-copy', 'copy-number', 'snapshot-unchanged', 'session-expires', 'kept-page', 'connect-grok-computer', 'connect-second-computer', 'second-computer', 'hub-asked', 'hub-key-hidden', 'agents-ran', 'jobs-started', 'pull-requests', 'stand-in', 'remote', 'repository', 'server-down', 'server-up', 'telegram-start', 'telegram', 'telegram-reply', 'email', 'email-forward', 'email-automatic', 'email-reply', 'mail-sent', 'telegram-sent']
 
 const STAND_IN_SLOT = /\{stand-in:([a-z-]+(?::[a-z]+(?:,[a-z]+)*)?)\} ?/g
 const ONLY = /^(?:\{(?:real|stand-in|live|local)\} )+/
@@ -259,6 +270,8 @@ const PARSERS = {
   'telegram-link': linkAt('telegram-link'),
   'same-computer': bare('same-computer'),
   'agent-finish': bare('agent-finish'),
+  'agent-reads': bare('agent-reads'),
+  'delete-chat': bare('delete-chat'),
   reload: () => ({}),
   width: rest => {
     const found = /^(\d+)(px)?$/.exec(rest)
@@ -339,6 +352,11 @@ const PARSERS = {
     return text.startsWith('no ') ? { verb: 'see-no', text: text.slice(3).trim() } : { text }
   },
   'see-later': rest => ({ text: needs('see-later', rest, 'see-later <text>') }),
+  'see-within': rest => {
+    const [, seconds, text] = /^(\d+) (.+)$/.exec(rest) ?? []
+    if (!(seconds >= 1 && seconds <= 60)) refuse(`"see-within ${rest}" reads as see-within <seconds> <text>, such as see-within 15 Done, with 1 to 60 seconds`)
+    return { seconds: Number(seconds), text }
+  },
   'see-once': rest => ({ text: needs('see-once', rest, 'see-once <text>') }),
   'see-after': rest => {
     const found = /^(.+?) = (.+)$/.exec(rest)
@@ -362,6 +380,13 @@ const PARSERS = {
     return {}
   },
   'invitations-open': () => ({}),
+  'subagents-on': () => ({}),
+  'grok-on': () => ({}),
+  'messages-now-on': () => ({}),
+  'shared-on': () => ({}),
+  woken: () => ({}),
+  'every-pair-talks': () => ({}),
+  'silence-over': () => ({}),
   wait: rest => {
     if (rest === 'run settled') return { verb: 'wait-run' }
     const ended = /^run settled (done|failed|stopped|lost|waiting_input)$/.exec(rest)
@@ -425,7 +450,7 @@ const PARSERS = {
   },
   'connect-second-computer': rest => ({ name: rest || 'Second computer' }),
   'second-computer': rest => {
-    if (!['stop', 'start', 'proxy-on', 'proxy-off', 'sign-in', 'hub-on', 'hub-off'].includes(rest)) refuse(`"second-computer ${rest}" reads as second-computer stop, start, proxy-on, proxy-off, sign-in, hub-on or hub-off`)
+    if (!['stop', 'start', 'proxy-on', 'proxy-off', 'sign-in', 'hub-on', 'hub-off', 'lose'].includes(rest)) refuse(`"second-computer ${rest}" reads as second-computer stop, start, proxy-on, proxy-off, sign-in, hub-on, hub-off or lose`)
     return { action: rest }
   },
   'hub-key-hidden': () => ({}),
@@ -434,6 +459,7 @@ const PARSERS = {
     return { n: Number(rest) }
   },
   'agents-ran': rest => startsIn('agents-ran', rest),
+  'agents-working': rest => startsIn('agents-working', rest),
   'jobs-started': rest => startsIn('jobs-started', rest),
   'pull-requests': rest => {
     const found = /^(\d+)(?: with (.+))?$/.exec(rest)
@@ -495,7 +521,9 @@ export function parseSteps(texts) {
 
 const holds = (steps, ...verbs) => steps.some(step => verbs.includes(step.verb))
 
-export const stackNeeds = steps => ({ twoAddresses: holds(steps, 'move', 'snapshot-unchanged'), invitations: holds(steps, 'invitations-open') })
+const switchesFor = steps => [...['subagents', 'grok', 'messages-now'].filter(name => holds(steps, `${name}-on`)), ...(holds(steps, 'shared-on') ? ['addresses'] : [])]
+
+export const stackNeeds = steps => ({ twoAddresses: holds(steps, 'move', 'snapshot-unchanged'), invitations: holds(steps, 'invitations-open'), ...(switchesFor(steps).length && { switches: switchesFor(steps) }) })
 
 export const readSteps = file => readFileSync(file, 'utf8').split('\n').map(l => l.trim()).filter(Boolean)
 

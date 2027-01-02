@@ -7,7 +7,7 @@ import { setStarter } from '../runs/testing/kept.ts'
 import { HEAD, REPO, setupBuilds } from './testing/builds.ts'
 import { setupDeliveries } from './testing/deliveries.ts'
 import { setupPresses } from './testing/presses.ts'
-import { everythingOf, giveDeskTo, jobsOf, removeDesk, saidBy, setupBuilt, somebodyElse, theirsAndGone } from './testing/twoPeople.ts'
+import { everythingOf, factoryMember, giveDeskTo, jobsOf, removeDesk, saidBy, setupBuilt, somebodyElse, theirsAndGone } from './testing/twoPeople.ts'
 
 type Action = WorkSpec['action']
 type Answer = { status: number; body: object }
@@ -34,7 +34,7 @@ async function setupAsked() {
   assert.equal((await s.press('asked')).status, 200)
   const [build] = await s.desk.claim()
   assert.ok(build)
-  assert.equal(await s.desk.report(build, [{ seq: 1, type: 'question', text: 'Which mail?' }]), 200)
+  await s.desk.asks(build, 'Which mail?')
   return { ...s, build }
 }
 
@@ -119,12 +119,12 @@ for (const [name, { action, make, ask, prefix }] of Object.entries(WAYS)) {
     const s = await make()
     const workspace = s.person.accountId
     const request = 'same-request'
-    await s.parts.store.once(workspace, prefix(s) + request, async () => ({ id: 'old-answer', target: { agent: 'claude' } }))
+    await s.parts.store.once(workspace, prefix(s) + request, async () => ({ id: 'old-answer', target: { agent: 'claude' }, ...(action === 'checks' && { machine: s.desk.machineId }) }))
     const first = await ask(s, request)
     assert.equal(first.status, 200)
     assert.match(JSON.stringify(first.body), /old-answer/)
     const before = (await jobsOf(s, action)).length
-    person = somebodyElse()
+    person = await factoryMember(s)
     await giveDeskTo(s, person)
     const second = await ask(s, request)
     assert.equal(second.status, 200, JSON.stringify(second.body))
@@ -132,6 +132,7 @@ for (const [name, { action, make, ask, prefix }] of Object.entries(WAYS)) {
     assert.deepEqual(await ask(s, request), second)
     assert.deepEqual((await jobsOf(s, action)).slice(before).map(job => job.person), [person])
     person = undefined
+    await giveDeskTo(s, null)
     assert.deepEqual(await ask(s, request), first)
   })
 }
@@ -182,7 +183,7 @@ for (const name of HANDED) {
 
   test(`${name}: a job that Legan sends again after its computer was lost keeps its starter`, async () => {
     const { s, last, id } = await waiting()
-    const colleague = somebodyElse()
+    const colleague = await factoryMember(s)
     await giveDeskTo(s, colleague)
     await setStarter(s.platform.db, s.person.accountId, colleague)
     for (let i = 0; i < 2; i++) {
@@ -207,7 +208,7 @@ for (const name of ['the online checks of a build', 'a delivery', 'a check of th
   test(`${name}: without a person of its own it counts as the starter’s of the attempt’s build`, async () => {
     const s = await make()
     assert.equal((await ask(s)).status, 200)
-    const colleague = somebodyElse()
+    const colleague = await factoryMember(s)
     await giveDeskTo(s, colleague)
     await setStarter(s.platform.db, s.person.accountId, colleague, { build: true })
     const id = (await jobsOf(s, action)).at(-1)!.id
@@ -228,7 +229,7 @@ for (const name of ['the online checks of a build', 'a delivery', 'a check of th
   test(`${name}: a job for which no starter is known writes one line in the log`, async () => {
     const s = await make()
     assert.equal((await ask(s)).status, 200)
-    await giveDeskTo(s, somebodyElse())
+    await giveDeskTo(s, await factoryMember(s))
     await setStarter(s.platform.db, s.person.accountId, null)
     const id = (await jobsOf(s, action)).at(-1)!.id
     assert.deepEqual((await s.desk.claim()).map(run => run.id), [id])
@@ -286,7 +287,7 @@ test('a job that waits for the person’s own computer names it when that one is
 test('a colleague’s job goes to the colleague’s own computer, and never to the first person’s', async () => {
   const s = await setupBuilds()
   const laptop = await s.computer(s.person, 'Laptop')
-  const colleague = somebodyElse()
+  const colleague = await factoryMember(s)
   await giveDeskTo(s, colleague, laptop.machineId)
   const start = (machineId: typeof laptop.machineId, sessionId: string) => s.settle(s.runs.start(s.person.accountId, {
     sessionId, message: 'Try the checks', machineId, startedBy: colleague,
@@ -343,7 +344,7 @@ for (const kind of ['timer', 'comparison'] as const) {
 
   test(`${name} belongs to the person who started the build, and goes to that person’s computer`, async () => {
     const s = await setupLook(kind)
-    const colleague = somebodyElse()
+    const colleague = await factoryMember(s)
     await giveDeskTo(s, colleague)
     await s.builtBy(colleague)
     await s.look()
@@ -356,7 +357,7 @@ for (const kind of ['timer', 'comparison'] as const) {
 test('a comparison leaves out a result whose build somebody else started', async () => {
   const s = await setupPresses()
   const [mine = '', theirs = ''] = await s.review(2)
-  await setStarter(s.platform.db, s.person.accountId, somebodyElse(), { build: true, order: theirs })
+  await setStarter(s.platform.db, s.person.accountId, await factoryMember(s), { build: true, order: theirs })
   await s.see(await s.open(), 'merged')
   await s.desk.claim()
   await s.askGitHub()
@@ -375,7 +376,7 @@ async function setupLine() {
 
 test('an order that starts from the line belongs to the person who pressed, and goes to that person’s computer', async () => {
   const s = await setupLine()
-  const colleague = somebodyElse()
+  const colleague = await factoryMember(s)
   await giveDeskTo(s, colleague, s.laptop.machineId)
   await s.platform.db.query('update factory_presses set who = $2 where account_id = $1', [s.person.accountId, colleague])
   await s.merge()

@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import fsp from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
@@ -194,8 +194,26 @@ test('a permission works once, for one commit of one repository, and the compute
 test('a commit that is gone, or was never a build, is not sent', async t => {
   const desk = await desks(t)
   const own = build(desk.laptop, { 'a.txt': 'a\n' }, { branch: 'mine' })
-  await leavesNothing(desk, () => desk.get('f'.repeat(40)), refused('commit_missing', /no longer on the computer/))
-  await leavesNothing(desk, () => desk.get(own), refused('commit_missing', /no longer on the computer/))
+  await leavesNothing(desk, () => desk.get('f'.repeat(40)), refused('commit_gone', /no longer on the computer/))
+  await leavesNothing(desk, () => desk.get(own), refused('commit_gone', /no longer on the computer/))
+})
+
+test('a repository that isn’t added now, or that Git can’t read, never makes the code count as gone', async t => {
+  const desk = await desks(t)
+  const head = build(desk.laptop, { 'a.txt': 'a\n' })
+  const { readRepos } = desk.home
+  const away = `${desk.laptop}-away`
+  const unread = refused('repo_missing', /couldn’t read its folder/)
+  desk.home.readRepos = () => []
+  await leavesNothing(desk, () => desk.get(head), unread)
+  desk.home.readRepos = readRepos
+  renameSync(desk.laptop, away)
+  await leavesNothing(desk, () => desk.get(head), unread)
+  mkdirSync(desk.laptop)
+  await leavesNothing(desk, () => desk.get(head), unread)
+  rmdirSync(desk.laptop)
+  renameSync(away, desk.laptop)
+  await desk.get(head)
 })
 
 test('a commit that holds a saved key stays where it is, and a key the default branch already has stops nothing', async t => {
@@ -511,12 +529,12 @@ test('a repository that Git opens for the person works on both sides, and one th
   const back = gitInstead(t, desk.dir, real => `export GIT_TEST_ASSUME_DIFFERENT_OWNER=1 GIT_CONFIG_NOSYSTEM=1\nexec '${real}' "$@"`)
   t.after(() => { process.env.HOME = HOME; if (XDG_CONFIG_HOME !== undefined) process.env.XDG_CONFIG_HOME = XDG_CONFIG_HOME })
   const allow = (...folders) => writeFileSync(join(home, '.gitconfig'), folders.map(folder => `[safe]\n\tdirectory = ${folder}\n`).join(''))
-  for (const [index, folders] of [[], [desk.laptop], [desk.desktop]].entries()) {
+  for (const [index, [folders, reason]] of [[[], 'repo_missing'], [[desk.laptop], 'proxy_cut'], [[desk.desktop], 'repo_missing']].entries()) {
     const tip = desk.first
     process.env.HOME = home
     delete process.env.XDG_CONFIG_HOME
     allow(...folders)
-    await assert.rejects(desk.get(head, { grant: grantOf(String(index)), tip }), error => ['commit_missing', 'proxy_cut'].includes(error.reason))
+    await assert.rejects(desk.get(head, { grant: grantOf(String(index)), tip }), refused(reason))
     assert.deepEqual(readdirSync(desk.temp), [])
   }
   allow(desk.laptop, desk.desktop)

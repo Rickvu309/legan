@@ -1,10 +1,10 @@
+import { fixtureMember, membersFor } from '../identity/testing/members.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { AGENTS as LIST } from '../../platform/agents/agentList.ts'
 import { HttpError, loadConfig, type AccountId } from '../../platform/index.ts'
 import { TEST_SITE_ORIGIN } from '../../platform/testing/index.ts'
 import { testSignIn, type TestSignIn } from '../identity/index.ts'
-import { membersFor } from '../identity/testing/members.ts'
 import type { MutationResult } from '../workspace/index.ts'
 import { agentsStored, asGrok, beatWithGrok, choosing, GROK, grokAccount, grokBench, WITH_GROK } from './testing/grok.ts'
 import { account, AGENTS, MARK } from './testing/router.ts'
@@ -78,20 +78,22 @@ test('a sign-in, an address and a default saved while Grok Build was open are st
   assert.deepEqual(await kept(), before)
 })
 
-test('a guest works with Grok Build in a workspace it is open to, and not in their own that is closed', async () => {
+test('a member uses Grok Build in a workspace that has opened it', async () => {
   const s = await grokBench()
   const host = s.person.accountId
-  const { accountId: guest } = await testSignIn(s.app, s.platform)
+  const { accountId: member } = await testSignIn(s.app, s.platform)
   listing(s, host)
-  const there = await s.pair(host, 'Laptop there', undefined, guest)
-  const own = await s.pair(guest, 'Laptop')
+  await membersFor(s.platform.db, host).allowSeveral()
+  await fixtureMember(s.platform.db, host, member)
+  const there = await s.pair(host, 'Laptop there', undefined, member)
+  const own = await s.pair(member, 'Laptop')
   for (const on of [there, own]) assert.deepEqual(await beatWithGrok(s, on), [])
   const shown = async (workspace: AccountId) => (await s.machines.list(workspace)).map(({ agents }) => agents.some(({ id }) => id === GROK))
-  assert.deepEqual([await shown(host), await shown(guest)], [[true], [false]])
+  assert.deepEqual([await shown(host), await shown(member)], [[true], [false]])
 
-  await assert.rejects(sending(s, guest, guest), closed)
+  await assert.rejects(sending(s, member, member), closed)
   assert.deepEqual(await agentsStored(s.platform.db), [])
-  const { id } = await sending(s, host, guest)
+  const { id } = await sending(s, host, member)
   assert.deepEqual(await beatWithGrok(s, own), [])
   assert.deepEqual((await beatWithGrok(s, there)).map(run => [run.id, run.agent]), [[id, GROK]])
 })

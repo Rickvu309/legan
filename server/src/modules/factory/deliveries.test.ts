@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Computer, PullRequest, WorkDelivery, WorkEvidence, WorkReview } from '../../../../shared/index.ts'
+import type { Computer, PullRequest, WorkAttempt, WorkDelivery, WorkEvidence, WorkReview } from '../../../../shared/index.ts'
 import { belongs, outcomeOf } from './deliveries.ts'
 import { gapsOf } from './gaps.ts'
 import { HEAD, REPO, evidence, setupBuilds } from './testing/builds.ts'
@@ -14,7 +14,7 @@ test('an accepted attempt is delivered once GitHub’s pull request comes back, 
   assert.equal((await t.order()).stage, 'accepted')
   const preview = await t.preview()
   const { status, body } = await t.deliver('d1')
-  assert.deepEqual([status, body.delivery.state, body.delivery.n, (await t.order()).stage], [200, 'queued', 1, 'delivering'])
+  assert.deepEqual([status, body.delivery.state, body.delivery.n, body.delivery.project, (await t.order()).stage], [200, 'queued', 1, 'portal', 'delivering'])
   const run = await t.claimed()
   assert.deepEqual(run.work, {
     action: 'deliver', order: t.id, key: 'WO-1', attempt: 1, repository: REPO, branch: 'legan/wo-1-attempt-1', base: BASE, head: HEAD, title: preview.title, body: preview.body, pullRequest: null,
@@ -289,6 +289,23 @@ test('a pull request closed without a merge is a stage of its own, and Check Git
   assert.equal((await t.order()).stage, 'delivered')
 })
 
+test('a closed work order can be reviewed, and building again opens a new pull request', async () => {
+  const t = await setupDeliveries()
+  const { id } = await t.deliverAs('d1')
+  await t.refresh(id, 'r1')
+  await t.desk.report(await t.claimed(), closedRow())
+  assert.equal((await t.order()).stage, 'closed')
+  const asked = await t.settle(t.call(t.person, 'POST', `/factory/attempts/${t.attemptId}/review`, { requestId: 'ask-closed', after: 'review-1', decision: 'changes_requested', changesShown: true, note: 'One more.' }))
+  assert.equal(asked.status, 200, asked.body.error?.code)
+  assert.equal((await t.order()).stage, 'closed')
+  const pressed = await t.press('rebuild-closed')
+  assert.equal(pressed.status, 200, pressed.body.error?.code)
+  const spec = await t.claimed()
+  assert.equal(spec.work?.action === 'build' && spec.work.onto, undefined)
+  const stored = (await t.saved('workAttempts', `${t.id}:2`)) as WorkAttempt
+  assert.equal(stored.onto, undefined)
+})
+
 test('work whose pull request was closed can be built again, with a branch and a pull request of its own', async () => {
   const t = await setupDeliveries()
   const { id } = await t.deliverAs('d1')
@@ -433,4 +450,48 @@ test('a check added after the build is not denied in the pull request', async ()
   assert.equal(status, 200)
   assert.match(body.pullRequest.body, /## Accepted without proof\n\n- No check ran in this build\./)
   assert.match(body.pullRequest.body, /## Checks\n\nNo check ran in this build\./)
+})
+
+test('delivery validates options, holds older runners and remembers a refused reviewer across checks', async () => {
+  const t = await setupDeliveries()
+  for (const options of [{ draft: false }, { target: '--help' }, { target: 'main..next' }, { target: 'release:tag' }, { reviewers: ['-f'] }, { reviewers: ['a,b'] }, { reviewers: ['a', 'A'] }, { reviewers: ['a'.repeat(40)] }]) {
+    assert.equal((await t.deliver('invalid', options)).status, 400)
+  }
+  assert.equal((await t.order()).stage, 'accepted')
+  const options = { draft: true, target: 'release/next', reviewers: ['sam', 'lee'] }
+  const { body } = await t.deliver('send', options)
+  assert.deepEqual(body.delivery.options, options)
+  assert.deepEqual(await t.desk.claim([], { version: '0.2.200' }), [])
+  const run = await t.claimed()
+  assert.ok(run.work?.action === 'deliver')
+  assert.deepEqual(run.work.options, options)
+  const pull = { target: options.target, otherBranch: true, draft: true } as const
+  await t.desk.report(run, done({ ...pull, unasked: ['lee'], unconfirmed: ['sam'], targetChanged: true }))
+  assert.equal((await t.delivery())?.state, 'delivered')
+  await t.refresh(body.delivery.id, 'read')
+  await t.desk.report(await t.claimed(), done({ ...pull, state: 'merged' }))
+  const seen = (await t.delivery())?.pullRequest
+  assert.deepEqual([seen?.unconfirmed, seen?.targetChanged], [['sam'], true])
+  assert.deepEqual([seen?.target, seen?.otherBranch, seen?.unasked], [options.target, true, ['lee']])
+})
+
+test('a known target needs a current runner on refresh and cannot be inferred after a merge', async () => {
+  const t = await setupDeliveries()
+  const { body } = await t.deliver('send')
+  await t.desk.report(await t.claimed(), done({ target: 'main' }))
+  await t.refresh(body.delivery.id, 'read')
+  assert.deepEqual(await t.desk.claim([], { version: '0.2.260' }), [])
+  await t.desk.report(await t.claimed(), done({ state: 'merged' }))
+  assert.equal((await t.delivery())?.pullRequest?.state, 'open')
+  await t.refresh(body.delivery.id, 'retry')
+  await t.desk.report(await t.claimed(), done({ state: 'merged', target: 'release', otherBranch: true }))
+  assert.equal((await t.delivery())?.pullRequest?.otherBranch, true)
+})
+
+test('an older runner can still refresh a pull request whose target was never reported', async () => {
+  const t = await setupDeliveries()
+  const { body } = await t.deliver('send')
+  await t.desk.report(await t.claimed(), done())
+  await t.refresh(body.delivery.id, 'read')
+  assert.equal((await t.desk.claim([], { version: '0.2.260' })).length, 1)
 })

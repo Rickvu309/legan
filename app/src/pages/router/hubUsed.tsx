@@ -1,5 +1,7 @@
 import type { HubUse } from '../../../../shared/index.ts'
 import { Button, EmptyState, Icon, Inline, SettingsCard, SettingsPage, SettingsRow, SettingsSection } from '../../design-system/index.ts'
+import { anyAgent } from '../../lib/agent/computer.ts'
+import { hubSources } from '../../lib/hubs/hubs.ts'
 import { useTime } from '../../lib/presentation.ts'
 import { useStore } from '../../lib/store.ts'
 import { newestOf } from './countsLater.ts'
@@ -14,7 +16,7 @@ import { useTimePassed } from '../../lib/timePassed/useTimePassed.ts'
 const withRequests = ({ state, line }: UsedView, { answer }: WeekRead): string => (state === 'answers' || state === 'limited') && answer?.week ? `${line} ${weekLine(answer.week)}`.trim() : line
 
 const useCountsOf = ({ machine, mark }: HubUse): string =>
-  `${useCountsAfter(useStore(s => newestOf((s.agentRuns ?? []).filter(run => run.machine === machine && run.choice?.source === `claude/hub/${mark}`).map(({ endedAt }) => endedAt))))}`
+  `${useCountsAfter(useStore(s => newestOf((s.agentRuns ?? []).filter(run => run.machine === machine && hubSources(mark).some(source => run.choice?.source === source)).map(({ endedAt }) => endedAt))))}`
 
 export function UsedHubRow({ use }: { use: HubUse }) {
   const computers = useMyComputers()
@@ -43,13 +45,12 @@ function WayOn({ state, owner, computer }: UsedView) {
 }
 
 function Offers({ use, view }: { use: HubUse; view: UsedView }) {
-  const by = offersOf(use.forms)
-  const [label, description] = by ? ['Claude Code', by]
-    : view.state !== 'answers' && !use.forms.length ? ['Not known yet', 'This shows once the hub answers.']
-    : ['No account for Claude Code', `Ask ${view.owner} to turn one on or add one.`]
+  const offers = offersOf(use.forms)
+  const [name, by] = view.state !== 'answers' && !use.forms.length ? ['Not known yet', 'This shows once the hub answers.']
+    : [`No account for ${anyAgent('hub')}`, `Ask ${view.owner} to turn one on or add one.`]
   return (
     <SettingsSection className="s-section" title="What it offers">
-      <SettingsCard flush><SettingsRow className="pc-row" label={label} description={description} /></SettingsCard>
+      <SettingsCard flush>{(offers.length ? offers : [{ name, by }]).map(one => <SettingsRow key={one.name} className="pc-row" label={one.name} description={one.by} />)}</SettingsCard>
     </SettingsSection>
   )
 }
@@ -77,9 +78,9 @@ function UsedHub({ use, view }: { use: HubUse; view: UsedView }) {
       <SettingsSection className="s-section" aria-label="Using this hub">
         <WayOn {...view} />
         <SettingsCard flush>
-          <SettingsRow className="pc-row" label="Its owner can read what you send and what comes back, and can change the answers" description={`Claude Code on ${computer} acts on those answers. The hub is on its owner’s computer. They choose its accounts and pay for what you use.`} />
+          <SettingsRow className="pc-row" label="Its owner can read what you send and what comes back, and can change the answers" description={`${anyAgent('hub')} on ${computer} acts on those answers. The hub is on its owner’s computer. They choose its accounts and pay for what you use.`} />
         </SettingsCard>
-        {state !== 'refused' && <UsedFor source={`claude/hub/${use.mark}`} none="No kind of work is set to use this hub. Choose it there for the work you want to send through it." />}
+        {state !== 'refused' && <UsedFor hub={use.mark} none="No work is set to use this hub. Choose it there for the work you want to send through it." />}
       </SettingsSection>
       {state !== 'refused' && <Offers use={use} view={view} />}
       <Tokens key={current} id={use.machine} call="used" groupings={OWN_GROUPINGS} words={HUB_WORDS} current={current} now={now} newest={newest} description={<span className="pc-line">{`This counts requests from ${computer} through another person’s hub, also those from your own tools.`}</span>} />

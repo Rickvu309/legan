@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { testSignIn } from './modules/identity/index.ts'
 import type { RunSpec } from './modules/machines/index.ts'
+import { hasAsked, wantsToAsk } from './modules/subagents/testing/wishes.ts'
+import type { RunId } from './platform/index.ts'
 import { eachForItsOwn, holdsNone, listening, secretsOf, twoAccounts, way, type Ask, type At, type Person } from './testing/addresses.ts'
 import { standInComputer } from './testing/standInComputer.ts'
 
@@ -37,6 +39,8 @@ async function draws({ tools }: RunSpec, title: string) {
   const deck = /deck\\?":\s*\\?"([^"\\]+)/.exec(await call('airdesign_get_app_state', {}))?.[1]
   await call('airdesign_execute', { deck, script: `update({ target: "s:4", text: ${JSON.stringify(title)} })` })
 }
+
+const startsParts = (isOn: boolean) => { platform.config.subagents = { ...platform.config.subagents, mode: isOn ? 'on' : 'off', on: () => isOn } }
 
 async function sample(who: Person, words: typeof MARKED) {
   const { name, ids, ok, put, all } = who
@@ -76,9 +80,21 @@ async function sample(who: Person, words: typeof MARKED) {
   const drawn = await start({ sessionId: `${name}-slides`, message: 'Make slides' })
   await draws(drawn.spec, words.document)
   await computer.report(drawn.spec, { type: 'started' }, { type: 'done', text: 'Drawn.', files: [] })
-  const open = await start({ sessionId: `${name}-open`, files: [{ fileId: at('file') }] })
+  const open = await start({ sessionId: `${name}-workplace`, files: [{ fileId: at('file') }] })
   await computer.report(open.spec, { type: 'started' }, { type: 'text', text: words.chat })
-  Object.assign(ids, { run: done.id, waits: waits.id, open: open.id, drawn: drawn.id, deck: `deck-${drawn.id}`, report: `doc-${record.id}` })
+  startsParts(true)
+  await put('settings', 'computer', { agent: 'claude', models: {}, subagents: { on: true } })
+  const part = await two.subagents.start(who.accountId, { run: open.id as RunId, key: 'part', title: `${words.chat} part`, task: words.chat })
+  assert.ok(part.ok, JSON.stringify(part))
+  const { run: partRun } = part.subagent
+  await computer.report(await computer.next(({ id }) => id === partRun), { type: 'started' }, { type: 'done', text: words.chat, files: [] })
+  startsParts(false)
+  const { waiting } = await ok<{ waiting: { id: string } }>('POST', '/runs', { requestId: `${name}-later`, sessionId: `${name}-workplace`, message: words.chat, waits: true })
+  Object.assign(ids, { waiting: waiting.id, later: `${name}-later` })
+  ids['wish'] = `wish_${name}`
+  await wantsToAsk(platform, { id: at('wish'), person: who.accountId, main: `${name}-workplace`, asked: at('session'), run: open.id as RunId, message: words.chat })
+  ids['talk'] = await hasAsked(platform, { person: who.accountId, main: `${name}-workplace`, asked: at('session'), by: open.id as RunId, run: done.id as RunId })
+  Object.assign(ids, { part: part.subagent.session, main: `${name}-workplace`, run: done.id, waits: waits.id, open: open.id, drawn: drawn.id, deck: `deck-${drawn.id}`, report: `doc-${record.id}` })
 
   platform.clock.advance(61_000)
   await testSignIn(app, platform, `${name}@kestrel.example`)
@@ -89,6 +105,7 @@ async function sample(who: Person, words: typeof MARKED) {
 
 const { computer: desk } = await sample(first, MARKED)
 const { computer: device, open: lease } = await sample(second, OTHER)
+startsParts(true)
 for (const computer of [desk, device]) await computer.claim()
 
 const run = (more: object) => ({ path: '/runs', body: { requestId: fresh(), sessionId: fresh(), message: 'Hello', agent: 'claude', model: 'haiku', ...more } })
@@ -101,6 +118,8 @@ const edit = { requestId: 'edit-1', edit: { kind: 'text', node: 'n1', was: 'a', 
 const WAYS = [
   way('GET /api/auth/session', () => ({ path: '/auth/session' })),
   way('GET /api/auth/sessions', () => ({ path: '/auth/sessions' })),
+  way('POST /api/auth/confirm', () => ({ path: '/auth/confirm' })),
+  way('POST /api/auth/confirm/verify', () => ({ path: '/auth/confirm/verify', body: { code: '000000' } })),
   way('POST /api/auth/workspace', (_at, own) => ({ path: '/auth/workspace', body: { name: `${own('slug').replace('-', ' ')}`, slug: own('slug') } })),
   way('PATCH /api/auth/workspace', (_at, own) => ({ path: '/auth/workspace', body: { name: `${own('slug')} two` } })),
   way('GET /api/auth/workspaces', () => ({ path: '/auth/workspaces' })),
@@ -122,10 +141,32 @@ const WAYS = [
   way('GET /api/files/:id/text', at => ({ path: `/files/${at('file')}/text` })),
   way('POST /api/files', at => ({ path: '/files', body: notes('Another text'), headers: { 'idempotency-key': at('upload') } })),
   way('GET /api/runs/tokens', () => ({ path: '/runs/tokens?from=2026-12-10&days=7&zone=UTC' })),
+  way('GET /api/runs/order/accounts', () => ({ path: '/runs/order/accounts' })),
   way('GET /api/runs/:id', at => ({ path: `/runs/${at('run')}` })),
   way('GET /api/runs/:id/events', at => ({ path: `/runs/${at('run')}/events` })),
   way('POST /api/runs/:id/answer', at => ({ path: `/runs/${at('waits')}/answer`, body: { requestId: fresh(), text: 'Yes.' } })),
   way('POST /api/runs/:id/rerun', at => ({ path: `/runs/${at('run')}/rerun`, body: { requestId: fresh() } })),
+  way('POST /api/runs/:id/move', at => ({ path: `/runs/${at('open')}/move`, body: { pick: { ...chosen(at), model: 'sonnet' } } })),
+  way('POST /api/runs/:id/move/cancel', at => ({ path: `/runs/${at('open')}/move/cancel`, body: {} })),
+  way('GET /api/subagents/chats/:id', at => ({ path: `/subagents/chats/${at('main')}` })),
+  way('GET /api/subagents/chats/:id', at => ({ path: `/subagents/chats/${at('part')}` })),
+  way('POST /api/subagents/chats/:id/stop', at => ({ path: `/subagents/chats/${at('part')}/stop`, body: {} })),
+  way('POST /api/subagents/chats/:id/stop-all', at => ({ path: `/subagents/chats/${at('main')}/stop-all`, body: {} })),
+  way('POST /api/subagents/chats/:id/wishes/:wish/yes', at => ({ path: `/subagents/chats/${at('main')}/wishes/${at('wish')}/yes` })),
+  way('POST /api/subagents/chats/:id/wishes/:wish/yes', (at, own) => ({ path: `/subagents/chats/${own('main')}/wishes/${at('wish')}/yes` })),
+  way('POST /api/subagents/chats/:id/wishes/:wish/no', at => ({ path: `/subagents/chats/${at('main')}/wishes/${at('wish')}/no` })),
+  way('POST /api/subagents/chats/:id/wishes/:wish/no', (at, own) => ({ path: `/subagents/chats/${own('main')}/wishes/${at('wish')}/no` })),
+  way('POST /api/subagents/chats/:id/move-suggestions/:suggestion/dismiss', at => ({ path: `/subagents/chats/${at('main')}/move-suggestions/${at('wish')}/dismiss` })),
+  way('POST /api/subagents/chats/:id/move-suggestions/:suggestion/dismiss', (at, own) => ({ path: `/subagents/chats/${own('main')}/move-suggestions/${at('wish')}/dismiss` })),
+  way('GET /api/subagents/chats/:id/talks', at => ({ path: `/subagents/chats/${at('main')}/talks` })),
+  way('GET /api/subagents/chats/:id/talks', at => ({ path: `/subagents/chats/${at('session')}/talks` })),
+  way('POST /api/subagents/chats/:id/talks/:talk/stop', at => ({ path: `/subagents/chats/${at('main')}/talks/${at('talk')}/stop` })),
+  way('POST /api/subagents/chats/:id/talks/:talk/stop', (at, own) => ({ path: `/subagents/chats/${own('main')}/talks/${at('talk')}/stop` })),
+  way('GET /api/subagents/talks/:talk', at => ({ path: `/subagents/talks/${at('talk')}` })),
+  way('GET /api/runs/waiting/:id', at => ({ path: `/runs/waiting/${at('waiting')}` })),
+  way('POST /api/runs/waiting/:id/send', at => ({ path: `/runs/waiting/${at('waiting')}/send`, body: {} })),
+  way('POST /api/runs/waiting/:id/now', at => ({ path: `/runs/waiting/${at('waiting')}/now`, body: {} })),
+  way('POST /api/runs/waiting/:id/remove', at => ({ path: `/runs/waiting/${at('waiting')}/remove`, body: {} })),
   way('POST /api/runs/:id/stop', at => ({ path: `/runs/${at('open')}/stop`, body: {} })),
   way('POST /api/documents/:id/ask', (at, own) => asking(own, { sessionId: at('second') })),
   way('POST /api/runs', at => run({ files: [{ fileId: at('file') }] })),
@@ -139,6 +180,9 @@ const WAYS = [
   way('POST /api/runs', at => run({ quote: { run: null, document: at('plan') } })),
   way('POST /api/runs', at => run({ sessionId: at('session'), insteadOf: [at('request')] })),
   way('POST /api/runs', at => run({ requestId: at('request') })),
+  way('POST /api/runs', at => run({ sessionId: at('main'), waits: true })),
+  way('POST /api/runs', at => run({ insteadOf: [at('later')], waits: true })),
+  way('POST /api/runs', at => run({ requestId: at('later'), waits: true })),
   way('POST /api/runs/resolve', at => choice({ issueId: at('issue') })),
   way('POST /api/runs/resolve', at => choice({ documentId: at('plan') })),
   way('POST /api/runs/resolve', at => choice({ projectId: at('portal') })),

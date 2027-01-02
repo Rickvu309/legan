@@ -1,4 +1,4 @@
-import { SESSION_MARK, STATE_LABEL, firstLine, isLive, isUnread, latestRun, sessionMark, sessionState, statusLine } from '../../lib/agent/agentSession.ts'
+import { SESSION_MARK, STATE_LABEL, askedAt, firstLine, isLive, isUnread, latestRun, sessionMark, sessionState, statusLine } from '../../lib/agent/agentSession.ts'
 import { besideOthers, isOwnChat } from '../../lib/rights/rights.ts'
 import { waitingOf } from '../../lib/waiting/waiting.ts'
 import { checkingOn, waitingForComputer, withConfirmation } from './waiting.ts'
@@ -9,7 +9,9 @@ import { plainLabel } from './resultDraft.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 import type { AppState } from '../../lib/store.ts'
 import type { Start } from './pendingWork.ts'
-import { firstAsked } from './writer.ts'
+import { waitsHere } from './askFirst.ts'
+import { countOf, stillWorks, subagentsOf } from './subagents.ts'
+import { firstAsked, startedByChat } from './writer.ts'
 import type { AgentChat, AgentSession, Issue, Project, Team } from '../../../../shared/index.ts'
 
 type ShownState = ReturnType<typeof sessionState>
@@ -39,6 +41,8 @@ type WorkItem = {
   parent: string | null
   children: WorkItem[]
   faded?: boolean
+  isSubagent?: boolean
+  goesOn?: boolean
 }
 
 type WorkGroup = { id: string; name: string; items: WorkItem[]; base?: string; suffix?: string | null; hint?: string | null }
@@ -116,24 +120,26 @@ function lookupById<T extends { id: string }>(items: readonly T[]): (id: string)
   }
 }
 
-function sessionItem(s: AgentSession, issueFor: (id: string) => IssueRef | undefined, agentRuns: AgentRuns, decks?: Decks | null, computers?: Computers): WorkItem {
+function sessionItem(s: AgentSession, subagents: readonly AgentSession[], issueFor: (id: string) => IssueRef | undefined, agentRuns: AgentRuns, decks?: Decks | null, computers?: Computers): WorkItem {
   const run = latestRun(s)
   const live = isLive(run)
   const waiting = waitingOf(run, agentRuns)
   const checking = !waiting && checkingOn(run, agentRuns, computers)
   const named = threadDocumentId(s)
-  const asked = s.activities.findLast(a => a.type === 'prompt')?.at
+  const asked = askedAt(s)
   const issue = s.issue ? issueFor(s.issue) : null
   const state = sessionState(s)
-  const status = waiting || checking ? 'waiting' : sessionMark(s)
+  const waits = waitsHere(s, subagents)
+  const isSubagent = startedByChat(s) !== null
+  const status = waiting || checking ? 'waiting' : waits ? waits.asks ? 'needs-review' : 'waiting' : sessionMark(s)
   const line = statusLine(s, waiting)
   return {
-    id: s.id, kind: 'session', title: sessionName(s, issue), subtitle: checking ? waitingForComputer(checking, { short: true }) : live ? plainLabel(line) : line, status,
-    statusLabel: status === MARK[state] && status !== 'idle' ? STATE_LABEL[state] : null, state,
-    unread: (isUnread(s) || !!s.markedUnread) && isOwnChat(s), icon: named ? documentMark(decks?.get(named)) : 'server', issue: s.issue ?? null, issueStatus: issue?.status ?? null,
+    id: s.id, kind: 'session', title: sessionName(s, issue), subtitle: waits ? waits.label : checking ? waitingForComputer(checking, { short: true }) : live ? plainLabel(line) : line, status,
+    statusLabel: waits ? waits.label : status === MARK[state] && status !== 'idle' ? STATE_LABEL[state] : null, state,
+    unread: isOwnChat(s) && (!!s.markedUnread || (isUnread(s) && (!isSubagent || state === 'awaitingInput'))), icon: named ? documentMark(decks?.get(named)) : 'server', issue: s.issue ?? null, issueStatus: issue?.status ?? null,
     time: activityAt(s), createdAt: s.createdAt, live, done: !!s.doneAt && !after(asked, s.doneAt),
     doneAt: s.doneAt ?? null, pinned: !!s.pinned, snooze: s.snooze ?? null, archivedAt: s.archivedAt ?? null,
-    project: s.project ?? null, parent: s.parent ?? null, children: [],
+    project: s.project ?? null, parent: s.parent ?? null, children: [], ...(isSubagent && { isSubagent, goesOn: stillWorks(s) }),
   }
 }
 
@@ -272,7 +278,7 @@ export function workList({
   const sort = sorter(ordering)
   const issueFor = lookupById(issues)
   const all = [
-    ...(show === 'chat' ? [] : sessions.map(s => sessionItem(withConfirmation(withRerun(s, rerunning?.[s.id]), agentRuns), issueFor, agentRuns, decks, computers))),
+    ...(show === 'chat' ? [] : sessions.map(s => sessionItem(withConfirmation(withRerun(s, rerunning?.[s.id]), agentRuns), subagentsOf(sessions, s.id), issueFor, agentRuns, decks, computers))),
     ...(show === 'chat' ? [] : Object.entries(pending ?? {}).filter(([id]) => !sessions.some(s => s.id === id)).map(([id, p]) => pendingItem(id, p, decks))),
     ...(show === 'action' ? [] : chats.map(chatItem)),
   ]
@@ -285,6 +291,7 @@ export function workList({
   const own = (i: WorkItem): string => i.done ? 'done' : collapseRunning && i.live ? 'running' : 'open'
   const section = (i: WorkItem, seen = new Set<string>()): string => {
     const parent = i.parent !== i.id && !seen.has(i.id) && shown.get(i.parent)
+    if (parent && i.isSubagent && !i.goesOn) return section(parent, seen.add(i.id))
     if (!i.done || !parent) return own(i)
     const above = section(parent, seen.add(i.id))
     return above === 'done' ? 'done' : above
@@ -319,7 +326,7 @@ export function workList({
 
 export function itemFor(state: ItemState, id: string): WorkItem | null {
   const session = state.agentSessions.find(s => s.id === id)
-  if (session) return sessionItem(withConfirmation(withRerun(session, state.rerunning?.[id]), state.agentRuns), lookupById(state.issues), state.agentRuns, new Map((state.documents ?? []).filter(isDeck).map(d => [d.id, d])))
+  if (session) return sessionItem(withConfirmation(withRerun(session, state.rerunning?.[id]), state.agentRuns), subagentsOf(state.agentSessions, id), lookupById(state.issues), state.agentRuns, new Map((state.documents ?? []).filter(isDeck).map(d => [d.id, d])))
   const chat = state.runs.find(r => r.id === id)
   return chat ? chatItem(chat) : null
 }
@@ -349,6 +356,9 @@ export function holdOrder(list: WorkListResult, shown: WorkListResult): WorkList
     done: rows(list.done),
   }
 }
+
+export const foldOf = (children: readonly WorkItem[]): { startsFolded: boolean; childrenName: string } | null =>
+  children.length > 0 && children.every(one => one.isSubagent) ? { startsFolded: !children.some(one => one.goesOn), childrenName: countOf(children.length) } : null
 
 export const chatCount = (items: readonly WorkItem[]): number => items.reduce((n, i) => n + (i.faded ? 0 : 1) + chatCount(i.children), 0)
 

@@ -32,7 +32,9 @@ test('the review counts the open results that fit and names the ones that confli
 test('a result alone in its repository says nothing about others', () => {
   assert.equal(shown(facts([orderOf(7)])), null)
   assert.equal(shown(facts([orderOf(7), orderOf(8)], { attempts: { 8: { repository: 'github.com/kestrel/other' } } })), null)
-  assert.equal(shown(facts([orderOf(7), orderOf(8, [], { stage: 'canceled' }), orderOf(9, [], { stage: 'changes_requested' })])), null)
+  assert.equal(shown(facts([orderOf(7), orderOf(8, [], { stage: 'canceled' }), orderOf(9, [], { stage: 'failed' })])), null)
+  assert.equal(shown(facts([orderOf(7), orderOf(9, [], { stage: 'changes_requested' })])), null)
+  assert.deepEqual(shown(facts([orderOf(7), orderOf(9, [], { stage: 'changes_requested', latestDelivery: 'd9' })], { deliveries: [pulled(9, 'open')] })), { fits: 0, conflicts: [], left: ['Not compared with WO-9 yet.'] })
   assert.equal(shown(facts([orderOf(7), orderOf(8, [], { stage: 'delivered', acceptedAttempt: 'a8', latestDelivery: 'd8' })], { deliveries: [pulled(8, 'merged')] })), null)
 })
 
@@ -57,6 +59,8 @@ test('results that can’t be compared are grouped by the reason', () => {
   assert.deepEqual(wait('runner_outdated'), ['Not compared with WO-8 and WO-9 yet. Legan on Studio is too old. It updates itself when it is idle.'])
   assert.deepEqual(left(orderOf(7, [], {}, { wait: 'runner_outdated' }), {}, { status: 'online', notTaken: { version: '9.0.0', why: 'needs_command' }, updateCommand: 'update' }), ['Not compared with WO-8 and WO-9 yet. Legan on Studio is too old. The computer’s page shows the command for the update.'])
   assert.deepEqual(wait('machine_revoked'), ['Can’t compare with WO-8 and WO-9. Studio was removed.'])
+  assert.deepEqual(wait('shared_compare'), ['Can’t compare with WO-8 and WO-9. A shared computer doesn’t compare results.'])
+  assert.deepEqual(left(orderOf(7, [pair(8, { answer: 'unknown', why: 'gone' })], {}, { wait: 'shared_compare' })), ['Can’t compare with WO-8 and WO-9. A shared computer doesn’t compare results.'])
   assert.deepEqual(wait('failed'), ['Can’t compare with WO-8 and WO-9. Comparing failed.'])
   assert.deepEqual(left(orderOf(7), {}, { status: 'offline' }), ['Not compared with WO-8 and WO-9 yet. Studio is offline.'])
   assert.deepEqual(left(orderOf(7), {}, { status: 'online', pausedAt: AT }), ['Not compared with WO-8 and WO-9 yet. Legan compares when you resume Studio.'])

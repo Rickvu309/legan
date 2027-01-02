@@ -4,6 +4,7 @@ import type { AgentAccount, AgentId, AgentRun, AgentSession, AiSource, Computer,
 import { ApiError, api } from '../../lib/remote/index.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
 import { getState, update, type AppState } from '../../lib/store.ts'
+import { pageMain } from '../../design-system/testing/pageMain.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 
 const meta = { title: 'Pages/Router', id: 'pages-router', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
@@ -81,7 +82,7 @@ export const Dark: Story = { ...shows(FLEET), globals: { theme: 'dark' } }
 export const NoComputer: Story = {
   ...shows({ computers: [] }),
   play: async ({ canvasElement }) => {
-    const c = within(canvasElement)
+    const c = within(await pageMain(canvasElement))
     await expect(await heading(canvasElement, 'Add your first computer')).toBeVisible()
     await expect(c.getAllByRole('button', { name: 'Add computer' })).toHaveLength(1)
     await expect(c.getByRole('link', { name: 'Learn more' })).toHaveAttribute('href', 'https://docs.legan.app/get-started/connect-your-computer')
@@ -100,7 +101,7 @@ export const OneComputer: Story = {
 export const AllOffline: Story = {
   ...shows({ computers: [LAPTOP, DESKTOP].map(computer => ({ ...computer, status: 'offline', lastSeenAt: ago(85) })), accounts: [signIn('laptop', { state: 'unknown' }), codex('desktop', { state: 'unknown' })] }),
   play: async ({ canvasElement }) => {
-    await expect(await heading(canvasElement, 'All computers are offline')).toBeVisible()
+    await expect(await heading(canvasElement, 'All your computers are offline')).toBeVisible()
     await expect((await part(canvasElement, 'My AI')).getAllByText('Computer is offline')).toHaveLength(2)
     await expect(within(canvasElement).queryByText('Connected')).toBeNull()
   },
@@ -114,7 +115,7 @@ export const LongNames: Story = {
     jobs: [[runOn('laptop', 'run-long'), 'Bản hợp đồng dịch vụ tư vấn thiết kế và in ấn danh mục sản phẩm mùa xuân cho khách hàng doanh nghiệp']],
   }),
   play: async ({ canvasElement }) => {
-    await heading(canvasElement, 'Check your new sign-in')
+    await heading(canvasElement, `New sign-in on ${LONG_NAMES[0]}`)
     const body = canvasElement.querySelector('.s-panel')!
     await expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth)
   },
@@ -154,7 +155,7 @@ export const UncheckedAgent: Story = {
   name: 'The only agent couldn’t be checked, and its sign-in had ended before',
   play: async ({ canvasElement }) => {
     await expect(await heading(canvasElement, 'Grok Build isn’t checked yet')).toBeVisible()
-    await expect(within(canvasElement).getByText('Legan checks the sign-in on Desk by itself.')).toBeVisible()
+    await expect(within(canvasElement).getByText('Legan checks the sign-in on Desk on its own.')).toBeVisible()
     const row = await rows(canvasElement, 'My AI')
     await expect(row).toContain('Not checked yet')
     await expect(row).not.toMatch(/Signed out|Sign in|Open Terminal/)
@@ -169,7 +170,7 @@ export const UncheckedAgentFirst: Story = {
     const ai = await part(canvasElement, 'My AI')
     await expect(ai.getByText('Account not known yet')).toBeVisible()
     await expect(ai.queryByText('No account found')).toBeNull()
-    await expect(ai.getByText('Legan checks the sign-in on Desk by itself.')).toBeVisible()
+    await expect(ai.getByText('Legan checks the sign-in on Desk on its own.')).toBeVisible()
     await expect(ai.queryByText(/account login/)).toBeNull()
     await userEvent.click(ai.getByRole('button', { name: 'Sign-in commands' }))
     await expect(ai.getByText('~/.legan/bin/legan account login grok')).toBeVisible()
@@ -211,8 +212,8 @@ export const WindowsOnly: Story = {
   ...shows({ computers: [{ ...DESKTOP, name: 'Office PC', os: 'Windows 11' }], accounts: [signIn('desktop')] }),
   name: 'A Windows computer is not counted as able to work',
   play: async ({ canvasElement }) => {
-    await expect(await heading(canvasElement, 'Legan doesn’t start work on Windows yet')).toBeVisible()
-    await expect(await rows(canvasElement, 'My computers')).toContain('Office PCLegan doesn’t start work on Windows yet.Online')
+    await expect(await heading(canvasElement, 'Legan can’t work on Windows yet')).toBeVisible()
+    await expect(await rows(canvasElement, 'My computers')).toContain('Office PCLegan can’t work on Windows yet.Online')
     await expect(within(canvasElement).queryByText('Connected')).toBeNull()
   },
 }
@@ -232,7 +233,7 @@ export const ReplacedSignIn: Story = {
   ...shows({ computers: [LAPTOP, DESKTOP], accounts: [signIn('laptop', { state: 'changed' }), codex('desktop', { state: 'disconnected' })] }),
   name: 'A replaced sign-in asks, and a disconnected account can be connected',
   play: async ({ canvasElement }) => {
-    await expect(await heading(canvasElement, 'Check your new sign-in')).toBeVisible()
+    await expect(await heading(canvasElement, 'New sign-in on Laptop')).toBeVisible()
     const ai = await part(canvasElement, 'My AI')
     await expect(ai.getByText('Different sign-in')).toBeVisible()
     await expect(ai.getByText('Connect it if Legan may use it.')).toBeVisible()
@@ -316,7 +317,7 @@ export const ExpiredKey: Story = {
   ...shows({ computers: [LAPTOP], accounts: [signIn('laptop', { method: 'api_key', plan: null, person: null, label: 'API key', state: 'expired' })] }),
   name: 'An expired key asks for a new key',
   play: async ({ canvasElement }) => {
-    await expect(await heading(canvasElement, 'Replace a key for Claude Code')).toBeVisible()
+    await expect(await heading(canvasElement, 'Your Claude Code key has expired')).toBeVisible()
     const ai = await part(canvasElement, 'My AI')
     await expect(ai.getByText('Replace the key or token on Laptop. Legan never asks for it here.')).toBeVisible()
     await userEvent.click(ai.getByRole('button', { name: 'Sign-in commands' }))
@@ -434,6 +435,30 @@ export const WhatGoesWhereConversation: Story = {
   },
 }
 
+export const WhatGoesWhereOnOneComputer: Story = {
+  ...routed(FLEET, { document: { ...CLAUDE_ROUTE, machine: 'desktop' } }),
+  name: 'What goes where, one kind of work set to a computer',
+  play: async ({ canvasElement }) => {
+    const c = await goes(canvasElement)
+    await expect(c.getByText('Set to run on Desktop.')).toBeVisible()
+    await pick(canvasElement, 'Model for Documents and decks', 'Claude Sonnet')
+    await expect(getState().computer.routes).toEqual({ document: { ...CLAUDE_ROUTE, model: 'sonnet', machine: 'desktop' } })
+    await pick(canvasElement, 'Documents and decks', 'Codex, d•••@s•••.com')
+    await expect(getState().computer.routes).toEqual({ document: { ...CODEX_ROUTE, machine: 'desktop' } })
+    await pick(canvasElement, 'Documents and decks', 'Default (Claude Code)')
+    await expect(getState().computer.routes).toEqual({})
+    await expect(c.queryByText('Set to run on Desktop.')).toBeNull()
+  },
+}
+
+export const WhatGoesWhereOnAComputerThatIsOff: Story = {
+  ...routed({ ...FLEET, computers: FLEET.computers.map(one => (one.id === 'desktop' ? { ...one, status: 'offline' as const } : one)) }, { document: { ...CLAUDE_ROUTE, machine: 'desktop' } }),
+  name: 'What goes where, one kind of work set to a computer that is off',
+  play: async ({ canvasElement }) => {
+    await expect((await goes(canvasElement)).getByText('Set to run on Desktop when it’s on.')).toBeVisible()
+  },
+}
+
 export const WhatGoesWhereSet: Story = {
   ...routed(FLEET, {}),
   name: 'What goes where, setting one kind of work and going back',
@@ -455,13 +480,14 @@ export const WhatGoesWhereSet: Story = {
 }
 
 export const WhatGoesWhereStuck: Story = {
-  ...routed({ computers: [LAPTOP, DESKTOP], accounts: [signIn('laptop'), codex('desktop', { state: 'signed_out' }), signIn('desktop', { source: 'claude/mark/two', label: 'a•••@b•••.com', state: 'disconnected' })] }, { chat: CODEX_ROUTE, document: { ...CLAUDE_ROUTE, source: 'claude/mark/gone' }, message: CLAUDE_ROUTE, build: CODEX_ROUTE }),
+  ...routed({ computers: [LAPTOP, DESKTOP], accounts: [signIn('laptop'), codex('desktop', { state: 'signed_out' }), signIn('desktop', { source: 'claude/mark/two', label: 'a•••@b•••.com', state: 'disconnected' })] }, { chat: CODEX_ROUTE, document: { ...CLAUDE_ROUTE, source: 'claude/mark/gone' }, message: { ...CLAUDE_ROUTE, machine: 'laptop' }, build: CODEX_ROUTE }),
   name: 'What goes where, an account signed out and an account gone',
   play: async ({ canvasElement }) => {
     const section = await goes(canvasElement)
     await expect(section.getByText('Signed out. New work waits for this account.')).toBeVisible()
     await expect(section.getByText('Signed out. Builds can’t start with this account.')).toBeVisible()
     await expect(section.getByText('This account is no longer on your computers. New work waits until you choose another.')).toBeVisible()
+    await expect(section.getByText('Set to run on Laptop.')).toBeVisible()
     await userEvent.click(section.getByRole('button', { name: 'Documents and decks: Account not found' }))
     await expect(await screen.findByRole('menuitemradio', { name: /^Claude Code, a•••@b•••\.com.*Disconnected/ })).toHaveAttribute('aria-disabled', 'true')
     await userEvent.keyboard('{Escape}')
@@ -696,7 +722,7 @@ export const Models: Story = {
   name: 'Models and permissions',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.click(await c.findByRole('link', { name: 'Models and permissions' }))
+    await userEvent.click(await within(await pageMain(canvasElement)).findByRole('link', { name: 'Models and permissions' }))
     await expect(await heading(canvasElement, 'Models and permissions')).toBeVisible()
     await expect(getRoute().path).toBe('/router/models')
     await expect(c.getByRole('button', { name: /^Default agent/ })).toBeEnabled()
@@ -764,7 +790,7 @@ export const OldAddresses: Story = {
     await expect(getRoute().path).toBe('/router/computer/studio')
     navigate('/settings')
     const settings = within(await within(canvasElement).findByRole('navigation', { name: 'Settings sections' }))
-    await userEvent.click(settings.getByRole('link', { name: 'Router' }))
+    await userEvent.click(settings.getByRole('link', { name: 'Computers' }))
     await heading(canvasElement, 'One job is running')
     await expect(getState().computers).toHaveLength(3)
   },
@@ -773,8 +799,8 @@ export const OldAddresses: Story = {
 const phone = (id: string, title: string, ready: string): Story => ({
   ...inFrame(id, 320, title),
   play: async ({ canvasElement }) => {
-    const { doc } = await frameReady(canvasElement, id, found => found.querySelector('.s-page h1')?.textContent === ready)
-    const body = doc.querySelector('.s-panel')!
+    const { doc } = await frameReady(canvasElement, id, found => found.querySelector('.hubt h1')?.textContent === ready)
+    const body = doc.querySelector('.hubt')!
     await expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth)
     for (const box of doc.querySelectorAll('.s-page :is(.setlist-control, .setlist-text, .cblock)')) await expect(box.getBoundingClientRect().right, box.textContent).toBeLessThanOrEqual(320)
   },
@@ -782,8 +808,8 @@ const phone = (id: string, title: string, ready: string): Story => ({
 export const SeveralOnAPhone: Story = phone('pages-router--several', 'Router on a phone', 'One job is running')
 export const NoComputerOnAPhone: Story = phone('pages-router--no-computer', 'Router without a computer on a phone', 'Add your first computer')
 export const OneComputerOnAPhone: Story = phone('pages-router--one-computer', 'Router with one computer on a phone', 'Ready for work')
-export const AllOfflineOnAPhone: Story = phone('pages-router--all-offline', 'Router with every computer offline on a phone', 'All computers are offline')
-export const LongNamesOnAPhone: Story = phone('pages-router--long-names', 'Router with long names on a phone', 'Check your new sign-in')
+export const AllOfflineOnAPhone: Story = phone('pages-router--all-offline', 'Router with every computer offline on a phone', 'All your computers are offline')
+export const LongNamesOnAPhone: Story = phone('pages-router--long-names', 'Router with long names on a phone', `New sign-in on ${LONG_NAMES[0]}`)
 export const WithoutSignInOnAPhone: Story = phone('pages-router--without-sign-in', 'Router without a sign-in on a phone', 'Sign in on Laptop')
 export const CustomAddressOnAPhone: Story = phone('pages-router--custom-address', 'Router with a custom address on a phone', 'Ready for work')
 export const WhatGoesWhereOnAPhone: Story = phone('pages-router--what-goes-where-stuck', 'What goes where on a phone', 'Ready for work')

@@ -51,6 +51,7 @@ button.tline-ms:hover { color: var(--heading); }
 button.tline-ms.is-done:hover { color: var(--ink); }
 .tline-ms-label { position: absolute; left: 50%; bottom: calc(100% + 2px); transform: translateX(-50%); padding: var(--space-0-5) var(--space-1-5); border-radius: var(--r-sm); background: var(--ink); color: var(--on-accent); font-size: var(--text-2xs); font-weight: var(--weight-medium); white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity var(--duration-fast) var(--ease-quad-out); }
 .tline-ms:hover .tline-ms-label, .tline-ms:focus-visible .tline-ms-label { opacity: 1; }
+@media (hover: none) { .tline-ms-label { opacity: 1; } }
 @container timeline (max-width: 600px) {
   .tline-head, .tline-row { grid-template-columns: minmax(0, 1fr); }
   .tline-head-label { display: none; }

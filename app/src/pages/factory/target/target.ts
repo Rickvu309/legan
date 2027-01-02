@@ -1,8 +1,9 @@
 import type { AgentAccount, AgentId, AiSource, Computer, HubBecause, WorkAttempt, WorkAvailability, WorkBlock, WorkOrder, WorkTargets } from '../../../../../shared/index.ts'
 import { accountsOf, isAddress } from '../../../lib/accounts/accounts.ts'
-import { AGENTS, AGENT_IDS, anyAgent, can, firstAble, knowsAgent, mayPick, modelsOf, modelShortName, recordAgents, said } from '../../../lib/agent/computer.ts'
+import { AGENTS, AGENT_IDS, anyAgent, can, firstAble, isSharedComputer, knowsAgent, mayPick, modelsOf, modelShortName, recordAgents, said } from '../../../lib/agent/computer.ts'
 import { capital, hubStandsIn, isHubSource, throughHub, type HubPlace } from '../../../lib/hubs/hubs.ts'
 import { addRepository, leganCommand } from '../../../lib/agent/fixes.ts'
+import { costLine } from '../../../lib/order/orderWords.ts'
 import { NOT_YET, notYet } from '../../../lib/notYet/notYet.ts'
 import { howItUpdates } from '../../../lib/updates/updates.ts'
 import { whenText } from '../../../lib/when.ts'
@@ -35,6 +36,7 @@ export type TargetNames = {
   repository: string
   hub: string
   guest?: boolean | undefined
+  shared?: boolean | undefined
   until?: string | null | undefined
   os?: string | undefined
   update?: Updated | null | undefined
@@ -47,11 +49,11 @@ export type TargetNames = {
 
 export type Choice = { machine: string | null; account: string | null; model: string | null; hubBecause?: HubBecause }
 
-export type Facts = { computers: readonly Computer[]; accounts: readonly AgentAccount[]; addresses?: readonly AiSource[]; hubs?: readonly HubPlace[]; answer: WorkTargets & { usual?: Choice | null } | null; failed: boolean }
+export type Facts = { resolving?: boolean; computers: readonly Computer[]; accounts: readonly AgentAccount[]; addresses?: readonly AiSource[]; hubs?: readonly HubPlace[]; answer: WorkTargets & { usual?: Choice | null } | null; failed: boolean }
 
-export type ComputerOption = { computer: Computer; blocked: Blocked | null; warning: string | null }
+export type ComputerOption = { computer: Computer; blocked: Blocked | null; warning: string | null; shared: string | null }
 
-export type AccountOption = { account: AgentAccount; computer: Computer | null; blocked: Blocked | null; warning: string | null; address?: { name: string; pays: string | null; model: string | null }; through?: HubPlace }
+export type AccountOption = { account: AgentAccount; computer: Computer | null; blocked: Blocked | null; warning: string | null; address?: { name: string; pays: string | null; model: string | null }; through?: HubPlace; costs?: boolean }
 
 export type TargetState = {
   computer: ComputerOption | null
@@ -128,7 +130,7 @@ const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: st
   unchecked: () => ({ says: 'Legan couldn’t check your computers.', fix: { text: 'Check your connection, then try again.', action: { does: 'retry', label: 'Try again' } } }),
   no_repository: () => ({ says: 'This work order has no repository.', fix: { text: 'Choose the one the agent should change, under Properties.' } }),
   no_computers: () => ({ says: 'You haven’t added a computer yet.', fix: { text: 'Builds run on a Mac or a Linux computer you own.', action: { does: 'add_computer', label: 'Add computer' } } }),
-  no_usable_computer: n => ({ says: n.count === 1 ? 'Your computer can’t build this yet.' : `None of your ${n.count} computers can build this yet.`, fix: { text: 'Each one says what to do.', action: { does: 'choose_computer', label: 'See why' } } }),
+  no_usable_computer: n => ({ says: n.shared ? (n.count === 1 ? 'This computer can’t build this yet.' : `None of these ${n.count} computers can build this yet.`) : n.count === 1 ? 'Your computer can’t build this yet.' : `None of your ${n.count} computers can build this yet.`, fix: { text: 'Each one says what to do.', action: { does: 'choose_computer', label: 'See why' } } }),
   no_accounts: () => ({ says: `No ${anyAgent('builds')} account is connected yet.`, fix: { text: '', action: { does: 'open_computers', label: 'Open Computers' } } }),
   no_usable_account: () => ({ says: 'None of your accounts can be used yet.', fix: { text: 'Each one says what to do.', action: { does: 'choose_account', label: 'See why' } } }),
   nothing_chosen: () => ({ says: 'Build needs a computer and an account.', fix: { text: '', action: CHOOSE.computer, also: CHOOSE.account } }),
@@ -167,16 +169,33 @@ export const byItself = ({ agent }: Pick<AgentAccount, 'agent'>): boolean => may
 
 const usableFirst = <T extends { blocked: Blocked | null }>(list: T[]) => [...list.filter(x => !x.blocked), ...list.filter(x => x.blocked)]
 
-export function computerOptions({ computers, answer }: Facts, repository: string | null): ComputerOption[] {
+const AI_KIND = { key: 'API key', local: 'Local model' } as const
+
+export function sharedLine(computer: Computer, answer: WorkTargets | null | undefined): string | null {
+  if (!isSharedComputer(computer)) return null
+  const kinds = [
+    ...(answer?.sharedSources ?? []).filter(source => source.machine === computer.id && source.state === 'ready').map(source => source.kind),
+    ...(computer.shareSources ?? []).filter(source => source.ready).map(source => source.kind),
+  ]
+  const words = (['key', 'local'] as const).filter(kind => kinds.includes(kind)).map(kind => AI_KIND[kind])
+  return words.length ? `Shared. ${words.join(', ')}.` : 'Shared.'
+}
+
+export function computerOptions({ computers, answer, resolving }: Facts, repository: string | null): ComputerOption[] {
   return usableFirst(computers.map(computer => {
     const found = answer?.computers.find(c => c.id === computer.id)
+    const shared = sharedLine(computer, answer)
     const names = { computer: computer.name, repository: repository ? repositoryName(repository) : 'The repository', os: computer.os, update: computer, runnerVersion: computer.runnerVersion, seen: computer.lastSeenAt }
-    return { computer, blocked: found?.block ? explainBlock(found.block, names) : null, warning: found?.warning ?? null }
+    if (resolving && found?.resolveBlock && !found.block) {
+      const blocked = explainBlock(found.resolveBlock, names)
+      return { computer, blocked: { ...blocked, says: `Update Legan on ${computer.name} to resolve conflicts.`, short: 'Update Legan to resolve conflicts.' }, warning: null, shared }
+    }
+    return { computer, blocked: found?.block ? explainBlock(found.block, names) : null, warning: found?.warning ?? null, shared }
   }))
 }
 
-export const hubAccounts = (places: readonly HubPlace[], computers: readonly Pick<Computer, 'id'>[]): AgentAccount[] => places.filter(({ machine }) => computers.some(({ id }) => id === machine)).map(({ source, label, machine, users }) => (
-  { id: source, source, machine: computers.find(({ id }) => users.includes(id))?.id ?? machine, agent: firstAble('hub'), method: 'hub', plan: null, label, state: 'ready', connectedAt: null, checkedAt: null, expiresAt: null }
+export const hubAccounts = (places: readonly HubPlace[], computers: readonly Pick<Computer, 'id'>[]): AgentAccount[] => places.filter(({ machine }) => computers.some(({ id }) => id === machine)).map(({ source, agent, label, machine, users }) => (
+  { id: source, source, machine: computers.find(({ id }) => users.includes(id))?.id ?? machine, agent, method: 'hub', plan: null, label, state: 'ready', connectedAt: null, checkedAt: null, expiresAt: null }
 ))
 
 function notListed({ users }: HubPlace, builder: Computer | undefined): TargetReason {
@@ -185,14 +204,19 @@ function notListed({ users }: HubPlace, builder: Computer | undefined): TargetRe
 }
 
 function toldApart(options: AccountOption[]): AccountOption[] {
-  const twins = (label: string) => options.filter(({ account }) => isHubSource(account.source) && account.label === label).length > 1
-  return options.map(option => isHubSource(option.account.source) && option.computer && twins(option.account.label)
+  const twins = ({ label, agent }: AgentAccount) => options.filter(({ account }) => isHubSource(account.source) && account.label === label && account.agent === agent).length > 1
+  return options.map(option => isHubSource(option.account.source) && option.computer && twins(option.account)
     ? { ...option, account: { ...option.account, label: `${option.account.label}, used by ${option.computer.name}` } } : option)
 }
 
 const cantBuild = (agent: AgentId): Blocked | null => knowsAgent(agent) && !can(agent, 'builds') ? explain('agent_cant_build', { agent }) : null
 
 const elsewhere = ({ guest, machine }: HubPlace, builder: Computer | undefined): boolean => guest && !!builder && machine !== builder.id
+
+const hubIn = (source: string): string => source.slice(source.indexOf('/'))
+
+const servesOnlyOthers = ({ serves, source, agent }: HubPlace, hubs: readonly HubPlace[]): boolean =>
+  !serves && (agent !== firstAble('hub') || hubs.some(place => place.serves && hubIn(place.source) === hubIn(source)))
 
 function throughOption(one: AgentAccount, through: HubPlace, { computers, hubs = [], answer }: Facts, builder: Computer | undefined, found: WorkAvailability | undefined): AccountOption {
   const away = elsewhere(through, builder)
@@ -212,13 +236,13 @@ export function accountOptions(facts: Facts, machine: string | null, saved: stri
   const options = accounts.filter(one => knowsAgent(one.agent) || one.id === saved).flatMap((one): AccountOption[] => {
     const found = (chosen && !chosen.block ? chosen : answer)?.accounts[one.id]
     const through = isHubSource(one.source) ? hubs.find(({ source }) => source === one.source) : undefined
-    if (through) return elsewhere(through, builder) && one.id !== saved ? [] : [throughOption(one, through, facts, builder, found)]
+    if (through) return (elsewhere(through, builder) || servesOnlyOthers(through, hubs)) && one.id !== saved ? [] : [throughOption(one, through, facts, builder, found)]
     const computer = computers.find(c => c.id === one.machine) ?? null
     if (!computer) return [{ account: one, computer, blocked: explain('account_removed'), warning: null }]
     const names = { accountComputer: computer.name, ...(builder && { computer: builder.name, update: builder }), agent: one.agent, os: computer.os, accountUpdate: computer, seen: computer.lastSeenAt }
     const home = answer?.computers.find(c => c.id === computer.id)
     const stranded = !builder && !found?.block && !!home?.block && !computer.proxy
-    return [{ account: one, computer, blocked: cantBuild(one.agent) ?? (stranded ? explain('proxy_off', names) : found?.block ? explainBlock(found.block, names) : null), warning: found?.warning ?? null }]
+    return [{ account: one, computer, blocked: cantBuild(one.agent) ?? (stranded ? explain('proxy_off', names) : found?.block ? explainBlock(found.block, names) : null), warning: found?.warning ?? null, costs: costsMoney(one) }]
   })
   return usableFirst(toldApart(options).sort((a, b) => Number(b.account.machine === machine) - Number(a.account.machine === machine)))
 }
@@ -232,12 +256,14 @@ export function addressOptions({ computers, addresses = [], answer }: Facts, mac
     if (!shown || (answer && !found) || (!knowsAgent(agent) && id !== saved)) return []
     const blocked = cantBuild(agent) ?? (found?.block ? explain('address_blocked', { detail: found.block.text }) : null)
     const account: AgentAccount = { id, machine: home, agent, source, label, method: 'address', plan: null, state: 'ready', connectedAt: null, checkedAt: null, expiresAt: null }
-    return [{ account, computer: shown.computer, blocked, warning: found?.warning ?? null, address: { name: shown.name, pays: shown.cost, model } }]
+    return [{ account, computer: shown.computer, blocked, warning: found?.warning ?? null, address: { name: shown.name, pays: shown.cost, model }, costs: shown.paid }]
   }))
 }
 
-function priceOf({ account, through }: AccountOption, computer: Computer, { hubBecause: because }: Choice): string | null {
-  if (!through) return null
+const costsMoney = ({ agent, method, address }: AgentAccount): boolean => !!address || (method !== 'oauth_token' && method !== AGENTS[agent].planSignIn?.method)
+
+function priceOf({ account, through, address, costs }: AccountOption, computer: Computer, { hubBecause: because }: Choice): string | null {
+  if (!through) return costs ? costLine(address?.name ?? `${AGENTS[account.agent].label}, ${account.label}`) : null
   return because ? hubStandsIn({ because, agent: account.agent, computer: computer.name }, through) : through.cost && through.price
 }
 
@@ -273,7 +299,7 @@ function whatBlocks(facts: Facts, repository: string | null, choice: Choice, com
   if (computer?.blocked) return computer.blocked
   if (choice.account && !account) return explain(isAddress(choice.account) ? 'address_removed' : 'account_removed')
   if (account?.blocked) return account.blocked
-  if (computers.every(c => c.blocked)) return explain('no_usable_computer', { count: computers.length })
+  if (computers.every(c => c.blocked)) return explain('no_usable_computer', { count: computers.length, shared: computers.some(c => c.shared) })
   if (!accounts.length) return noAccounts(computer?.computer)
   if (accounts.every(a => a.blocked)) return explain('no_usable_account')
   if (!computer) return explain(account ? 'computer_not_chosen' : 'nothing_chosen')
@@ -329,6 +355,14 @@ export function picked(facts: Facts, repository: string | null, choice: Choice, 
   const ownModel = (id: string | null) => isAddress(id) || isHubSource(id)
   const otherModels = changed && (ownModel(now.account) || ownModel(choice.account) || agentOf(now.account) !== agentOf(choice.account))
   return filledIn(facts, repository, otherModels ? { ...now, model: null } : now)
+}
+
+export function otherPlace(facts: Facts, repository: string | null, { machine, account, agent, model }: Pick<WorkAttempt['target'], 'machine' | 'account' | 'agent' | 'model'>): WorkOrder['target'] {
+  const other = computerOptions(facts, repository).find(({ computer, blocked }) => computer.id !== machine && !blocked)?.computer.id
+  if (!other) return null
+  const there = isAddress(account) || isHubSource(account) ? undefined : facts.accounts.find(one => one.machine === other && one.agent === agent && one.state === 'ready')
+  const next = picked(facts, repository, { machine, account, model }, { machine: other, account: there?.id ?? account })
+  return next.machine && next.account ? { machine: next.machine, account: next.account, model: there ? model : next.model } : null
 }
 
 export function usualChoice(facts: Facts, repository: string | null, last: Choice | null): Choice {

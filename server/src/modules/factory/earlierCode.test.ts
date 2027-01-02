@@ -8,6 +8,7 @@ import { setStarter } from '../runs/testing/kept.ts'
 import type { RunView } from '../runs/index.ts'
 import { builtOnAt, builtOnNow } from './builtOn.ts'
 import { buildPrompt, MAX_PROMPT_CHARS, promptIfFits, type BuildPrompt } from './prompt.ts'
+import { factoryMember } from './testing/twoPeople.ts'
 import { evidence, HEAD, REPO, setupBuilds } from './testing/builds.ts'
 
 const STARTS_FROM_CODE = '0.2.220'
@@ -32,7 +33,7 @@ async function rejected() {
   const there = (requestId: string) => s.press(requestId, { machine: laptop.machineId, account: laptop.account })
   const ask = async (spec: RunSpec, by: Desk = laptop, leaseToken = spec.leaseToken) => {
     const res = await s.request(`/api/runner/runs/${spec.id}/code`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${by.token}` }, body: JSON.stringify({ leaseToken }) })
-    return { status: res.status, body: await res.json() as { grant?: string; error?: { code: string } } }
+    return { status: res.status, body: await res.json() as { grant?: string; error?: { code: string; message: string } } }
   }
   const open = async (grant: string, commit = HEAD) => {
     const res = await s.request('/api/runner/code/open', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${laptop.token}` }, body: JSON.stringify({ grant, address: '100.64.0.7', repository: REPO, commit }) })
@@ -83,6 +84,16 @@ test('the attempt says how its build really started, and a report that can’t b
   assert.deepEqual((await s.attempt(2)).builtOn, { attempt: 1, how: 'commit' })
 })
 
+test('a fresh start leaves the earlier code out and starts from the default branch with the report', async () => {
+  const s = await rejected()
+  assert.deepEqual((await s.press('two', { from: 'default_branch' })).body.attempt.builtOn, { attempt: 1, how: 'summary' })
+  const spec = only(await s.desk.claim())
+  const { from, code, acceptUnchanged } = buildOf(spec)
+  assert.deepEqual([from, code, acceptUnchanged], [null, undefined, undefined])
+  assert.match(spec.prompt, /<earlier-attempt attempt="1">/)
+  assert.match(spec.prompt, /Send only one\./)
+})
+
 test('a computer with an older Legan starts from the summary, and the attempt says that at once', async () => {
   const s = await rejected()
   await s.there('two')
@@ -94,7 +105,9 @@ test('a computer with an older Legan starts from the summary, and the attempt sa
 test('a question keeps both instructions, and the answer is in each', async () => {
   const s = await rejected()
   await s.there('two')
-  await s.laptop.report(only(await s.laptop.claim()), [{ seq: 1, type: 'code', how: 'commit', from: 'computer' }, { seq: 2, type: 'question', text: 'Which one?' }])
+  const first = only(await s.laptop.claim())
+  await s.laptop.report(first, [{ seq: 1, type: 'code', how: 'commit', from: 'computer' }])
+  await s.laptop.asks(first, 'Which one?', {}, 2)
   assert.equal((await s.settle(s.call(s.person, 'POST', `/runs/${(await s.attempt(2)).run}/answer`, { requestId: 'a1', text: 'The first.' }))).status, 200)
   const spec = only(await s.laptop.claim())
   for (const text of [spec.prompt, buildOf(spec).code?.prompt ?? '']) assert.match(text, /The person answered:\nThe first\.$/)
@@ -203,11 +216,12 @@ test('when the report of the earlier attempt doesn’t fit, the other instructio
 
 test('a teammate who built on their own computer gets their code on their second one', async () => {
   const s = await rejected()
-  const lan = await s.someone('lan@example.com')
-  await ownedBy(s.platform.db, s.desk.machineId, lan.accountId)
-  const theirs = await s.computer(s.person, 'Theirs', undefined, lan.accountId)
+  const lan = await factoryMember(s)
+  await setStarter(s.platform.db, s.person.accountId, lan, { build: true, order: s.id })
+  await ownedBy(s.platform.db, s.desk.machineId, lan)
+  const theirs = await s.computer(s.person, 'Theirs', undefined, lan)
   const prepared = await s.parts.starts.prepare(s.person.accountId, s.id)
-  await s.inTx(tx => s.parts.starts.start(tx, s.person.accountId, lan.accountId, s.id, { pick: { source: `${theirs.account}/1`, machine: theirs.machineId } }, prepared))
+  await s.inTx(tx => s.parts.starts.start(tx, s.person.accountId, lan, s.id, { pick: { source: `${theirs.account}/1`, machine: theirs.machineId } }, prepared))
   await s.platform.outbox.drain()
   const given = await s.ask(only(await theirs.claim()), theirs)
   assert.equal(given.status, 200, JSON.stringify(given))
@@ -252,21 +266,23 @@ for (const where of ['this computer', 'another computer']) test(`a waiting build
   const s = await withSecondPerson()
   const here = where === 'this computer'
   await (here ? s.press('two') : s.there('two'))
+  await factoryMember(s, s.lan.accountId)
   await s.giveToLan()
-  await s.share()
+  assert.equal((await s.sync(s.person, { mutationId: 'close-team', collection: 'teams', id: 'studio', op: 'patch', data: { access: 'private', members: [s.person.accountId] } }))?.status, 'applied')
   assert.deepEqual(await (here ? s.desk : s.laptop).claim(), [])
   await s.platform.outbox.drain()
-  const { state, reason } = await s.attempt(2)
-  assert.deepEqual([state, reason], ['stopped', 'source_closed'])
+  const { state, reason, error } = await s.attempt(2)
+  assert.deepEqual([state, reason, error], ['stopped', 'factory_access_lost', 'The person who started this work can’t use Factory in this project any more.'])
 })
 
 test('a build that already runs gets no permission once its starter may not see the work order', async () => {
   const s = await withSecondPerson()
   await s.there('two')
   const spec = only(await s.laptop.claim())
+  await factoryMember(s, s.lan.accountId)
   await s.giveToLan()
   assert.equal((await s.ask(spec)).status, 200)
-  await s.share()
+  assert.equal((await s.call(s.person, 'PATCH', '/members/' + s.lan.accountId, { factory: false })).status, 200)
   const refused = await s.ask(spec)
-  assert.deepEqual([refused.status, refused.body.error?.code], [403, 'grant_refused'])
+  assert.deepEqual([refused.status, refused.body.error?.code, refused.body.error?.message], [403, 'factory_access_lost', 'The person who started this work can’t use Factory in this project any more.'])
 })

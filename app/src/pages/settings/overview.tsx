@@ -46,12 +46,12 @@ export function Overview() {
 
       <SettingsSection className="s-section s-ov" title="Workspace">
         <div className="s-stats">
-          <a className="s-stat" href={hrefTo('/settings/members')}>
+          <a className="s-stat" href={hrefTo('/members')}>
             <div className="k"><Icon name="members" />Members</div>
             <div className="n">{people.length}</div>
             <div className="d">{admins} admin{admins === 1 ? '' : 's'}{available('billing') && <>, {open} seat{open === 1 ? '' : 's'} open</>}</div>
           </a>
-          <a className="s-stat" href={hrefTo('/settings/teams')}>
+          <a className="s-stat" href={hrefTo('/teams')}>
             <div className="k"><Icon name="teams" />Teams</div>
             <div className="n">{teams.filter(t => !t.archived).length}</div>
             <div className="d">{privateTeams} private team{privateTeams === 1 ? '' : 's'}</div>

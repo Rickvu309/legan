@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
 import { Button, Callout, Crumbs, EmptyState, Icon, Menu, Panel, SegmentedControl, usePopover, useToastClearance } from '../../../design-system/index.ts'
+import { workingTime } from '../attempts/times.ts'
+import { useRuns } from '../attempts/useAttempt.ts'
 import { FACTORY_START } from '../frame/paths.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
@@ -11,16 +13,17 @@ import { VisibleText } from './changes/parts.tsx'
 import { Checks } from './Checks.tsx'
 import { Criteria } from './Criteria.tsx'
 import { Decision } from './Decision.tsx'
-import { Files } from './Files.tsx'
+import { Files, ResolutionNotice, useVersions } from './Files.tsx'
 import { Report } from './Report.tsx'
 import { FollowUps } from './FollowUps.tsx'
+import { GithubGiven } from './Github.tsx'
 import { History } from './History.tsx'
 import { orderPath, reviewPath } from './paths.ts'
 import { ChangedPaths, OldNames, ShowFile } from './Place.tsx'
 import { oldNames, pathsOf } from './said.ts'
 import { SpecChangeEditor } from './SpecChange.tsx'
 import { useAttempts, useReview, useReviewKeys, useReviews, useSpecs, type ReviewState } from './useReview.ts'
-import { builtBy, tookText } from './words.ts'
+import { builtBy } from './words.ts'
 import './review.css'
 
 const NO_BREAK = '\u00a0'
@@ -30,13 +33,13 @@ const ABOVE = 16
 
 function Intro({ review }: { review: ReviewState }) {
   const { order, attempt, before, judging } = review
-  const took = tookText(attempt.startedAt, attempt.endedAt)?.replace(' ', NO_BREAK)
+  const took = workingTime(attempt, useRuns(attempt))?.replace(' ', NO_BREAK)
   return (
     <header className="fac-rv-intro">
       <h1 className="type-section"><a href={hrefTo(orderPath(order.key))}>{attempt.title}</a></h1>
       <p className="fac-rv-by">{order.key}, attempt {attempt.n}. {builtBy(attempt.target.agent)} on {attempt.target.machineName}{took ? ` in ${took}` : ''}.</p>
       {before && judging && before.review.decision === 'changes_requested' && (
-        <Callout tone="pending" size="sm" icon="reply" title={`You asked after attempt ${before.n}`}><p className="fac-rv-pre">{before.review.note || 'See the criteria you marked below.'}</p></Callout>
+        <Callout tone="pending" size="sm" icon="reply" title={`You asked after attempt ${before.n}`}><p className="fac-rv-pre">{before.review.note || (before.review.githubCount ? 'See the GitHub items below.' : 'See the criteria you marked below.')}</p></Callout>
       )}
     </header>
   )
@@ -74,9 +77,21 @@ function AttemptMenu({ order, attempt, attempts }: { order: WorkOrder; attempt: 
   )
 }
 
-function Review({ order, attempt, attempts }: { order: WorkOrder; attempt: WorkAttempt; attempts: readonly WorkAttempt[] }) {
+function Review({ order, attempt, attempts, ask }: { order: WorkOrder; attempt: WorkAttempt; attempts: readonly WorkAttempt[]; ask: string | undefined }) {
   const leave = () => navigate(orderPath(order.key))
-  const review = useReview(order, attempt, attempts, leave)
+  const versions = useVersions(attempt.evidence)
+  const review = useReview(order, attempt, attempts, leave, versions.complete)
+  const changesAsked = useRef(false)
+  useEffect(() => {
+    if (changesAsked.current || ask !== 'changes') return
+    if (review.reopen) {
+      changesAsked.current = true
+      review.reopen()
+    } else if (review.judging) {
+      changesAsked.current = true
+      review.request()
+    }
+  })
   useReviewKeys(review, leave)
   const reviews = useReviews(order.id)
   const project = useStore(s => s.projects.find(item => item.id === order.project))
@@ -129,6 +144,8 @@ function Review({ order, attempt, attempts }: { order: WorkOrder; attempt: WorkA
         <div className="fac-rv-left">
           <div ref={scroll} className="fac-rv-scroll">
             <Intro review={review} />
+            <ResolutionNotice evidence={attempt.evidence} unavailable={versions.unavailable} show={showFile} />
+            {attempt.github && <GithubGiven attempt={attempt} />}
             <FollowUps order={order} attempts={attempts} only={attempt.id} />
             <Criteria review={review} />
             <Report order={order} attempt={attempt} />
@@ -141,7 +158,7 @@ function Review({ order, attempt, attempts }: { order: WorkOrder; attempt: WorkA
         <div className="fac-rv-right">
           {writing
             ? <SpecChangeEditor attempt={attempt} change={draft.change} onType={next => set(now => ({ change: next(now.change) }))} onClose={() => setWriting(false)} />
-            : <section className="fac-rv-files" aria-label="Changed files"><Files attempt={attempt} seek={seek} onShown={review.setChangesShown} /></section>}
+            : <section className="fac-rv-files" aria-label="Changed files"><Files attempt={attempt} versions={versions} seek={seek} onShown={review.setChangesShown} /></section>}
         </div>
       </div>
     </Panel></ChangedPaths></OldNames></ShowFile>
@@ -163,5 +180,5 @@ export function ReviewPage({ params, query }: { params: Record<string, string>; 
       </Panel>
     )
   }
-  return <Review key={attempt.id} order={order} attempt={attempt} attempts={attempts} />
+  return <Review key={attempt.id} order={order} attempt={attempt} attempts={attempts} ask={query['ask']} />
 }

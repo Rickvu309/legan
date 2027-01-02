@@ -1,8 +1,8 @@
 import { useMemo } from 'react'
-import { besideOthers, may } from '../../../lib/rights/rights.ts'
+import { may } from '../../../lib/rights/rights.ts'
 import { useStore, type AppState } from '../../../lib/store.ts'
 
-type Where = Pick<AppState, 'workspace'>
+type Where = Pick<AppState, 'workspace' | 'workspaceFactory'>
 
 export const isOffered = (id: string, state: Where): boolean => id !== 'feedback' || may('feedback', 'change', state)
 
@@ -10,7 +10,6 @@ export const offered = <M extends { id: string }>(modules: readonly M[], state: 
 
 export function useOffered<M extends { id: string }>(modules: readonly M[]): readonly M[] {
   const workspace = useStore(s => s.workspace)
-  return useMemo(() => offered(modules, { workspace }), [modules, workspace])
+  const workspaceFactory = useStore(s => s.workspaceFactory)
+  return useMemo(() => offered(modules, { workspace, workspaceFactory }), [modules, workspace, workspaceFactory])
 }
-
-export const onlyOwnerSees = (id: string, state: Where, off: ReadonlySet<string>): boolean => id === 'feedback' && besideOthers(state) && isOffered(id, state) && !off.has(id)

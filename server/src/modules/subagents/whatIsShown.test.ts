@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { AgentId } from '../../../../shared/index.ts'
+import { AGENT_IDS, AGENTS } from '../../platform/agents/agentList.ts'
 import { newId } from '../../platform/index.ts'
 import { addTurns } from '../runs/testing/turns.ts'
 import { desk, type Desk } from './testing/desk.ts'
@@ -150,26 +152,32 @@ test('five names of one message come along and the others are listed', async () 
   assert.match(prompt, /only 5 chats come along with one message: chat-zebra006, chat-zebra007\./)
 })
 
-test('a long chat that comes with its name says that it is cut, and names the tool only to an agent that has it', async () => {
+test('a long chat that comes with its name says that it is cut, and names the tool only to work that has it', async t => {
+  const { toolsFrom } = AGENTS.claude
+  t.after(() => Object.assign(AGENTS.claude, { toolsFrom }))
   const s = await desk()
   await s.chat('ses-aaaaaaaa', [['Go', `${'text '.repeat(1199)}😀😀😀😀😀😀`]])
   await s.chat('ses-bbbbbbbb', [['Go', 'Short.']])
-  const promptOf = async (session: string, chat: string, agent: 'claude' | 'grok') => {
+  const promptOf = async (session: string, chat: string, agent: AgentId) => {
     const spec = await s.begin(session, `Look at @${chat}`, { agent })
     await s.end(spec, 'Yes.')
+    isWhole(spec.prompt)
     return spec.prompt
   }
-  const cut = /This is cut\. For the rest, use read_chat with chat-aaaaaaaa\.$/
-  const [withTool, without, whole] = [await promptOf('ses-cccccccc', 'chat-aaaaaaaa', 'claude'), await promptOf('ses-dddddddd', 'chat-aaaaaaaa', 'grok'), await promptOf('ses-eeeeeeee', 'chat-bbbbbbbb', 'claude')]
-  for (const text of [withTool, without, whole]) isWhole(text)
-  assert.match(withTool, cut)
+  const cut = /This is cut\. For the rest, use read_chat with chat-aaaaaaaa\.$/m
+  for (const agent of AGENT_IDS) {
+    assert.match(await promptOf(`ses-long-${agent}`, 'chat-aaaaaaaa', agent), cut, agent)
+    assert.doesNotMatch(await promptOf(`ses-whole-${agent}`, 'chat-bbbbbbbb', agent), /This is cut/, agent)
+  }
+  Object.assign(AGENTS.claude, { toolsFrom: { ...toolsFrom, agent: '99.0.0' } })
+  const without = await promptOf('ses-dddddddd', 'chat-aaaaaaaa', 'claude')
   assert.match(without, / …$/)
-  assert.doesNotMatch(whole, /This is cut/)
+  assert.doesNotMatch(without, /read_chat/)
 })
 
 test('a part never begins or ends with half a character', async () => {
   const { wordsIn } = (await desk()).runs.search
-  const turn: Reading['turns'][number] = { runId: newId('run') as never, number: 1, at: '2026-12-30T10:00:00.000Z', agent: 'claude', state: 'done', message: 'Go', answer: '', writer: null, quotes: false, reason: null, resetsAt: null, leftOut: false, files: [] }
+  const turn: Reading['turns'][number] = { runId: newId('run') as never, number: 1, at: '2026-12-30T10:00:00.000Z', agent: 'claude', state: 'done', message: 'Go', answer: '', later: [], writer: null, quotes: false, reason: null, resetsAt: null, leftOut: false, files: [] }
   for (let shift = 0; shift < 8; shift++) {
     const answer = `${'a'.repeat(shift)} ${'😀👩‍👩‍👧'.repeat(700)} zebra ${'👩‍👩‍👧😀'.repeat(2000)}`
     isWhole(around(answer, hitsIn(answer, 'zebra', wordsIn), 500 + shift))
@@ -199,7 +207,7 @@ test('nothing is given when the work ended while the text was read', async () =>
   await s.chat('ses-aaaaaaaa', [['Zebra', 'First.']])
   const spec = await s.begin('ses-cccccccc', 'Read it')
   const holding = { runId: spec.id as never, workspace: s.me, person: s.me, session: spec.sessionId, outside: false, web: true, starts: false }
-  const tools = toolsOf({ ...s.runs.search, saw: async () => false }, s.platform.db, async () => null, () => holding, async () => 'none')
+  const tools = toolsOf({ ...s.runs.search, saw: async () => false }, s.platform.db, async () => null, () => holding, async () => 'none', async () => null, async () => {})
   for (const [name, input] of [['find_chats', { words: 'zebra' }], ['read_chat', { chat: 'chat-aaaaaaaa' }], ['read_chat', { chat: 'chat-neverwas' }]] as const) {
     const { use } = tools.find(one => one.listed.name === name)!
     await assert.rejects(async () => use(input as never), { status: 401 }, name)

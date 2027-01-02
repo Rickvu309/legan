@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { inspectRoutes } from 'hono/dev'
 import { modules } from './modules.ts'
 import { identity, testSignIn } from './modules/identity/index.ts'
 import { membersFor } from './modules/identity/testing/members.ts'
@@ -43,6 +44,8 @@ const personal = [
   'GET /api/machines/left',
   'DELETE /api/machines/:id',
   'PUT /api/machines/:id/paused',
+  'PUT /api/machines/:id/audience',
+  'POST /api/machines/:id/audience/answer',
   'POST /api/machines/:id/same',
   'POST /api/machines/:id/look',
   'PUT /api/machines/:id/at-once',
@@ -61,12 +64,30 @@ const personal = [
   'GET /api/machines/:id/hub/used',
   'GET /api/machines/:id/hub/former',
   'DELETE /api/machines/:id/hub/former/:guest/name',
+  'GET /api/machines/:id/hub/hours',
+  'GET /api/machines/:id/on-times',
+  'GET /api/machines/:id/hub/requests',
+  'POST /api/machines/:id/hub/requests',
+  'DELETE /api/machines/:id/hub/requests/:request',
+  'PUT /api/machines/:id/hub/costs',
+  'GET /api/machines/:id/hub/accounts',
+  'GET /api/machines/:id/tailscale',
+  'POST /api/machines/:id/tailscale/sign-in',
+  'POST /api/machines/:id/tailscale/link',
+  'GET /api/machines/:id/stays-on',
+  'GET /api/machines/:id/hub/plan',
+  'PUT /api/hub-plan',
+  'POST /api/hub-plan/:id/again',
+  'POST /api/hub-plan/:id/now',
+  'DELETE /api/hub-plan/:id',
   'GET /api/auth/workspaces',
   'GET /api/auth/invitations',
   'POST /api/auth/invitations/:id',
   'GET /api/auth/sessions',
   'DELETE /api/auth/sessions',
   'DELETE /api/auth/sessions/:id',
+  'POST /api/auth/confirm',
+  'POST /api/auth/confirm/verify',
   'POST /api/auth/workspace',
   'GET /api/bot/history',
   'GET /api/bot/days/:day',
@@ -85,7 +106,6 @@ const personal = [
 ]
 
 const notConverted = [
-  'GET /api/factory',
   'POST /api/factory/requirements',
   'POST /api/factory/blueprints',
   'POST /api/factory/blueprints/:id/approve',
@@ -93,6 +113,8 @@ const notConverted = [
   'GET /api/factory/versions/:id',
   'GET /api/factory/versions/:id/:n',
   'POST /api/factory/specs/:id/restore',
+  'POST /api/factory/github-issues',
+  'GET /api/factory/github-issues/:run',
   'POST /api/factory/work-orders',
   'POST /api/factory/work-orders/:id/links',
   'POST /api/factory/work-orders/:id/pins',
@@ -114,8 +136,13 @@ const notConverted = [
   'GET /api/factory/attempts/:id',
   'POST /api/factory/attempts/:id/checks',
   'POST /api/factory/attempts/:id/review',
+  'POST /api/factory/attempts/:id/github',
+  'GET /api/factory/attempts/:id/github/:run',
+  'GET /api/factory/attempts/:id/github',
   'GET /api/factory/attempts/:id/pull-request',
   'POST /api/factory/attempts/:id/deliver',
+  'POST /api/factory/attempts/:id/move',
+  'POST /api/factory/attempts/:id/move/fresh',
   'POST /api/factory/deliveries/:id/refresh',
   'POST /api/factory/proposals/:id/accept',
   'POST /api/factory/proposals/:id/dismiss',
@@ -147,6 +174,7 @@ const notConverted = [
 ]
 
 const requireReader = [
+  'GET /api/factory',
   'POST /api/needs/page-error',
   'POST /api/documents/:id/web',
   'GET /api/runs/:id',
@@ -154,6 +182,7 @@ const requireReader = [
   'GET /api/decks/runs/:id',
   'GET /api/documents/:id/export',
   'GET /api/runs/tokens',
+  'GET /api/runs/order/accounts',
   'GET /api/auth/session',
   'PATCH /api/auth/workspace',
   'GET /api/members/invitations',
@@ -171,9 +200,15 @@ const requireReader = [
   'GET /api/files/:id/text',
   'POST /api/runs',
   'POST /api/runs/resolve',
+  'GET /api/runs/waiting/:id',
+  'POST /api/runs/waiting/:id/send',
+  'POST /api/runs/waiting/:id/now',
+  'POST /api/runs/waiting/:id/remove',
   'POST /api/runs/:id/stop',
   'POST /api/runs/:id/answer',
   'POST /api/runs/:id/rerun',
+  'POST /api/runs/:id/move',
+  'POST /api/runs/:id/move/cancel',
   'POST /api/documents/:id/save',
   'GET /api/documents/:id/versions',
   'GET /api/documents/:id/versions/:n',
@@ -184,6 +219,15 @@ const requireReader = [
   'GET /api/documents/:id/slides',
   'POST /api/documents/:id/slides/edit',
   'POST /api/documents/:id/ask',
+  'GET /api/subagents/chats/:id',
+  'POST /api/subagents/chats/:id/stop',
+  'POST /api/subagents/chats/:id/stop-all',
+  'POST /api/subagents/chats/:id/wishes/:wish/yes',
+  'POST /api/subagents/chats/:id/wishes/:wish/no',
+  'POST /api/subagents/chats/:id/move-suggestions/:suggestion/dismiss',
+  'GET /api/subagents/chats/:id/talks',
+  'POST /api/subagents/chats/:id/talks/:talk/stop',
+  'GET /api/subagents/talks/:talk',
 ]
 
 test('every signed-in address names the person or the workspace reader', async t => {
@@ -229,21 +273,40 @@ test('addresses without workspace checks refuse another workspace before doing t
   assert.equal((await needs(other.accountId)).status, 404)
 })
 
-test('a Member naming the Owner’s workspace cannot read or write Factory records before the rights check is ready', async t => {
+test('every Factory action requires workspace access and Factory membership', async t => {
   const { app, platform } = await testApp(modules)
   t.after(() => platform.close())
   const owner = await testSignIn(app, platform)
   const member = await testSignIn(app, platform)
+  const stranger = await testSignIn(app, platform)
   const made = await app.request('/api/auth/workspace', { method: 'POST', headers: owner.headers, body: JSON.stringify({ name: 'Studio' }) })
   assert.equal(made.status, 201)
   const members = membersFor(platform.db, owner.accountId)
   await members.allowSeveral()
   await members.join(member.accountId, 'Member')
-  const headers = { ...member.headers, 'x-legan-workspace': owner.accountId }
-  assert.equal((await app.request('/api/auth/workspaces', { headers })).status, 200)
+  const named = (who: typeof member) => ({ ...who.headers, 'x-legan-workspace': owner.accountId })
   const transactions = t.mock.method(platform.db, 'tx')
-  const read = await app.request('/api/factory', { headers })
-  const body = JSON.stringify({ requestId: 'new', project: 'portal', title: 'Compare dates' })
-  const write = await app.request('/api/factory/requirements', { method: 'POST', headers, body })
-  assert.deepEqual([read.status, write.status, transactions.mock.callCount()], [404, 404, 0])
+  const routes = inspectRoutes(app).filter(({ path, isMiddleware }) => !isMiddleware && /^\/api\/factory(?:\/|$)/.test(path))
+  assert.ok(routes.length > 1)
+  for (const { method, path } of routes) {
+    const url = path.replace(/:\w+/g, 'unknown')
+    const isStatus = method === 'GET' && path === '/api/factory'
+    const isTools = method === 'ALL' && path === '/api/factory/tools'
+    for (const who of [member, stranger]) {
+      const before = transactions.mock.callCount()
+      const response = await app.request(url, { method: isTools ? 'POST' : method, headers: named(who), ...(method !== 'GET' && { body: '{}' }) })
+      assert.equal(transactions.mock.callCount() - before, who === member && !isTools ? 1 : 0)
+      if (who === member && isStatus) {
+        assert.equal(response.status, 200)
+        assert.equal(response.headers.get('cache-control'), 'no-store')
+        assert.deepEqual(await response.json(), { enabled: false, mayUse: false, mayEnable: false, mayBuild: false, mayTest: false })
+      } else if (isTools) {
+        assert.equal(response.status, 401)
+        assert.equal((await response.json() as { error: { code: string } }).error.code, 'tools_closed')
+      } else {
+        assert.equal(response.status, 404, method + ' ' + path)
+        assert.deepEqual(await response.json(), { error: { code: 'not_found', message: 'Nothing is here.' } }, method + ' ' + path)
+      }
+    }
+  }
 })

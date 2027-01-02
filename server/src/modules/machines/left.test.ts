@@ -63,7 +63,7 @@ test('a window is kept with its name, the share used, its reset time and the tim
     { window: 'seven_day', used: 10, resetsAt: null, reportedAt: s.iso() },
     { window: 'five_hour', used: 38, resetsAt: RESETS, reportedAt: s.iso(2 * MINUTE) },
   ] }])
-  assert.deepEqual((await s.stored()).map(row => Object.keys(row).toSorted().join()), ['account_id,reported_at,resets_at,sign_in_id,source,used,window_name', 'account_id,reported_at,resets_at,sign_in_id,source,used,window_name'])
+  assert.deepEqual((await s.stored()).map(row => Object.keys(row).toSorted().join()), ['account_id,reached,reported_at,resets_at,sign_in_id,source,used,window_name', 'account_id,reached,reported_at,resets_at,sign_in_id,source,used,window_name'])
   assert.equal((await s.app.request('/api/machines/left')).status, 401)
 })
 

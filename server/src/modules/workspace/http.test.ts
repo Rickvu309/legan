@@ -594,7 +594,7 @@ async function replay(who: SignedIn, position: string, server = main) {
   }
 }
 
-for (const collection of ['computers', 'agentAccounts', 'aiSources', 'hubs', 'hubUses']) {
+for (const collection of ['computers', 'agentAccounts', 'aiSources', 'hubs', 'hubUses', 'hubPlans']) {
   test(`each person sees their own changes to ${collection} through deletion`, async t => {
     const a = await testSignIn(app, platform)
     const b = await testSignIn(app, platform)

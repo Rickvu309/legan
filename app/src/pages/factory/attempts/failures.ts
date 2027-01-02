@@ -1,3 +1,4 @@
+import { stopWords } from '../../../lib/presentation.ts'
 import type { Computer, PlanLimit, WorkAttempt, WorkBlock } from '../../../../../shared/index.ts'
 import { isAddress } from '../../../lib/accounts/accounts.ts'
 import { AGENTS, can, knowsAgent } from '../../../lib/agent/computer.ts'
@@ -7,9 +8,10 @@ import { repositoryName } from '../kit/repository.ts'
 import { installAdvice } from '../target/install.ts'
 import { NOT_OPEN } from '../target/notOpen.ts'
 import { explainBlock, type Fix, type TargetNames, type TargetReason } from '../target/target.ts'
+import { isWithoutCode, withoutCode } from './builtOn.ts'
 import { stoppedByServer } from './stops.ts'
 
-type Attempt = Pick<WorkAttempt, 'state' | 'reason' | 'limit' | 'error' | 'target' | 'repository'>
+type Attempt = Pick<WorkAttempt, 'state' | 'reason' | 'limit' | 'error' | 'target' | 'repository'> & Partial<Pick<WorkAttempt, 'builtOn' | 'onto'>>
 
 export type Failure = { title: string; text: string; command?: string; log?: string; action?: NonNullable<Fix['action']>; about: string; blocks?: TargetReason }
 
@@ -100,6 +102,9 @@ export function failureOf(attempt: Attempt, computers?: readonly Computer[]): Fa
   const unknown = { title: UNKNOWN, text: error?.trim() || without, about }
   if (state === 'lost') return { ...LOST(names, ''), about, blocks: 'machine_offline' }
   if (!reason) return unknown
+  if (attempt.onto?.resolve && reason === 'patch_refused') return { title: 'The conflicts couldn’t be resolved', text: error || 'Resolve them in Git.', about }
+  if (reason === 'no_conflicts') return { title: 'The pull request no longer conflicts', text: 'No files changed. Check GitHub for the latest status.', about }
+  if (isWithoutCode(attempt)) return { ...withoutCode({ builtOn: attempt.builtOn ?? null, target }), about }
   const address = isAddress(target.account) && atAddress(attempt, error?.trim() ?? '')
   if (address) return { ...address, about: target.accountMachine }
   const throughHub = hubEnding({ reason, source: target.account, label: target.accountLabel, agent: target.agent, computer: names.computer, limit, kind: 'build' })
@@ -126,10 +131,12 @@ export function reasonOf(attempt: Attempt): string {
   return failure?.title === UNKNOWN ? firstSentence(attempt.error ?? '') : failure?.title ?? ''
 }
 
-export function stoppedLine({ state, reason, target }: Pick<WorkAttempt, 'state' | 'reason' | 'target'>, { began, byYou }: { began: boolean; byYou: boolean }): string | null {
+export function stoppedLine({ state, reason, unfinished }: Pick<WorkAttempt, 'state' | 'reason' | 'unfinished'>, { began, byYou }: { began: boolean; byYou: boolean }): string | null {
   if (state !== 'stopped') return null
+  const ended = stopWords(reason)
+  if (ended) return ended
   if (reason === 'factory_off') return 'This build stopped because the software factory was turned off. Build again when you’re ready.'
   if (reason === 'build_not_open') return `This build stopped before it started. ${NOT_OPEN}`
   if (!byYou || stoppedByServer({ reason })) return 'This build stopped before it finished. Build again when you’re ready.'
-  return began ? `You stopped this build. What it had written is kept on ${target.machineName}.` : 'You stopped this build before it started, so nothing was written.'
+  return began || unfinished ? 'You stopped this build.' : 'You stopped this build before it started, so nothing was written.'
 }

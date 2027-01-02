@@ -38,6 +38,7 @@ test('the line under Build says what the next attempt starts from', () => {
   assert.equal(buildNote(2, { n: 1 }, 'Studio Mac', null), 'Starts attempt 2. Attempt 1 stays here.')
   assert.equal(buildNote(2, { n: 1 }, 'Studio Mac', review('Fix it', 1)), 'The agent gets your note and the criterion you marked not met.')
   assert.equal(buildNote(2, { n: 1 }, 'Studio Mac', review(' ', 3)), 'The agent gets the 3 criteria you marked not met.')
+  assert.equal(buildNote(2, { n: 1 }, 'Studio Mac', null, 7), 'Starts attempt 2. Attempt 1 stays here. The folder holds the files of pull request #7, including changes other people made.')
   assert.equal(buildNote(2, { n: 1 }, 'Studio Mac', review('', 0)), 'Starts attempt 2. Attempt 1 stays here.')
 })
 
@@ -114,4 +115,13 @@ test('Undo leaves a sent answer, a newer draft and another account alone', () =>
   update(s => ({ session: { ...s.session, me: 'another' } }))
   changed()
   assert.equal(getState().composerDrafts[key], undefined)
+})
+
+test('a move retries one press and gives the next press a new request', async () => {
+  let n = 0
+  const requests = createRequests(() => String(++n))
+  const move = 'move:order:1:laptop:account:model'
+  await assert.rejects(requests.send(move, async id => { throw new Error(id) }), /1/)
+  assert.equal(await requests.send(move, async id => id), '1')
+  assert.equal(await requests.send(move, async id => id), '2')
 })

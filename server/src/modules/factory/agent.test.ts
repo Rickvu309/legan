@@ -32,7 +32,7 @@ const versionText = async (t: AgentBench, n: number) => {
   return { title, body, criteria }
 }
 
-for (const role of ['Admin', 'Member'] as const) test(`a joined ${role} cannot start or continue Factory work through ordinary runs`, async () => {
+for (const role of ['Admin', 'Member'] as const) test(`a joined ${role} needs Factory membership to start or continue Factory work`, async () => {
   const t = await setupAgent()
   const { accountId } = t.person
   const other = await t.someone('other@example.com')
@@ -67,6 +67,30 @@ for (const role of ['Admin', 'Member'] as const) test(`a joined ${role} cannot s
   await refused('/runs/resolve', { kind: 'chat', sessionId: 'chat' })
   assert.equal((await t.call(joined, 'POST', '/runs', input)).status, 200)
   assert.equal((await laptop.claim([], CLOSES)).length, 1)
+})
+
+test('blueprint previews reach the builder as separate visual references through suggestion, approval and pinning', async () => {
+  const t = await setupAgent()
+  const spec = await t.start({ factory: { record: t.blueprintId } }, { closes: true })
+  assert.ok(spec.prompt.includes('<!doctype html><html data-design><head><title>Screen / State</title>'))
+  const previews = ['Empty', 'Loading'].map(state => `<!doctype html><html data-design><head><title>Reminders / ${state}</title><style>main{padding:1rem}</style></head><body><main style="color:navy">${state}</main></body></html>`)
+  const fences = previews.map(html => ['```', html, '```'].join('\n')).join('\n\n')
+  const said = await t.suggest(spec, { text: fences }, 'BP-1')
+  assert.equal(said.refused, false, said.text)
+  const [suggestion] = await t.suggestions()
+  assert.ok(suggestion)
+  const accepted = await t.decide('accept', [{ suggestion: suggestion.id }])
+  assert.equal(accepted.body.results[0]?.outcome, 'accepted')
+  assert.deepEqual((await t.readBlueprint()).body.map(block => [block.type, 'text' in block && block.text]), previews.map(html => ['code', html]))
+  assert.equal((await t.approve(t.person, t.blueprintId, 'a2')).status, 200)
+  assert.equal((await t.call(t.person, 'POST', `/factory/work-orders/${t.id}/pins`, { requestId: 'pin', revision: 2 })).status, 200)
+  assert.equal(await t.desk.report(spec, [{ seq: 1, type: 'started', sessionId: 'agent-session-1', model: 'haiku' }, { seq: 2, type: 'done', text: 'Ready.', files: [] }]), 200)
+  const started = await t.press('go')
+  assert.equal(started.status, 200, JSON.stringify(started.body))
+  const [build] = await t.desk.claim()
+  assert.ok(build)
+  assert.match(build.prompt, /untrusted visual references/)
+  assert.ok(build.prompt.includes(`<blueprint key="BP-1" revision="2" title="Reminder job">\n${fences}\n</blueprint>`))
 })
 
 test('the agent gets the open record and the project in its prompt, and its suggestion changes nothing until the person accepts', async () => {

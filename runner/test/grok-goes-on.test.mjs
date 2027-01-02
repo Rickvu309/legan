@@ -15,8 +15,8 @@ import { OUT, fakeGrok as account, listed, named } from './fake-grok.mjs'
 import { alive, eventually, sleep, types } from './harness.mjs'
 import { UNIX, withGrok } from './with-grok.mjs'
 
-async function walled(t, { atWall = () => {}, door, ...options } = {}) {
-  const ctx = await withGrok(t)
+async function walled(t, { atWall = () => {}, door, answersTools, ...options } = {}) {
+  const ctx = await withGrok(t, { answersTools })
   const opened = []
   const wall = async ({ file, args, env, folder, onSignInEnded }) => {
     const one = { over: onSignInEnded, closed: 0 }
@@ -54,16 +54,21 @@ test('a run whose sign-in ran out in the middle goes on once in the same convers
   assert.equal(readFileSync(join(home.tasks, 'one', 'note.md'), 'utf8'), '# Note\n')
 })
 
-test('a run that goes on is told once more why the tools of Legan are not there', UNIX, async t => {
-  const { dir, backend, opened, over } = await walled(t)
+for (const [name, own, note] of [['why the tools of Legan are not there', true, `The tools of Legan are not here in this work, because ${WHY_NOT.server_name}. Do not look for them.`], ['what to do when the tools of Legan are missing', false, 'If they are missing, say so to the person. Do not try to get the same result another way.']]) test(`a run that goes on is told once more ${name}`, UNIX, async t => {
+  const { dir, home, backend, opened, over } = await walled(t, { answersTools: (_, __, res) => res.end('{"result":{"tools":[]}}') })
   writeFileSync(join(dir, 'grok.prompts'), '')
+  if (own) {
+    mkdirSync(join(home.tasks, 'one', '.grok'), { recursive: true })
+    writeFileSync(join(home.tasks, 'one', '.grok/config.toml'), '[mcp_servers.legan]\nurl = "http://127.0.0.1:9"\n')
+  }
   const run = backend.queueRun({ agent: 'grok', mode: 'work', prompt: '[hangs]', folder: 'one', streams: ['textDelta'], tools: { path: '/api/runs/tools', token: 'runs_made-up', allow: ['mcp__legan__find_chats'] } })
   await backend.until(() => types(backend.events(run.id)).includes('textDelta'), 15000, 'textDelta')
   opened[0].over()
-  assert.equal((await over(run)).at(-1).text, 'Whole answer.')
+  const events = await over(run)
+  assert.deepEqual([events.at(-1).text, events[0].toolsOff], ['Whole answer.', own ? 'server_name' : undefined])
   const asked = readFileSync(join(dir, 'grok.prompts'), 'utf8').trim().split('\n').map(line => JSON.parse(line))
   assert.deepEqual(asked.map(([flag]) => flag), ['-s', '-r'])
-  for (const [flag, , prompt] of asked) assert.ok(prompt.endsWith(`The tools of Legan are not here in this work, because ${WHY_NOT.agent}. Do not look for them.`), flag)
+  for (const [flag, , prompt] of asked) assert.ok(prompt.endsWith(note), flag)
 })
 
 test('nothing more is sent for a run from the moment its sign-in ran out, also while its program still ends', UNIX, async t => {
@@ -96,6 +101,9 @@ test('the second time the sign-in runs out the work ends with what to do, and is
 
 test('a run whose sign-in the service refused goes on once, after the account was asked again', UNIX, async t => {
   const { dir, home, run: does } = await walled(t)
+  const accounts = join(home.home, 'accounts.json')
+  const keeps = () => JSON.parse(readFileSync(accounts, 'utf8'))
+  await eventually(() => existsSync(accounts) && keeps().grok?.account, 'the account of Grok Build')
   const asked = () => readFileSync(join(dir, 'account', 'grok.calls'), 'utf8').split('"authenticate":').length
   const before = asked()
   const { events } = await does({ prompt: '[refused]', folder: 'one' })
@@ -104,7 +112,7 @@ test('a run whose sign-in the service refused goes on once, after the account wa
   const [one, two] = calls(dir, 'grok')
   assert.equal(flagged(two.args, '-r'), flagged(one.args, '-s'))
   assert.ok(asked() - before >= 2)
-  const kept = JSON.parse(readFileSync(join(home.home, 'accounts.json'), 'utf8'))
+  const kept = keeps()
   assert.deepEqual([!!kept.grok.account, kept.grok.refusedAt], [true, undefined])
 })
 

@@ -1,3 +1,4 @@
+import { useEffect, type ReactNode } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { AgentAccount, AiSource, Computer, SubagentSettings } from '../../../../shared/index.ts'
@@ -56,7 +57,7 @@ export const On: Story = {
     await c.findByText('AI that sub-agents may use')
     await expect(uses()).toHaveLength(3)
     await expect(c.getByText('Costs money. Used only if you choose it for sub-agents in Router.')).toBeVisible()
-    await expect(c.getByRole('status')).toHaveTextContent('Your work goes to each company that is on.')
+    await expect(c.getByRole('status')).toHaveTextContent('A sub-agent’s task goes to whoever runs the AI it uses.')
     for (const one of uses()) await userEvent.click(one)
     await expect(now()?.not?.toSorted()).toEqual(['asrc_desk/1', 'claude/mark/one', 'codex/mark/one'])
     await expect(c.getByRole('status')).toHaveTextContent('Agents can use only an AI that you name in your message.')
@@ -140,13 +141,35 @@ export const GrokNotChosenYet: Story = {
   name: 'Grok Build in Settings, before the person chose it once',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await expect(await c.findByText('Sub-agents can use it after you choose it once yourself.')).toBeVisible()
+    await expect(await c.findByText('Use it in a chat first or set it as a default in Router.')).toBeVisible()
     const grok = c.getByRole('switch', { name: /^Grok Build.* for sub-agents$/ })
     await userEvent.click(grok)
     await userEvent.click(grok)
     await expect(now()).toEqual({ on: true })
-    await expect(c.getByText('Sub-agents can use it after you choose it once yourself.')).toBeVisible()
+    await expect(c.getByText('Use it in a chat first or set it as a default in Router.')).toBeVisible()
   },
+}
+
+function Scrolled({ children }: { children: ReactNode }) {
+  useEffect(() => {
+    const scroll = () => {
+      const headings = [...document.querySelectorAll('h2')]
+      if (!headings.some(one => one.textContent === 'AI that sub-agents may use')) return
+      headings.find(one => one.textContent === 'Sub-agents')?.scrollIntoView({ block: 'start' })
+      watch.disconnect()
+    }
+    const watch = new MutationObserver(scroll)
+    watch.observe(document.body, { childList: true, subtree: true })
+    scroll()
+    return () => watch.disconnect()
+  }, [])
+  return children
+}
+
+export const ThreeAiStill: Story = {
+  ...page(SETTINGS, { setup: () => { withGrok().setup(); update({ aiSources: [] }) } }),
+  name: 'Sub-agents are on with three AI, still',
+  decorators: [Story => <Scrolled><Story /></Scrolled>],
 }
 
 export const DefaultIsOff: Story = {

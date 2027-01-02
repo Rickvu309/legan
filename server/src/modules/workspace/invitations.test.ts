@@ -6,7 +6,7 @@ import { membersFor } from '../identity/testing/members.ts'
 import { workspace, WORKSPACE_LIMITS } from './index.ts'
 import { connectInvitations } from './invitations.ts'
 
-async function setup(t: TestContext) {
+async function setup(t: TestContext, { limitToOne = false } = {}) {
   let changes: ReturnType<IdentityHandle['memberships']> | undefined
   const start = identity.start
   const people = t.mock.method(identity, 'start', (...args: Parameters<typeof start>) => {
@@ -39,6 +39,7 @@ async function setup(t: TestContext) {
   const create = (who: TestSignIn, name: string) => call(who, '/auth/workspace', { name })
   assert.equal((await create(owner, 'Studio')).status, 201)
   const members = membersFor(db, id)
+  if (limitToOne) await members.limitToOne()
   platform.config.invitesOpenFor = new Set([id])
   const inbox = '/auth/invitations'
   const list = async () => (await (await call(colleague, inbox)).json() as { invitations: { id: string; inviter: string | null }[] }).invitations
@@ -49,12 +50,12 @@ async function setup(t: TestContext) {
   const accept = (invitation: string, name = ' Alex   Smith ') => call(colleague, inbox + '/' + invitation, { accept: true, name })
   const profile = () => ws.get(id, 'people', person)
   const role = () => db.tx(async tx => (await service.membershipIn(tx, reader))?.role)
-  const change = (next: 'Admin' | 'Member' | null, self = false) => db.tx(tx => next ? changes!.setRole(tx, actor, person, next) : changes!.leave(tx, self ? reader : actor, person))
+  const change = (next: 'Admin' | 'Member' | null, self = false) => db.tx(tx => next ? changes!.setMembership(tx, actor, person, { role: next }) : changes!.leave(tx, self ? reader : actor, person))
   return { app, platform, clock, ws, owner, colleague, person, reader, id, members, send, accept, profile, change, role, create, list, call }
 }
 
 test('a workspace limited to one member refuses an invitee without a workspace of their own', async t => {
-  const { send, members, accept, list, profile, role } = await setup(t)
+  const { send, members, accept, list, profile, role } = await setup(t, { limitToOne: true })
   const invite = await send()
   const before = await members.revisions()
   const refused = await accept(invite)
@@ -69,7 +70,7 @@ test('a workspace limited to one member refuses an invitee without a workspace o
 })
 
 test('the single membership constraint keeps an invitation open and the workspace unchanged', async t => {
-  const { create, colleague, send, members, accept, list, profile, role } = await setup(t)
+  const { create, colleague, send, members, accept, list, profile, role } = await setup(t, { limitToOne: true })
   assert.equal((await create(colleague, 'Other')).status, 201)
   const invite = await send()
   const before = await members.revisions()
@@ -202,7 +203,7 @@ test('a refused profile change rolls back the membership and reader revisions', 
   const connected = t.mock.method(second, 'memberships')
   connectInvitations(second, { ...ws, mutate: async () => [{ mutationId: 'refusal', status: 'refused', reason: 'forbidden', message: 'Forbidden' }] }, clock, new Map())
   const changes = connected.mock.calls[0]!.result!
-  await assert.rejects(platform.db.tx(tx => changes.setRole(tx, { workspace: id, person: id }, person, 'Admin')), /membership change/)
+  await assert.rejects(platform.db.tx(tx => changes.setMembership(tx, { workspace: id, person: id }, person, { role: 'Admin' })), /membership change/)
   assert.equal(await role(), 'Member')
   assert.deepEqual(await members.revisions(), before)
 })

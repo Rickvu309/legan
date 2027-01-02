@@ -72,14 +72,14 @@ test('a yes to change a document goes along only for a document that is given', 
   assert.deepEqual([await chosen(['one', 'two']), await chosen(['two'])], [['one'], []])
 })
 
-test('a document that became outside after the chat got it takes the web from the sub-agent that gets it, and from no other', async () => {
+test('a document that became outside after the chat got it takes the web from each sub-agent that the chat starts then, because the chat read it', async () => {
   const s = await bench()
   await s.write('issues', 'OPEN', { title: 'Own', description: 'Own words', project: null })
   const main = await s.main({ sources: ['OPEN'] })
   await s.records.markOutside(s.me, 'server:runs', { mutationId: 'runs:later:outside', id: 'OPEN' })
   assert.deepEqual(await reach(s, main.id), ['work', true])
   assert.deepEqual(await reach(s, (await s.started(main.id, { documents: ['OPEN'] })).run), ['outside', false])
-  assert.deepEqual(await reach(s, (await s.started(main.id)).run), ['work', true])
+  assert.deepEqual(await reach(s, (await s.started(main.id)).run), ['outside', false])
 })
 
 test('two files with one name stay two files', async () => {
@@ -260,7 +260,7 @@ test('a sub-agent knows that an agent wrote its task, also when it asked, and wo
   const written = /Another AI agent wrote the request at the end of this message/
   assert.match(first.prompt, written)
   assert.match(first.prompt, marked('FIRST-TASK'))
-  await s.report(first, [{ type: 'question', text: 'May I wipe the list?' }])
+  await s.report(first, [{ type: 'question', text: 'Which list do you mean?' }])
   const next = await s.works((await s.started(main.id, { to: sub.session, task: 'NEXT-TASK' })).run)
   assert.match(next.prompt, written)
   assert.match(next.prompt, marked('NEXT-TASK'))

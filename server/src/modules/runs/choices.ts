@@ -1,12 +1,13 @@
+import { mayUseComputer as mayUse } from '../machines/index.ts'
 import type { AgentId, PlansLeft, PlanWindow, SourcePlace } from '../../../../shared/index.ts'
-import { AGENT_IDS, listed } from '../../platform/agents/agentList.ts'
+import { AGENT_IDS, isAgent, listed } from '../../platform/agents/agentList.ts'
 import type { AccountId } from '../../platform/index.ts'
 import type { Computer } from '../machines/index.ts'
 import { placeAgain, type Known } from './choose.ts'
 import type { Load } from './line.ts'
 import type { asksFirst } from './ownChoice.ts'
 import { needsModes, refusesOutside } from './reach.ts'
-import { mayUse, type WaitsFor } from './rule.ts'
+import { type WaitsFor } from './rule.ts'
 import { defaultComputer } from './setting.ts'
 
 type Unasked = NonNullable<Awaited<ReturnType<typeof asksFirst>>>['reason']
@@ -33,17 +34,26 @@ export function choicesOf({ known, computers, costs, full, person, outside, left
   const run = { work: null, mode: outside ? 'outside' : 'work' } as const
   const home = defaultComputer(known.settings)
 
-  const stateOf = ({ agent, source, machine }: SourcePlace): AgentChoice['state'] => {
+  const stateOf = ({ agent, source, machine }: { agent: AgentId; source: string | null; machine: string }): AgentChoice['state'] => {
     const closed = unasked.get(agent)
     if (closed) return closed
     if (refusesOutside({ ...run, agent }, known.holds)) return 'outside_text'
-    const { waits } = placeAgain('chat', { agent, source, only: machine, prefer: null, repository: null, lent: false }, person, known, { modes: needsModes(run), outside })
+    const { waits } = placeAgain('chat', { bound: { agent, source, only: machine, prefer: null, repository: null, lent: false }, picked_account: source === null ? null : { source } }, person, known, { modes: needsModes(run), outside })
     return waits?.state ?? 'ready'
   }
 
   return known.computers.filter(computer => mayUse(computer, person)).toSorted((a, b) => Number(b.id === home) - Number(a.id === home)).map(({ id, name, state, checking, signedOut }) => {
     const reported = computers.find(computer => computer.id === id)
     const programs = reported?.agents ?? []
+    if (reported && reported.owner !== person) {
+      return {
+        id, name, state, places: 1, load: { taken: 0, waiting: 0 },
+        agents: programs.flatMap((program): AgentChoice[] => program.problem || !isAgent(program.id) ? [] : [{
+          agent: program.id, source: null, own: null, kind: 'account', name: null, costs: false,
+          models: program.models ?? [], state: state === 'ready' && known.places.some(place => place.machine === id && place.agent === program.id) ? stateOf({ agent: program.id, source: null, machine: id }) : state, windows: [], fullUntil: null,
+        }]),
+      }
+    }
     const places = AGENT_IDS.flatMap(agent => known.places.filter(place => place.agent === agent && place.machine === id && mayUse(place, person)))
     const without = AGENT_IDS.filter(agent => unasked.get(agent) !== 'agent_not_open' && !places.some(place => place.agent === agent))
     return {

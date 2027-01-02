@@ -1,3 +1,4 @@
+import { issueStandIn } from '../api.ts'
 import { useEffect, useState, type ComponentType } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
@@ -138,7 +139,7 @@ export const OneComputer: Story = {
     addRepositories()
     update(s => ({
       computers: (s.computers ?? []).map(one => ({ ...one, repos: one.repos?.slice(0, 1) ?? null })),
-      agentAccounts: [{ id: 'claude', machine: 'studio', agent: 'claude', method: 'subscription', plan: 'Max', label: 'm…v@kestrel.example', state: 'ready', connectedAt: null, checkedAt: null, expiresAt: null }],
+      agentAccounts: [{ id: 'claude', machine: 'studio', agent: 'claude', method: 'claude.ai', plan: 'Max', label: 'm…v@kestrel.example', state: 'ready', connectedAt: null, checkedAt: null, expiresAt: null }],
     }))
   } }),
   name: 'The only computer can be picked, and is saved only when it is',
@@ -198,3 +199,81 @@ export const OnAPhone: Story = {
     await expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth)
   },
 }
+
+const example = {
+  repository: 'github.com/kestrel/client-portal', url: 'https://github.com/kestrel/client-portal/issues/42', number: 42, title: 'Late payments disappear from the report',
+  author: 'maya', text: 'When I change the time zone I lose the last day of results.', cut: false, omitted: 1, readAt: '2026-12-11T12:15:00.000Z',
+  comments: [{ author: 'jules', text: 'I can reproduce this in the weekly view.', cut: false }],
+}
+
+function issueStory(state: 'choose' | 'draft' | 'elsewhere' | 'used' | 'refused', problem = ''): Story {
+  return {
+    ...page(LIST, { setup: () => {
+      addRepositories()
+      update(s => ({ computers: (s.computers ?? []).map(one => ({ ...one, ...(!problem?.startsWith('Update Legan') && { readsIssues: true as const }), repos: one.repos?.slice(0, 1) ?? null })) }))
+      if (state === 'draft') patch('workOrders', 'wor-19', { githubIssue: example, project: 'no-longer-shared' })
+      if (state === 'used') patch('workOrders', 'wor-19', { githubIssue: example })
+    } }),
+    play: async ({ canvasElement }) => {
+      const before = issueStandIn.readIssue
+      issueStandIn.readIssue = async (_, query) => {
+        if (problem.startsWith('Update Legan')) throw new Error('An outdated computer must not be asked.')
+        if (problem) throw new Error(problem)
+        return { id: 'run-42', result: query === 'late' ? { choices: [example], omitted: 0 } : { issue: example } }
+      }
+      try {
+        const dialog = await open(canvasElement)
+        await userEvent.click(await dialog.findByRole('button', { name: 'From GitHub issue' }))
+        const input = await dialog.findByRole('textbox', { name: 'GitHub issue' })
+        await userEvent.type(input, 'late{Enter}')
+        if (problem) {
+          await waitFor(() => expect(dialog.getByRole('alert')).toHaveTextContent(problem))
+          return
+        }
+        const choice = await dialog.findByRole('button', { name: /#42 Late payments/ })
+        await waitFor(() => expect(choice).toBeVisible())
+        if (state === 'choose') return
+        await userEvent.click(choice)
+        await waitFor(() => expect(dialog.getByText(example.title)).toBeVisible())
+        await waitFor(() => expect(dialog.getByText('1 more comment on GitHub.')).toBeVisible())
+        if (state === 'used') {
+          await waitFor(() => expect(dialog.getByRole('link', { name: 'WO-19' })).toBeVisible())
+          return
+        }
+        await expect(dialog.queryByRole('link', { name: 'WO-19' })).toBeNull()
+        const request = () => JSON.parse(getState().composerDrafts[DRAFT] || '{}').requestId
+        if (state === 'elsewhere') await userEvent.type(dialog.getByRole('textbox', { name: 'Work order title' }), 'Fix reports')
+        const beforeChoice = request()
+        await userEvent.click(await dialog.findByRole('button', { name: 'Use this issue' }))
+        if (state === 'elsewhere') {
+          await waitFor(() => expect(request()).not.toBe(beforeChoice))
+          await expect(getState().composerDrafts[DRAFT]).not.toContain(example.title)
+          addRepositories()
+          await userEvent.click(await dialog.findByRole('button', { name: /kestrel\/client-portal/ }))
+          await userEvent.click(await screen.findByRole('menuitemradio', { name: /kestrel\/billing/ }))
+          await waitFor(() => expect(dialog.getByText('A pull request in another repository won’t close this issue.')).toBeVisible())
+          return
+        }
+        await waitFor(() => expect(dialog.getByRole('textbox', { name: 'Work order title' })).toHaveValue('GitHub issue #42'))
+      } finally {
+        issueStandIn.readIssue = before
+      }
+    },
+  }
+}
+
+export const IssueChoices = issueStory('choose')
+export const IssueDraft = issueStory('draft')
+export const IssueElsewhere = issueStory('elsewhere')
+export const IssueAlreadyUsed = issueStory('used')
+export const IssueClosed = issueStory('refused', 'This issue is closed. Choose an open issue.')
+export const IssueMissing = issueStory('refused', 'GitHub couldn’t find this issue. It may have moved, been deleted or be private.')
+export const IssueDisabled = issueStory('refused', 'Issues are turned off in this repository.')
+export const IssuePullRequest = issueStory('refused', 'That number belongs to a pull request. Choose an issue.')
+export const IssuePermission = issueStory('refused', 'Your GitHub account can’t read issues in this repository.')
+export const IssueSignedOut = issueStory('refused', 'Run gh auth login on this computer, then try again.')
+export const IssueRateLimit = issueStory('refused', 'GitHub’s rate limit was reached. Try again later.')
+export const IssueOffline = issueStory('refused', 'Bring a computer with this repository online and resume it, then try again.')
+export const IssueOldRunner = issueStory('refused', 'Update Legan on the computer with this repository, then try again.')
+export const IssueOtherRepository = issueStory('refused', 'Choose the repository in this link first.')
+export const IssueMissingGh = issueStory('refused', 'Install gh on this computer and run gh auth login.')

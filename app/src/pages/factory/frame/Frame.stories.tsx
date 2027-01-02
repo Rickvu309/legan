@@ -7,7 +7,6 @@ import { getRoute, hrefTo, navigate } from '../../../lib/router.ts'
 import { whenText } from '../../../lib/when.ts'
 import { getState, reset, update, useStore } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
-import { access } from '../api.ts'
 import { data } from '../demo.ts'
 import { NO_RECORDS, smallProject } from '../home/storyRecords.ts'
 import { FactorySidebar } from './FactorySidebar.tsx'
@@ -323,12 +322,6 @@ export const Unread: Story = {
 }
 
 const off = () => update(s => ({ settings: { ...s.settings, features: { ...s.settings.features, factory: { enabled: false } } } }))
-const allowed = (mayEnable: boolean) => () => {
-  const before = access.answer
-  access.answer = async () => ({ enabled: false, mayEnable })
-  return () => { access.answer = before }
-}
-
 export const Off: Story = {
   ...page('/factory/invoices/tests', { setup: off }),
   name: 'The Factory is off: the switch turns it on and the page asked for opens, with Undo',
@@ -347,12 +340,47 @@ export const Off: Story = {
 
 export const OffDark: Story = { ...page('/factory', { setup: off }), globals: { theme: 'dark' } }
 
+const member = (factory: boolean, open = true) => update(s => ({
+  workspace: { ...s.workspace, name: 'Studio', isShared: true, role: 'Member' },
+  workspaceInvites: false, workspaceFactory: factory, workspaceFactoryMembers: open,
+}))
+
 export const OffAskSomeone: Story = {
-  ...page('/factory/invoices', { setup: off, beforeEach: allowed(false) }),
-  name: 'The Factory is off and this person may not turn it on: no switch, and who to ask',
+  ...page('/factory/invoices', { setup: () => member(false) }),
+  name: 'A Member without Factory opening a Factory link reads who can turn it on for them',
   play: async ({ canvasElement }) => {
-    await expect(await within(canvasElement).findByText(/^Ask someone who manages .+ to turn on Factory\./)).toBeVisible()
-    await expect(within(canvasElement).queryByRole('switch')).toBeNull()
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByRole('heading', { name: 'You don’t have Factory' })).toBeVisible()
+    await expect(canvas.getByText('Ask the Owner or an Admin of Studio to turn it on for you.')).toBeVisible()
+    await expect(canvas.queryByText(/Factory is off|settings/)).toBeNull()
+    await expect(canvas.queryByRole('switch')).toBeNull()
+  },
+}
+
+export const OffClosedWorkspace: Story = {
+  ...page('/factory/invoices', { setup: () => member(false, false) }),
+  name: 'While the workspace can’t give Factory to Members, the page says only the Owner can use it',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByRole('heading', { name: 'You don’t have Factory' })).toBeVisible()
+    await expect(canvas.getByText('In Studio, only the Owner can use Factory for now.')).toBeVisible()
+  },
+}
+
+export const TurnedOffWhileInFactory: Story = {
+  ...page('/factory/invoices/tests', { setup: () => member(true) }),
+  name: 'A Member in Factory whose Factory is turned off lands on the page that says so, and the same address comes back when it is on again',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByRole('complementary', { name: 'Factory' })).toBeVisible()
+    update(s => ({ composerDrafts: { ...s.composerDrafts, 'factory:new:requirement': 'Export invoices as CSV' } }))
+    update({ workspaceFactory: false })
+    await expect(await canvas.findByRole('heading', { name: 'You don’t have Factory' })).toBeVisible()
+    await expect(canvas.getByText('Ask the Owner or an Admin of Studio to turn it on for you.')).toBeVisible()
+    await expect(getRoute().path).toBe('/factory/invoices/tests')
+    await expect(getState().composerDrafts['factory:new:requirement']).toBe('Export invoices as CSV')
+    update({ workspaceFactory: true })
+    await expect(await canvas.findByRole('complementary', { name: 'Factory' })).toBeVisible()
   },
 }
 

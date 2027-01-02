@@ -265,7 +265,7 @@ test('a site drive opens only the public Legan sites, signed out, and installs n
 
 test('a site drive refuses steps that need an account, a stand-in or a token, and steps that do not parse', () => {
   assert.deepEqual(siteStepProblems(['open /', 'width 390', 'in dialog Share: click button Copy', 'film open: click button Open', 'shot x'], parseStep), [])
-  for (const step of ['sign-in', 'go /inbox', 'film f: go /inbox', 'connect-computer', 'email a = b', 'server issues has x', 'fill textbox Token = {bot-token}', 'click button Send {stand-in:x}']) {
+  for (const step of ['sign-in', 'delete-chat', 'go /inbox', 'film f: go /inbox', 'connect-computer', 'email a = b', 'server issues has x', 'fill textbox Token = {bot-token}', 'click button Send {stand-in:x}']) {
     assert.equal(siteStepProblems([step], parseStep).length, 1, step)
   }
   assert.match(siteStepProblems(['--fresh'], parseStep)[0], /unknown step/)

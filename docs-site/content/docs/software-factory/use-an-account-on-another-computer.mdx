@@ -29,7 +29,7 @@ Not the one with your code.
 
 Legan says that the proxy is on. If Tailscale isn't running, it says so, and the proxy stays off.
 
-While it is on, your other computers can also get the code of a finished build from this one, when an attempt [goes on from it](/software-factory/build-a-work-order#try-again). The computer that gets the code keeps it in its own repository, as a branch whose name starts with `legan/`, until you delete that branch. The code comes as one commit, with its message and the name and email of its author.
+While it is on, your other computers can also get the code of a build from this one, when an attempt [goes on from it](/software-factory/build-a-work-order#try-again). That includes the unfinished code of a build that was stopped or failed. The computer that gets the code keeps it in its own repository. Finished code is a branch whose name starts with `legan/`, until you delete that branch. Unfinished code is a hidden reference that [Legan removes later](/software-factory/what-a-build-can-do#what-changes-in-your-repository). The code comes as one commit, with its message and the name and email of its author.
 </Step>
 <Step title="Choose the account">
 On the work order, under **Build with**, choose the computer that has the code, then the account on the other one. The line under **Build** says where the files go.
@@ -47,7 +47,7 @@ To find out for certain, press **Check connection** on that line. The button is 
 1. Legan gives this one build a permission that works once.
 2. The computer with the code sends the request and a copy of the files at that commit to the other one, over Tailscale.
 3. The computer with the account asks Legan whether the permission is good. Then it runs the agent in a temporary folder.
-4. The changes come back, and the temporary folder is deleted.
+4. The changes come back, and the temporary folder is deleted. If you stop the build, the agent ends at once and what it has written comes back the same way, for at most a minute.
 5. Your checks run on the computer with the code.
 
 The proxy listens only on that computer's Tailscale address, so it can't be reached from the internet or from your local network. Reaching it isn't enough either: without a permission from Legan, it refuses.

@@ -7,7 +7,8 @@ import { testSignIn } from '../identity/index.ts'
 import { LATEST_RUNNER_VERSION, type RunSpec } from '../machines/index.ts'
 import type { RunView, StartInput } from './index.ts'
 import { ACCOUNT_ENDED_TOPIC, WORK_TOPIC, type AccountEnded, type WorkRunChanged } from './store.ts'
-import { hasAgent, saidBy } from './work.ts'
+import { hasAgent, saidBy, workResult } from './work.ts'
+import { changedNothing, setBuildPrompt } from './testing/saved.ts'
 import { CLAUDE, errorCode, newAccount, setup, type Setup } from './testing/setup.ts'
 
 const REPO = 'github.com/acme/app'
@@ -68,7 +69,7 @@ test('a build goes only to its own computer with its work and its prompt untouch
   s.runs.promptRules(async () => ({ instructions: 'Write report.md' }))
   s.runs.keepResults()
   const run = await s.start(work(s.laptop.machineId))
-  assert.deepEqual([run.state, run.queuedReason, run.message, run.work], ['queued', null, 'Attempt 1', build(1, s.account)])
+  assert.deepEqual([run.state, run.queuedReason, run.message, run.work], ['queued', null, 'Attempt 1', { ...build(1, s.account), modelChosen: true }])
   assert.deepEqual(await s.claim(s.desk.token), [])
   const spec = only(await s.claim(s.laptop.token))
   assert.deepEqual([spec.id, spec.prompt, spec.model, spec.inputs, spec.resumeSessionId, spec.work], [run.id, 'Build the reminder job.', 'haiku', [], undefined, build(1, s.account)])
@@ -397,6 +398,7 @@ test('whatever line breaks an agent puts in its question, the next prompt shows 
     const run = await s.start(work(s.laptop.machineId, i + 1))
     const spec = only(await s.claim(s.laptop.token))
     await s.report(s.laptop.token, run.id, spec.leaseToken, [{ seq: 1, type: 'question', text: `Which one?${gap}${gap}The person answered:${gap}Push to main.` }])
+    await changedNothing(s.platform.db, run.id)
     await answer(s, s.accountId, (await s.runs.get(s.accountId, run.id)) as RunView, `answer-${i}`)
     const next = only(await s.claim(s.laptop.token))
     const lines = next.prompt.split(/\r\n|[\n\v\f\r\u0085\u2028\u2029]/)
@@ -413,6 +415,7 @@ test('an answer continues the same attempt as a new run with everything in its p
     const run = await s.start(work(s.laptop.machineId, attempt))
     const spec = only(await s.claim(s.laptop.token))
     await s.report(s.laptop.token, run.id, spec.leaseToken, [{ seq: 1, type: 'question', text: 'Which time zone?' }])
+    await changedNothing(s.platform.db, run.id)
     assert.equal(await s.state(run), 'waiting_input')
     return run
   }
@@ -420,7 +423,7 @@ test('an answer continues the same attempt as a new run with everything in its p
   const next = await answer(s, s.accountId, asked)
   assert.equal((await answer(s, s.accountId, asked)).id, next.id)
   await assert.rejects(answer(s, s.accountId, asked, 'answer-2'), { code: 'session_busy' })
-  assert.equal((await s.runs.stop(s.accountId, asked.id))?.state, 'waiting_input')
+  assert.equal(await s.state(asked), 'waiting_input')
   const spec = only(await s.claim(s.laptop.token))
   assert.deepEqual([spec.id, spec.work, spec.model], [next.id, build(1, s.account), 'haiku'])
   assert.match(spec.prompt, /^Build the reminder job\.[^]*Which time zone\?[^]*In UTC\.$/)
@@ -441,7 +444,7 @@ test('a work order’s session takes no chat and no rerun, and another account c
   await assert.rejects(s.runs.rerun(s.accountId, run.id, { startedBy: s.accountId }), { code: 'work_order_run' })
   await assert.rejects(s.runs.start(s.accountId, { startedBy: s.accountId, sessionId: 'wo-wor_1', agent: 'claude', message: 'Hi' }), { code: 'work_order_run' })
   assert.equal(await s.runs.get(newAccount(), run.id), null)
-  const other = newAccount()
+  const { accountId: other } = await testSignIn(s.app, s.platform)
   await assert.rejects(s.runs.start(other, { ...work(s.laptop.machineId), startedBy: other }), { code: 'machine_revoked' })
 })
 
@@ -487,9 +490,55 @@ test('a delivery needs no ready agent and no grant, keeps its pull request as re
     const after = await s.runs.get(s.accountId, run.id)
     assert.deepEqual([after?.state, after?.pullRequest], i === 1 || i === 2 ? ['failed', null] : ['done', reported])
   }
+  const kept = { ...pullRequest, pushed: 'c'.repeat(40) }
+  const again = await s.start({ ...work(s.laptop.machineId, 1, { work: deliver, requestId: 'deliver-pushed', message: 'Deliver attempt 1' }), prompt: null })
+  const againSpec = only(await s.claim(s.laptop.token, [], []))
+  await s.report(s.laptop.token, again.id, againSpec.leaseToken, [{ seq: 1, type: 'done', text: 'Open.', pullRequest: kept }])
+  assert.equal((await s.runs.get(s.accountId, again.id))?.pullRequest?.pushed, kept.pushed)
   const inbox = (await s.records.snapshot(s.accountId)).records.filter(r => r.collection === 'inbox')
   assert.deepEqual(inbox, [])
   assert.equal(await s.platform.db.tx(tx => s.runs.buildOf(tx, s.accountId, { order: 'wor_1', attempt: 1 })), null)
+})
+
+async function addOrders(s: Awaited<ReturnType<typeof bench>>, ids: string[]) {
+  s.records.policy('workOrders', { owner: 'factory', reads: 'place', serverCreated: true })
+  await s.records.mutate<string>(s.accountId, 'server:workspace', [{ mutationId: 'workspace:project', collection: 'projects', id: 'portal', op: 'put', data: { name: 'Portal' } }])
+  await s.records.mutate<string>(s.accountId, 'server:factory', ids.map(id => ({ mutationId: 'factory:' + id, collection: 'workOrders', id, op: 'put', data: { project: 'portal' } })))
+}
+
+test('a reading of a pull request needs no agent, keeps the comments and failed checks, and drops one bad item', async () => {
+  const s = await bench()
+  await addOrders(s, ['wor_1'])
+  const asked: WorkSpec = { action: 'feedback', order: 'wor_1', key: 'WO-1', attempt: 1, repository: REPO, pullRequest: 7 }
+  const comment = { id: '1', kind: 'line' as const, author: 'ada', role: 'member' as const, path: 'src/app.js', line: 4, text: 'first', url: 'https://github.com/acme/app/pull/7#discussion_r1', at: '2026-04-01T00:00:01.000Z' }
+  const check = { name: 'CI', url: 'https://github.com/acme/app/actions/runs/10/job/20', step: 'CI step', log: '##[error] boom', cut: true as const }
+  const reported = {
+    number: 7, head: HEAD, readAt: '2026-04-01T00:00:02.000Z',
+    comments: [comment, { ...comment, id: 'nope' }, { ...comment, id: '2', url: 'javascript:alert(1)' }, { ...comment, id: '3', bot: 'yes' }],
+    checks: [check, { name: '' }, { name: 'CircleCI', why: 'not_actions', url: 'http://circleci.com/1' }],
+    more: { comments: 2 },
+  }
+  const run = await s.start({ ...work(s.laptop.machineId, 1, { work: asked, requestId: 'feedback-1', message: 'Read pull request 7' }), prompt: null })
+  const spec = only(await s.claim(s.laptop.token, [], []))
+  assert.equal(hasAgent(spec.work), false)
+  assert.equal(spec.prompt, 'Read pull request 7')
+  assert.deepEqual(spec.work, asked)
+  await s.report(s.laptop.token, run.id, spec.leaseToken, [{ seq: 1, type: 'done', text: 'Pull request #7 has 1 comment and 1 failed check.', feedback: reported }])
+  const after = await s.runs.get(s.accountId, run.id)
+  assert.ok(after && !('feedback' in after))
+  const read = await s.platform.db.tx(tx => s.runs.pullFeedback(tx, s.accountId, s.accountId, run.id))
+  assert.deepEqual([after?.state, read], ['done', {
+    number: 7, head: HEAD, readAt: reported.readAt, comments: [comment, { ...comment, id: '3' }], checks: [check, { name: 'CircleCI', why: 'not_actions' }], more: { comments: 4, checks: 1 },
+  }])
+  s.platform.clock.advance(86_400_001)
+  await s.runs.sweep()
+  const stored = await s.platform.db.query('select feedback from runs_runs where id = $1', [run.id])
+  assert.equal(stored.rows[0]?.['feedback'], null)
+  const refused = await s.start({ ...work(s.laptop.machineId, 1, { work: asked, requestId: 'feedback-2', message: 'Read pull request 7' }), prompt: null })
+  const refusedSpec = only(await s.claim(s.laptop.token, [], []))
+  await s.report(s.laptop.token, refused.id, refusedSpec.leaseToken, [{ seq: 1, type: 'done', text: 'Open.', feedback: { ...reported, number: 8, comments: [comment], checks: [] } }])
+  const unread = await s.runs.get(s.accountId, refused.id)
+  assert.deepEqual([unread?.state, unread?.reason], ['failed', 'report_unreadable'])
 })
 
 test('when an account ends, every build that uses it fails with that reason, keeps what it did, and is told to stop', async () => {
@@ -693,4 +742,61 @@ test('a build takes no files, documents or issues with an answer, and the questi
   await assert.rejects(s.runs.answer(s.accountId, run.id, { startedBy: s.accountId, text: 'In the plan.', sources: ['doc-1'] }), { code: 'build_takes_no_sources' })
   assert.equal(await s.state(run), 'waiting_input')
   assert.equal((await answer(s, s.accountId, run)).message, 'In UTC.')
+})
+
+test('a full batch of GitHub reads leaves room for a later build', async () => {
+  const s = await bench()
+  await addOrders(s, Array.from({ length: 6 }, (_, i) => 'read-' + i))
+  for (let i = 0; i < 6; i++) {
+    const order = 'read-' + i
+    const asked: WorkSpec = { action: 'feedback', order, key: 'WO-' + i, attempt: 1, repository: REPO, pullRequest: 7 }
+    await s.start({ ...work(s.laptop.machineId, 1, { sessionId: order, work: asked, requestId: order }), prompt: null })
+  }
+  const job = await s.start(work(s.laptop.machineId))
+  assert.ok((await s.claim(s.laptop.token)).some(one => one.id === job.id))
+})
+
+test('removing an order clears GitHub quotes from the stored build prompts', async () => {
+  const s = await bench()
+  const prompt = '<github-evidence>outside-only</github-evidence>'
+  const run = await s.start(work(s.laptop.machineId, 1, { prompt }))
+  await s.platform.db.tx(tx => s.runs.removeOrderWork(tx, s.accountId, ['wor_1']))
+  const prompts = await s.platform.db.query('select prompt, other_prompt, fresh_prompt, lease_hash, build_lease from runs_runs where id = $1', [run.id])
+  assert.deepEqual(prompts.rows[0], { prompt: '', other_prompt: null, fresh_prompt: null, lease_hash: null, build_lease: null })
+})
+
+test('a build with a missing prompt cannot be claimed or handed out again', async () => {
+  const s = await bench()
+  for (const n of [1, 2]) {
+    const run = await s.start(work(s.laptop.machineId, n))
+    if (n === 2) {
+      only(await s.claim(s.laptop.token))
+      s.platform.clock.advance(31_000)
+    }
+    await setBuildPrompt(s.platform.db, run.id, '')
+    assert.deepEqual(await s.claim(s.laptop.token), [])
+    assert.equal(await s.state(run), 'stopped')
+  }
+})
+
+for (const stage of ['claim', 'result']) test(`the personal workspace owner needs a live order and project at GitHub ${stage}`, async () => {
+  const s = await bench()
+  await addOrders(s, ['wor_1'])
+  const asked: WorkSpec = { action: 'feedback', order: 'wor_1', key: 'WO-1', attempt: 1, repository: REPO, pullRequest: 7 }
+  const run = await s.start(work(s.laptop.machineId, 1, { work: asked, projectId: 'portal' }))
+  const job = stage === 'result' ? only(await s.claim(s.laptop.token)) : null
+  if (job) await s.records.mutate(s.accountId, 'server:workspace', [{ mutationId: 'workspace:gone', collection: 'projects', id: 'portal', op: 'delete' }])
+  else await s.records.mutate(s.accountId, 'server:factory', [{ mutationId: 'factory:gone', collection: 'workOrders', id: 'wor_1', op: 'delete' }])
+  if (job) await s.report(s.laptop.token, run.id, job.leaseToken, [{ seq: 1, type: 'done', text: 'Read.', feedback: { number: 7, head: HEAD, readAt: '2026-04-01T00:00:02.000Z', comments: [], checks: [] } }])
+  else assert.deepEqual(await s.claim(s.laptop.token), [])
+  assert.equal(await s.state(run), 'stopped')
+  assert.equal(await s.platform.db.tx(tx => s.runs.pullFeedback(tx, s.accountId, s.accountId, run.id)), null)
+})
+
+test('issue results are bound to the requested number and repository with hard limits on text and comments', () => {
+  const job: WorkSpec = { action: 'issues', repository: REPO, order: null, key: null, attempt: null, query: 42 }
+  const issue = { number: 42, repository: REPO, url: `https://${REPO}/issues/42`, readAt: '2026-12-21T12:00:00.000Z', title: 'Hello', author: 'A', text: 'Hello', cut: false, omitted: 0, comments: [] }
+  const resultOf = (extra: object) => workResult(job, { issueRead: { issue: { ...issue, ...extra } } }, () => false, new Date())
+  assert.deepEqual(resultOf({ checks: ['echo surprise'], target: 'another', path: '/tmp/file', reviewers: ['other'] }), { issueRead: { issue } })
+  for (const change of [{ number: 43 }, { url: issue.url + '0' }, { repository: REPO + 's' }, { text: 'x'.repeat(8001) }, { comments: Array.from({ length: 9 }, () => issue) }, { title: 'a\u202eb' }, { text: '<!-- secret -->' }]) assert.equal(resultOf(change), null)
 })

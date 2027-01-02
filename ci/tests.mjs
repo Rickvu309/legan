@@ -1,12 +1,12 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { dirname, join, normalize, relative } from 'node:path'
+import { dirname, join, matchesGlob, normalize, relative } from 'node:path'
 
 export const GROUPS = [
   { name: 'ci', folder: 'ci/', globs: ['ci/*.test.mjs', 'ci/nx/*.test.mjs', 'ci/dev/land.test.mjs', 'ci/dev/remote.test.mjs', 'ci/ops/*.test.mjs', 'ci/ops/release/*.test.mjs', 'ci/remote/*.test.mjs', 'ci/checks/*.test.mjs', 'ci/verify/*.test.mjs', 'ci/verify/core/*.test.mjs', 'ci/outcome/*.test.mjs', 'ci/evals/*.test.mjs'] },
   { name: 'skills', folder: '.agents/', globs: ['.agents/skills/*/bin/*.test.mjs'] },
 ]
 
-export const DEV_TESTS = 'ci/dev/*.test.mjs'
+export const stackTests = root => expand(root, 'ci/dev/*.test.mjs').filter(file => !TEST_GLOBS.some(glob => matchesGlob(file, glob)))
 
 const IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"](\.{1,2}\/[^'"]+)['"]/g
 const LITERAL = /['"`]([\w./@-]+\.(?:mjs|js|ts|tsx|json|md|yml|steps|html|css))['"`]/g

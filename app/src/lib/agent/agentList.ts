@@ -4,12 +4,15 @@ export const AGENT_IDS = ['claude', 'codex', 'grok'] as const satisfies readonly
 
 const GROK_FROM = '0.2.213'
 
-export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> = {
+type AgentRuntime = ListedAgent & { personalSignInOnly?: true; sharedBuildFrom?: string }
+
+export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], AgentRuntime>> = {
   claude: {
     name: 'Claude Code',
     command: 'claude',
     maker: 'Anthropic',
     protocol: 'anthropic-messages',
+    sharedBuildFrom: '2.1.358',
     byChoice: false,
     can: {
       documents: true,
@@ -41,9 +44,11 @@ export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> =
     planSignIn: { method: 'claude.ai', label: 'Claude account' },
     models: 'any',
     usualModels: ['opus', 'sonnet', 'haiku'],
+    modelsBegin: 'claude-',
     tokens: 'by_model',
     toolPrefix: 'mcp__legan__',
     searchesTools: false,
+    toolServersIn: null,
     picturesAtOnce: null,
     addressTells: true,
     needsFingerprint: false,
@@ -54,12 +59,13 @@ export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> =
     command: 'codex',
     maker: 'OpenAI',
     protocol: 'openai-responses',
+    sharedBuildFrom: '0.180.0',
     byChoice: false,
     can: {
       documents: true,
       slideTools: false,
       outsideText: true,
-      hub: false,
+      hub: true,
       lending: true,
       builds: true,
       buildsWithoutCommands: false,
@@ -85,9 +91,11 @@ export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> =
     planSignIn: { method: 'chatgpt', label: 'ChatGPT account' },
     models: 'reported',
     usualModels: [],
+    modelsBegin: null,
     tokens: 'in_one_sum',
     toolPrefix: 'mcp__legan_work__',
     searchesTools: true,
+    toolServersIn: null,
     picturesAtOnce: null,
     addressTells: false,
     needsFingerprint: false,
@@ -95,6 +103,7 @@ export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> =
   },
   grok: {
     name: 'Grok Build',
+    personalSignInOnly: true,
     command: 'grok',
     maker: 'xAI',
     protocol: 'openai-chat',
@@ -114,8 +123,8 @@ export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> =
       factoryChat: false,
       botConversation: false,
       addresses: false,
-      readsChats: false,
-      runsSubagents: false,
+      readsChats: true,
+      runsSubagents: true,
     },
     oldest: '1.0.121',
     oldestOnMac: '1.0.121',
@@ -124,14 +133,16 @@ export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> =
     modesFrom: GROK_FROM,
     buildsFrom: GROK_FROM,
     outsideFrom: null,
-    toolsFrom: null,
+    toolsFrom: { agent: '1.0.121', legan: '0.2.226', systems: ['Linux'] },
     updateCommand: 'grok update',
     planSignIn: { method: 'grok.com', label: 'grok.com account' },
     models: 'reported',
     usualModels: [],
+    modelsBegin: null,
     tokens: 'of_one_run',
     toolPrefix: 'legan__',
     searchesTools: true,
+    toolServersIn: '.grok/config.toml',
     picturesAtOnce: 5,
     addressTells: false,
     needsFingerprint: true,

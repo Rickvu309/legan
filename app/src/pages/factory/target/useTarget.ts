@@ -2,6 +2,7 @@ import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { AiSource, WorkOrder } from '../../../../../shared/index.ts'
 import { hubPlaces } from '../../../lib/hubs/hubs.ts'
 import { remote } from '../../../lib/remote/index.ts'
+import type { Clicked } from '../../../lib/order/order.ts'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { useTimePassed } from '../../../lib/timePassed/useTimePassed.ts'
@@ -12,7 +13,7 @@ import { useFleet } from '../kit/fleet.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { editRecord } from '../kit/useEdits.ts'
 import { createAsks } from './asks.ts'
-import { heardPick, isClicked } from './clicks.ts'
+import { clickOn, heardModel, heardPick, isModelClicked, sourceOf } from './clicks.ts'
 import { standIn } from './standIn.ts'
 import { endedPick, hubAccounts, lastTarget, picked, readTarget, usualChoice, type Choice, type Facts, type FixAction, type TargetState } from './target.ts'
 
@@ -29,6 +30,8 @@ const asks = createAsks(about => {
 const NO_ADDRESSES: AiSource[] = []
 
 type TargetFacts = Facts & { checking: boolean; retry: () => void }
+
+export const addComputer = (): void => actions.addComputer ? actions.addComputer() : navigate('/router')
 
 export function useTargetFacts(repository: string | null, session: string | null = null): TargetFacts {
   const about = JSON.stringify([repository, session])
@@ -50,7 +53,8 @@ export function useTargetFacts(repository: string | null, session: string | null
     window.addEventListener('online', again)
     return () => window.removeEventListener('online', again)
   }, [about])
-  return { computers, accounts, addresses, hubs, answer: asked.answer, failed: asked.failed, checking: asked.answered !== key, retry }
+  const available = useMemo(() => asked.answer?.sharedSources ? [...addresses, ...asked.answer.sharedSources] : addresses, [addresses, asked.answer?.sharedSources])
+  return { computers, accounts, addresses: available, hubs, answer: asked.answer, failed: asked.failed, checking: asked.answered !== key, retry }
 }
 
 export type Opened = 'computer' | 'account' | null
@@ -83,7 +87,8 @@ export type Target = {
   repository: string | null
   choice: Choice
   touched: boolean
-  clicked: boolean
+  clicked: Clicked | null
+  modelClicked: boolean
   state: TargetState
   ready: boolean
   about: string | null
@@ -96,9 +101,12 @@ export type Target = {
   mayWait: boolean
 }
 
-export function useTarget(order: Pick<WorkOrder, 'id' | 'key' | 'project' | 'repository' | 'target' | 'latestAttempt'>, picks = true, keep: (target: NonNullable<WorkOrder['target']>) => void = target => editRecord('workOrders', order.id, { target })): Target {
-  const session = useStore(s => s.workAttempts?.find(one => one.id === order.latestAttempt)?.session ?? null)
-  const { checking, retry, ...facts } = useTargetFacts(order.repository, session)
+export function useTarget(order: Pick<WorkOrder, 'id' | 'key' | 'project' | 'repository' | 'target' | 'latestAttempt'> & Partial<Pick<WorkOrder, 'stage' | 'latestDelivery' | 'continuesResolution'>>, picks = true, keep: (target: NonNullable<WorkOrder['target']>) => void = target => editRecord('workOrders', order.id, { target })): Target {
+  const latest = useStore(s => s.workAttempts?.find(one => one.id === order.latestAttempt))
+  const pull = useStore(s => s.workDeliveries?.find(one => one.id === order.latestDelivery)?.pullRequest)
+  const { checking, retry, ...available } = useTargetFacts(order.repository, latest?.session ?? null)
+  const resolving = order.stage === 'delivered' ? pull?.state === 'open' && pull.merge === 'conflicts' : !!order.continuesResolution
+  const facts = { ...available, resolving }
   const view = useSyncExternalStore(watch, () => views.get(order.id) ?? CLOSED)
   const last = useLastTarget(order.repository, order.id)
   useEffect(() => () => {
@@ -113,10 +121,11 @@ export function useTarget(order: Pick<WorkOrder, 'id' | 'key' | 'project' | 'rep
   const open = (opened: Opened) => setView(order.id, { draft: views.get(order.id)?.draft ?? null, opened })
 
   const pick = (next: Partial<Choice>) => {
-    heardPick(order.id, next)
     const full = picked(facts, order.repository, choice, next)
+    if (next.account) heardPick(order.id, sourceOf(readTarget(facts, order.repository, full), full))
+    if (next.model !== undefined) heardModel(order.id, next.model)
     const { machine, account, model } = full
-    if (!machine || !account) return setView(order.id, { draft: full, opened: null })
+    if (!machine || !account || order.stage === 'delivered') return setView(order.id, { draft: full, opened: null })
     setView(order.id, null)
     keep({ machine, account, model })
   }
@@ -125,7 +134,7 @@ export function useTarget(order: Pick<WorkOrder, 'id' | 'key' | 'project' | 'rep
     if (!picks && (does === 'choose_computer' || does === 'choose_account')) return navigate(recordPath('workOrder', order.key))
     if (does === 'choose_computer') return open('computer')
     if (does === 'choose_account') return open('account')
-    if (does === 'add_computer') return actions.addComputer?.()
+    if (does === 'add_computer') return addComputer()
     if (does === 'retry') return retry()
     const both = [choice.machine, state.account?.account.machine].flatMap(id => id ? `computer:${id}` : [])
     if (at === 'default-agent') return navigate(computersPath(order.project, '', at))
@@ -135,5 +144,5 @@ export function useTarget(order: Pick<WorkOrder, 'id' | 'key' | 'project' | 'rep
 
   const about = state.computer?.blocked ? choice.machine : state.account?.account.machine ?? choice.machine
   const mayWait = checking && !!choice.machine && !!choice.account && !readTarget({ ...facts, answer: null, failed: false }, order.repository, choice).blocked
-  return { facts, repository: order.repository, choice, touched: !!wanted, clicked: isClicked(order.id, choice), state, about, ready: !checking && !!facts.answer && !state.blocked, opened: view.opened, open, pick, act, retry, checking, mayWait }
+  return { facts, repository: order.repository, choice, touched: !!wanted, clicked: clickOn(order.id), modelClicked: isModelClicked(order.id, choice.model), state, about, ready: !checking && !!facts.answer && !state.blocked, opened: view.opened, open, pick, act, retry, checking, mayWait }
 }

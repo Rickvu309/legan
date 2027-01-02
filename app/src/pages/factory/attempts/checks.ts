@@ -31,8 +31,8 @@ export function untested(attempt: Checked): string | null {
   return checkRows(attempt).length ? null : 'No check ran in this build.'
 }
 
-export function originLines({ builtOn, evidence, target }: Pick<WorkAttempt, 'builtOn' | 'evidence' | 'target'>, accepted: boolean): string[] {
-  const from = builtOnLine({ builtOn, target })
+export function originLines({ builtOn, evidence, target, onto }: Pick<WorkAttempt, 'builtOn' | 'evidence' | 'target' | 'onto'>, accepted: boolean): string[] {
+  const from = builtOnLine({ builtOn, target, ...(onto && { onto }) })
   const same = evidence?.unchanged && (builtOn ? `The agent found nothing more to change, so this is the same as attempt ${builtOn.attempt}.` : 'The agent found nothing more to change.')
   const hidden = evidence?.redacted && `These changes contain what looks like a key. Legan hides it here, but it is still in the commit.${accepted ? '' : ' Read the review before you accept.'}`
   return [from, same, hidden].filter(line => !!line) as string[]

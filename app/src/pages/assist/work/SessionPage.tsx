@@ -6,10 +6,21 @@ import { isOwnChat } from '../../../lib/rights/rights.ts'
 import { productOf } from '../../../lib/places/places.ts'
 import { getState, useStore } from '../../../lib/store.ts'
 import { ReplyPill, stampOf } from '../chat.tsx'
+import { goesOnByItself } from '../waitingReplies.ts'
+import { takesNow } from '../messagesNow.ts'
+import { takesLine } from '../waitingLine.ts'
+import { EditedAnswer } from '../EditedAnswer.tsx'
 import { LatestPill, useFollow } from '../kit/follow.tsx'
 import { AGENT_NAME, isLive, latestRun, runSeconds } from '../../../lib/agent/agentSession.ts'
 import { followUp, markSeen, setSessionModel, stopRun } from '../sessions.ts'
 import { modelRan, picksModel, runModel } from '../runModel.ts'
+import { SuggestedMove } from '../SuggestedMove.tsx'
+import { AskFirst } from '../AskFirst.tsx'
+import { MessagesUsed } from '../MessagesUsed.tsx'
+import { SubagentsBlock } from '../SubagentsBlock.tsx'
+import { Talks } from '../Talks.tsx'
+import { countOf, stopsAlso, subagentsOf } from '../subagents.ts'
+import { useReadSubagents } from '../subagentsRead.ts'
 import { computersOf, modelName, modelsOf } from '../../../lib/agent/computer.ts'
 import { AccountLine, usesText } from '../AccountLine.tsx'
 import { useRunRecord, useWorkTarget } from '../workTarget.ts'
@@ -208,18 +219,20 @@ export function SessionPage({ session, back = null, notice }: { session: Session
   const foot = useRef<HTMLDivElement>(null)
   const [text, setText] = useDraft(replyDraftKey(session.id))
   const sending = useReplySending(session)
+  const lines = useStore(s => takesLine(session, s))
+  const takes = useStore(s => takesNow(session, s))
   const attach = useReplySources(session)
-  const { quote, quoted } = useKeptExtras(replyDraftKey(session.id))
+  const { quote, quoted, original } = useKeptExtras(replyDraftKey(session.id))
   const setQuote = (next: Quote | null) => keepExtras(replyDraftKey(session.id), { quote: next })
   useQuoteBack(session, quote, setQuote)
   const docs = useSessionDocuments(session)
   const [slideSteps, setSlideSteps] = useState<SlideCount | null>(null)
   const { building, docs: shownDocs } = useBuildingDeck(session, slideSteps, issue, docs)
   const pane = usePane(session, shownDocs)
-  const { target, agentIds, uses } = useWorkTarget({
+  const { target, agentIds, uses, edit } = useWorkTarget({
     kind: threadDocumentId(session as ThreadSession) ? 'document' : 'chat', sessionId: session.id, documentId: quote?.documentId ?? pane.document,
     sources: attach.pill.sources, files: attach.pill.uploads?.ready, ...quotedFrom(quote, quoted),
-  })
+  }, original)
   const run = latestRun(session)
   const record = useRunRecord(run?.id)
   const live = isLive(run)
@@ -232,6 +245,8 @@ export function SessionPage({ session, back = null, notice }: { session: Session
   useEffect(() => { document.title = name; return () => { document.title = productOf(getRoute().path)?.title ?? 'Legan' } }, [name])
   useEffect(() => { markSeen(session.id) }, [session.id, session.activities.length, live])
   useNoticeRead(session.id)
+  useReadSubagents(session)
+  const also = useStore(s => (isOwnChat(session, s) ? stopsAlso(subagentsOf(s.agentSessions, session.id), s) : 0))
   useToastClearance(foot)
   useEffect(() => { if (session.markedUnread) markUnread(session.id, false) }, [session.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const closePane = () => {
@@ -246,21 +261,21 @@ export function SessionPage({ session, back = null, notice }: { session: Session
   }
   useHotkey('escape', () => (pane.expanded ? pane.setExpanded(false) : closePane()), { enabled: pane.open })
   useHotkey('shift+r', () => openRename(session.id))
-  const send = () => {
-    if (followUp(session.id, text, { documentId: quote?.documentId ?? pane.document ?? undefined, quote, ...attach.sent() })) {
+  const send = (later?: true) => {
+    if (followUp(session.id, text, { later, preview: edit, documentId: quote?.documentId ?? pane.document ?? undefined, quote, ...attach.sent() })) {
       attach.clear()
       if (quote) setQuote(null)
       follow.toEnd()
     }
   }
-  const choice = runModel({ target, agentIds, session: session as ModelSession, record })
+  const choice = runModel({ edit, target, agentIds, session: session as ModelSession, record })
   const options = modelsOf(target, choice.agent)
   const model = picksModel(agentIds, choice.agent) && isOwnChat(session) ? {
     value: choice.model ?? undefined,
     placeholder: 'Default',
     note: uses && usesText(uses),
     options: options.map(m => ({ value: m.value, label: m.short, iconNode: <ModelLogo model={m.value} agent={choice.agent} /> })),
-    onChange: (value: string) => setSessionModel(session.id, value),
+    onChange: (value: string) => setSessionModel(session.id, value, edit),
   } : undefined
   const stamp = stampOf(session.createdAt ?? session.activities[0]?.at)
   const title = (
@@ -292,6 +307,10 @@ export function SessionPage({ session, back = null, notice }: { session: Session
             <SessionActivities session={session} showRequest openDocument={pane.document} onOpenDocument={id => pane.show(id)}
               onChoose={choice => { followUp(session.id, choice) }}
               onReply={a => { setQuote({ label: promptTitle(a.body), text: a.body!, runId: a.runId }); reply.current?.focus() }} replyBox={reply} />
+            <AskFirst session={session} />
+            <SubagentsBlock session={session} />
+            <Talks key={session.id} session={session} keepsPlace={follow.letGo} />
+            <MessagesUsed session={session} />
             {last?.type !== 'error' && last?.discard && <div className="ses-end-actions"><Button size="sm" variant="ghost" onClick={last.discard}>Discard</Button></div>}
             <SessionFiles session={session} />
             <SlideSteps session={session} onCount={setSlideSteps} />
@@ -300,9 +319,11 @@ export function SessionPage({ session, back = null, notice }: { session: Session
         <div ref={foot} className={'as-sess-col foot' + (arrived ? ' fade-in' : '')}
           onKeyDownCapture={e => removeQuoteOnBackspace(e, { quote, value: text, onRemove: () => setQuote(null) })}>
           <LatestPill follow={follow} />
+          {session.moveSuggestion && <SuggestedMove key={session.moveSuggestion.id} session={session} />}
           <QuoteChip quote={quote} onRemove={() => { setQuote(null); reply.current?.focus({ preventScroll: true }) }} />
-          <ReplyPill value={text} onChange={setText} onSend={send} onStop={() => stopRun(session.id)} busy={live} sending={sending} stopping={run?.state === 'stopping'} model={model} inputRef={reply} mentions={mentions} {...attach.pill} />
-          {!live && <AccountLine uses={uses} className="as-sess-uses" />}
+          <EditedAnswer session={session} />
+          <ReplyPill value={text} onChange={setText} onSend={() => send()} onSendLater={takes ? () => send(true) : undefined} onStop={() => stopRun(session.id)} busy={live || (lines && sending)} keeps={lines || !!goesOnByItself(session)} sending={sending && !lines} stopping={run?.state === 'stopping'} stopLabel={also ? `Stop, also ${countOf(also)}` : undefined} model={model} inputRef={reply} mentions={mentions} {...attach.pill} />
+          {(!live || edit) && <AccountLine uses={uses} className="as-sess-uses" />}
         </div>
       </Panel>
     </SplitView>

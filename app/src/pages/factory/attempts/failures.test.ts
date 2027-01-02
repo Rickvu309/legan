@@ -16,7 +16,7 @@ test('losing contact, stopping and failing are three different things', () => {
 })
 
 test('a stopped build says who stopped it and what is left', () => {
-  assert.equal(stoppedLine(attempt('stopped', null), { began: true, byYou: true }), 'You stopped this build. What it had written is kept on Studio Mac.')
+  assert.equal(stoppedLine(attempt('stopped', null), { began: true, byYou: true }), 'You stopped this build.')
   assert.equal(stoppedLine(attempt('stopped', null), { began: false, byYou: true }), 'You stopped this build before it started, so nothing was written.')
   assert.doesNotMatch(stoppedLine(attempt('stopped', null), { began: true, byYou: false })!, /You stopped/)
   assert.equal(stoppedLine(attempt('failed', null), { began: true, byYou: true }), null)
@@ -216,4 +216,11 @@ test('a reason without its text asks for a new build, and one that is kept from 
   }
   assert.equal(said(null)?.text, 'Only the person who started it can see why.')
   assert.equal(reasonOf({ ...attempt('failed', null), error: undefined } as unknown as Parameters<typeof reasonOf>[0]), '')
+})
+
+test('a build that ended because its computer stopped being for its person says why, and so does one whose computer became shared', () => {
+  const ended = (reason: string) => stoppedLine(attempt('stopped', reason), { began: false, byYou: false })
+  assert.equal(ended('computer_access_lost'), 'The person who started this work can no longer use this computer. Choose another computer and run it again.')
+  assert.equal(ended('shared_work'), 'This computer is now shared. Run this work again to start it in shared mode.')
+  assert.equal(ended('factory_access_lost'), 'The person who started this work can’t use Factory in this project any more.')
 })

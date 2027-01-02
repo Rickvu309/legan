@@ -27,6 +27,7 @@
 .ses-prompt-row { flex-basis: 100%; display: flex; justify-content: flex-end; align-items: center; gap: var(--space-1); min-width: 0; font-size: var(--text-sm); line-height: 20px; }
 .ses-prompt-row:empty { display: none; }
 .ses-prompt-note { flex-wrap: wrap; text-align: end; color: var(--error-text); }
+.ses-prompt-note.is-waiting { color: var(--muted); }
 .ses-sent { gap: var(--space-1); margin-top: var(--space-1); }
 .ses-sent .btn { min-width: 0; padding-inline: var(--space-1-5); color: var(--muted); text-decoration-line: none; }
 .ses-sent .btn.ses-sent-doc { flex-shrink: 100; min-width: var(--control-sm); }
@@ -44,6 +45,7 @@
 .ses-sent-chips .btn.ses-sent-doc { flex: 0 1 auto; max-width: 100%; }
 .ses-sent-chips .ses-sent-name { max-width: none; }
 @container ses-sent (width < 330px) { .ses-sent-lead { flex-basis: 100%; } }
+.ses-sends-with { display: flex; flex-direction: column; align-items: flex-end; max-width: 170px; text-align: right; white-space: normal; overflow-wrap: anywhere; }
 .ses-request { flex-direction: column; align-items: flex-end; gap: var(--space-1); }
 .ses-request-via { display: inline-flex; align-items: center; gap: var(--space-1-5); max-width: 85%; font-size: var(--text-xs); line-height: 16px; color: var(--muted); }
 .ses-request-via .ico { flex: none; }
@@ -88,7 +90,8 @@
 .ses-late, .as-worked.is-ending > .as-fold-head { animation-delay: var(--duration-fast); animation-fill-mode: backwards; }
 .ses-seg .as-worked { margin: 0; }
 .ses-reply-box { display: contents; }
-.ses-reply-box > .as-sources { padding: var(--space-3) var(--space-4) 0; }
+.ses-reply-box > :is(.as-sources, .ses-note) { padding: var(--space-3) var(--space-4) 0; }
+.ses-reply-box > .ses-note + .ses-note { padding-top: var(--space-1); }
 .ses-callout-actions { display: flex; align-items: center; gap: var(--space-2); }
 .ses-waiting .ses-callout-actions .btn { border-color: var(--caption); }
 .ses-callout-actions:empty { display: none; }
@@ -178,3 +181,8 @@
 @media (pointer: coarse) {
   .ses-made .btn, :is(.ses-checks, .ses-proposals) .btn, .ses-doc:has(.ses-checks) .ses-doc-acts .btn { min-height: var(--control-touch); }
 }
+.ses-move { display: flex; flex-direction: column; gap: var(--space-4); font-size: var(--text-sm); line-height: 20px; color: var(--body); }
+.ses-move-to { display: flex; flex-direction: column; gap: var(--space-3); }
+.ses-move p, .ses-move dl, .ses-move dd { margin: 0; }
+.ses-move dt { font-weight: var(--weight-medium); color: var(--heading); }
+.ses-move dd + dt { margin-top: var(--space-2); }

@@ -11,9 +11,12 @@ import { shownLog } from '../review/log.ts'
 import { useTarget } from '../target/useTarget.ts'
 import { slots } from '../work-orders/slots.ts'
 import { Answer, UnsentAnswer } from './Answer.tsx'
-import { builtOnLine } from './builtOn.ts'
+import { builtOnLine, isWithoutCode } from './builtOn.ts'
+import { resumedLine } from './resumed.ts'
 import { Evidence } from './Evidence.tsx'
 import { failureOf, reasonOf, stoppedLine, type Failure } from './failures.ts'
+import { isOnTheMove, moveEnd, movedHere, moveNote } from './move.ts'
+import { unfinishedLine } from './unfinished.ts'
 import { changedSince } from './changed.ts'
 import { GoOn } from './GoOn.tsx'
 import { HELD, heldWords, holdOf, saidOf } from './held.ts'
@@ -41,7 +44,9 @@ export function AttemptCard({ order, attempts, attempt, latest = false, seek = f
   const computers = useStore(s => s.computers)
   const failure = failureOf(attempt, computers)
   const run = runs.at(-1)
-  const stopped = stoppedLine(attempt, { began: !runs.length || runs.some(one => one.claimedAt), byYou: !run?.interrupted })
+  const from = isOnTheMove(attempt) ? moveNote(attempt) : movedHere(attempts, attempt)
+  const stopped = attempt.moving?.state === 'refused' ? null : moveEnd(attempts, attempt) ?? stoppedLine(attempt, { began: !runs.length || runs.some(one => one.claimedAt), byYou: !run?.interrupted })
+  const kept = unfinishedLine(attempt)
   const feedback = attempt.feedback.at(-1)
   const finished = state === 'done' || !!attempt.evidence
   const { ReviewSlot } = slots
@@ -51,12 +56,15 @@ export function AttemptCard({ order, attempts, attempt, latest = false, seek = f
         <Bar attempt={attempt} runs={runs} />
         {latest && <Outdated order={order} attempt={attempt} />}
         {feedback && <Asked feedback={feedback} />}
-        {failure && (latest ? <LatestFailed order={order} failure={failure} /> : <Callout tone="error" size="sm" title={reasonOf(attempt) || failure.title} />)}
-        {stopped && <p className="fac-at-quiet">{stopped}</p>}
+        {failure && (latest ? <LatestFailed order={order} failure={failure} noneWith={attempt.reason === 'plan_limit' ? run?.choice?.noneWith : undefined} /> : <Callout tone="error" size="sm" title={reasonOf(attempt) || failure.title} />)}
+        {attempt.moving?.state === 'refused' && latest && <Callout tone="error" size="sm" title={`This didn’t move to ${attempt.moving.computer}, and the build has stopped`}><p>{attempt.moving.text}</p></Callout>}
+        {(from || stopped || kept) && <p className="fac-at-quiet">{[from, stopped, kept].filter(Boolean).join(' ')}</p>}
         <Run attempt={attempt} run={run} session={session} SessionBody={SessionBody} />
         {state === 'waiting_input' && (!run || run.state === 'waiting_input') && <Answer key={run?.id ?? attempt.run} attempt={attempt} run={run?.id ?? attempt.run} question={SessionBody && session ? null : questionOf(stored, runs)} />}
         {latest && <UnsentAnswer attempt={attempt} />}
-        {!finished && attempt.builtOn?.why && <p className="fac-at-quiet">{builtOnLine(attempt)}</p>}
+        {!finished && (attempt.builtOn?.why || (attempt.onto && attempt.builtOn?.how === 'summary')) && !isWithoutCode(attempt) && <p className="fac-at-quiet">{builtOnLine(attempt)}</p>}
+        {!finished && attempt.resumed && <p className="fac-at-quiet">{resumedLine(attempt)}</p>}
+        {attempt.onto && attempt.reason !== 'no_conflicts' && <p className="fac-at-quiet">{attempt.onto.resolve ? `Resolves conflicts on pull request #${attempt.onto.number}.` : `Builds on pull request #${attempt.onto.number}. Changes other people made stay.`}</p>}
         {finished && <Evidence attempt={attempt} orderKey={order.key} accepted={review?.decision === 'accepted'} />}
         {review && ReviewSlot && <ReviewSlot order={order} attempts={attempts} attempt={attempt} />}
       </div>
@@ -93,13 +101,14 @@ function Outdated({ order, attempt }: { order: WorkOrder; attempt: WorkAttempt }
   return changedSince(order, attempt, found.state === 'ready' ? found.content : null) && <p className="fac-at-caption">Built from an earlier text.</p>
 }
 
-function LatestFailed({ order, failure }: { order: WorkOrder; failure: Failure }) {
+function LatestFailed({ order, failure, noneWith }: { order: WorkOrder; failure: Failure; noneWith: string | undefined }) {
   const { act, state: { blocked } } = useTarget(order)
   const { title, text, command, log, action, about, blocks } = failure
   if (blocks && blocked?.reason === blocks) return <Callout tone="error" size="sm" title={title} />
   return (
     <Callout tone="error" size="sm" title={title}>
       <p>{text}</p>
+      {noneWith && <p>No other account in your order has {noneWith}. To go on now, choose another model, then build again.</p>}
       {(command || action) && (
         <div className="fac-callout-acts">
           {command && <CopyCommand command={command} />}
@@ -135,7 +144,7 @@ function Run({ attempt, run, session, SessionBody }: RunProps) {
       <div className="fac-at-quiet">
         <p>{hold ? time(heldWords(hold)) : saidOf(run) ?? `Waiting for ${target.machineName} to be free.`}</p>
         <p>Nothing has started yet. What the agent does shows here as it works.</p>
-        {hold && <><p>Go on lets every build that waits with this one start.</p><GoOn hold={hold.id} /></>}
+        {hold && <><p>Go on ends this wait for all builds. Another limit can still keep some waiting.</p><GoOn hold={hold.id} /></>}
       </div>
     )
   }

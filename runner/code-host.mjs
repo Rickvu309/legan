@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { packCommit } from './code.mjs'
-import { builtHere } from './git.mjs'
+import { holdsCommit } from './unfinished.mjs'
 import { askLegan } from './proxy-grant.mjs'
 import { LIMITS, ProxyFailure, createWire, cut } from './proxy-wire.mjs'
 
@@ -9,7 +9,8 @@ export const CODE_PATH = '/code'
 const MOST_AT_ONCE = 2
 export const LONGEST_MS = 30 * 60_000
 
-const missing = () => new ProxyFailure('commit_missing', 'The commit of this build is no longer on the computer that made it.')
+const gone = () => new ProxyFailure('commit_gone', 'The commit of this build is no longer on the computer that made it.')
+const unread = () => new ProxyFailure('repo_missing', 'The repository isn’t added on the computer with the code, or Git couldn’t read its folder there.')
 
 export function createCodeHost({ home, api, log, times, turned, door, refuse, accept, hangUp, listening, limits = LIMITS, longestMs = LONGEST_MS, gitMs }) {
   const sending = new Map()
@@ -74,7 +75,8 @@ export function createCodeHost({ home, api, log, times, turned, door, refuse, ac
     async function pass() {
       const { signal } = over
       const repo = home.readRepos().find(({ key }) => key === repository)
-      if (!repo || !await builtHere(repo.path, commit, { signal })) throw missing()
+      const holds = repo ? await holdsCommit(repo.path, commit, { signal }) : null
+      if (!holds) throw holds === null ? unread() : gone()
       const { raw, chunks } = await packCommit(repo.path, commit, { limits, secrets: home.secrets(), signal, gitMs })
       await wire.put('settings', raw)
       await wire.putAll('pack', chunks)

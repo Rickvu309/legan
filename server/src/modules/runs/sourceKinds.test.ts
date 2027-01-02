@@ -53,3 +53,10 @@ test('the latest run of a session says which kinds its sources were, and nothing
   const latest = new Map((await s.runs.latest(workspace)).map(run => [run.id, run.sourceKinds]))
   assert.deepEqual([latest.get(noted), latest.get(earlier)], [{ cedar: ['documents'] }, {}])
 })
+
+test('the latest run of a session gives the kinds of a source without the word for a record that it only stood next to', async () => {
+  await change('put', 'documents', 'aspen', page('Workspace'))
+  const id = await starts('aspen')
+  await db.query(`update runs_runs set kinds = '{"aspen": ["documents", "watched"]}' where id = $1`, [id])
+  assert.deepEqual((await s.runs.latest(workspace)).find(run => run.id === id)?.sourceKinds, { aspen: ['documents'] })
+})

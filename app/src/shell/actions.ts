@@ -91,7 +91,7 @@ type IssueResult = { kind: 'document' | 'deck' | 'file'; id: string; title: stri
 type ResultFacts = Pick<AppState, 'activity' | 'documents' | 'documentVersions'> & { session: Pick<AppState['session'], 'me' | 'alone'> }
 
 type ComputersAt = {
-  part?: 'computers' | 'ai' | 'work' | 'models'
+  part?: 'computers' | 'shared' | 'ai' | 'work' | 'models' | 'hub'
   defaultOnHome?: boolean
   jobs?: (computer: string, around?: (rows: ReactNode) => ReactNode) => ReactNode
   leaves?: (computer: string) => string | null
@@ -101,7 +101,7 @@ type ComputersAt = {
   add?: 'primary' | 'secondary'
   defaults?: { title: string; description: string }
   says?: { ready: (agent: AgentId, builds: boolean) => string }
-  may?: readonly { label: string; description: string; allowed: boolean }[]
+  router?: (computer: string | null) => string
   show?: string | undefined
   ready?: (computer: string | null) => ReactNode
   mayBuild?: boolean | null
@@ -141,6 +141,8 @@ type Actions = {
   editLabel: ((label: Label | null) => void) | null
   Computers: ComponentType<{ at: ComputersAt; id: string | null }> | null
   ComputerState: ComponentType<{ computer: Computer }> | null
+  OrderRows: ComponentType | null
+  openOrder: ((agent: AgentId) => void) | null
   FeedingChannels: ComponentType<{ teamId: string; children: (channels: unknown) => ReactNode }> | null
   ModelChip: ComponentType<Record<string, unknown>> | null
   AccountLine: ComponentType<Record<string, unknown>> | null
@@ -154,6 +156,8 @@ type Actions = {
   teamItems?: ((team: Team) => MenuItems) | null
   TeamDoor?: ComponentType<{ id: string | undefined; children: ReactNode }> | null
   joinTeam?: ((team: Team) => void) | null
+  editTeam?: ((team: Team) => void) | null
+  teamVisibility?: ((team: Team, value: string) => void) | null
   toggleTeamFavorite?: ((team: Team) => void) | null
   help?: (() => void) | null
 }
@@ -192,6 +196,8 @@ export const actions: Actions = {
   editLabel: null,
   Computers: null,
   ComputerState: null,
+  OrderRows: null,
+  openOrder: null,
   FeedingChannels: null,
   ModelChip: null,
   AccountLine: null,

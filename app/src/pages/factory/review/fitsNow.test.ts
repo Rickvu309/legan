@@ -43,6 +43,7 @@ test('the note says what the new comparison waits for', () => {
   assert.equal(note('runner_outdated', { status: 'online', notTaken: { version: '9.0.0', why: 'needs_command' }, updateCommand: 'update' }), 'Legan on Studio is too old to compare again. The computer’s page shows the command for the update.')
   assert.equal(fitsNow(attemptOf(AT_BUILD), { fits: own({ old: old('runner_outdated') }) }, facts, undefined)?.note, 'WO-8 was merged after this comparison. Legan on Studio is too old to compare again. It can compare there once it is updated.')
   assert.equal(note('machine_revoked', undefined), 'Legan can’t compare again, because Studio was removed.')
+  assert.equal(note('shared_compare'), 'A shared computer doesn’t compare results.')
   assert.equal(note('too_many'), 'Legan compares only the 20 newest open results again.')
   assert.equal(note('branch_moved'), 'Its pull request has newer commits, so Legan can’t compare it again.')
   assert.equal(note('not_fetched'), 'Studio couldn’t get the newest commits of that branch. Legan will try again.')

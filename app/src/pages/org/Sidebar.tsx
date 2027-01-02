@@ -157,7 +157,7 @@ export function teamItems(team: Team): MenuItem[] {
     { separator: true },
     { id: 'favorite', label: favorite ? 'Remove from favorites' : 'Favorite', icon: 'star', shortcut: '⌥ F', onSelect: () => toggleTeamFavorite(team) },
     { separator: true },
-    { id: 'settings', label: 'Team settings', iconNode: <Icon name="gear" size={14} />, onSelect: () => navigate(state.workspaceInvites !== undefined && (state.workspace.isShared || state.people.length > 1 || state.workspaceInvites) ? '/settings/teams/' + team.id : '/settings/teams') },
+    { id: 'settings', label: 'Team settings', iconNode: <Icon name="gear" size={14} />, onSelect: () => navigate('/settings/teams/' + team.id) },
     { id: 'hide', label: 'Hide from sidebar', iconNode: <Icon name="sidebar" />, onSelect: () => { patch('teams', team.id, { pinned: false }); toast(`${team.name} hidden. Add it back from the + next to Your teams.`) } },
     ...rights.membership(state.session.me) ? [
       { separator: true },

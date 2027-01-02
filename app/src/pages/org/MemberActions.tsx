@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import type { Person } from '../../../../shared/index.ts'
-import { ConfirmDialog, openDialog, toast } from '../../design-system/index.ts'
+import { ConfirmDialog, confirmDialog, openDialog, toast, Toggle } from '../../design-system/index.ts'
 import { api, remote } from '../../lib/remote/index.ts'
 import { getState, useStore } from '../../lib/store.ts'
+import { personRole } from '../../lib/teamState.ts'
 import { leavingBehind, memberAction, membershipError } from './membership.ts'
 
 const changing = new Set<string>()
@@ -10,7 +11,9 @@ const changing = new Set<string>()
 export const revisionOf = (person: Person) => remote()?.copy('people', person.id)?.rev
 
 export function roleNotice(person: Person) {
-  return person.role === 'Admin' && <p className="member-role-notice">As a Member, they can’t manage members. Their open invitations end.</p>
+  return <p className="member-role-notice">{person.role === 'Admin'
+    ? 'Changing to Member withdraws their invitations.'
+    : 'Admins can invite and remove people.'}</p>
 }
 
 export function roleItems(person: Person) {
@@ -23,7 +26,7 @@ export function roleItems(person: Person) {
       changing.add(person.id)
       try {
         await api().members.setRole(person.id, role, revision)
-        toast('Role updated')
+        toast('Role changed to ' + role)
       } catch (error) {
         toast(membershipError(error))
       } finally {
@@ -40,6 +43,7 @@ function Departure({ person, revision, leave, close }: { person: Person; revisio
   const projects = useStore(s => s.projects)
   const [busy, setBusy] = useState(false)
   const lost = leavingBehind(person.id, teams, projects)
+  const left = ([['Teams without a lead', lost.teams], ['Projects without a lead', lost.projects], ['Private teams without members', lost.empty]] as const).filter(([, names]) => names.length)
   const current = useStore(s => s.people.find(p => p.id === person.id))
   const changed = !busy && (!current || current.name !== person.name || current.role !== person.role || revisionOf(person) !== revision)
   const allowed = !changed && memberAction(workspace.role, me, person.id) === (leave ? 'leave' : 'manage')
@@ -56,17 +60,18 @@ function Departure({ person, revision, leave, close }: { person: Person; revisio
     }
   }
   return (
-    <ConfirmDialog width={460} tone="danger" title={leave ? 'Leave workspace?' : 'Remove ' + person.name + '?'}
+    <ConfirmDialog width={460} tone="danger" title={leave ? 'Leave ' + workspace.name + '?' : 'Remove ' + person.name + '?'}
       confirm={leave ? 'Leave workspace' : 'Remove'} confirmDisabled={!allowed} onConfirm={confirm} onClose={() => close()}>
       <div className="member-departure">
-        <p>{leave ? 'You lose' : person.name + ' loses'} access to {workspace.name} and its teams.</p>
-        <p>{leave ? 'Your unfinished jobs stop and your computers disconnect from this workspace.' : 'Their unfinished jobs stop and their computers disconnect from this workspace.'}</p>
-        <p>Issues, projects and documents stay. {leave ? 'Nobody can open documents you kept private while you’re away.' : 'Nobody can open documents they kept private while they’re away.'}</p>
-        {person.role === 'Admin' && <p>{leave ? 'Your open invitations end.' : 'Their open invitations end.'}</p>}
-        {lost.teams.length > 0 && <p><strong>Teams without a lead</strong><br />{lost.teams.join(', ')}</p>}
-        {lost.projects.length > 0 && <p><strong>Projects without a lead</strong><br />{lost.projects.join(', ')}</p>}
-        {lost.empty.length > 0 && <p><strong>Private teams without members</strong><br />{lost.empty.join(', ')}</p>}
-        {changed && <p role="alert">Membership changed. Close this dialog and check the member again.</p>}
+        <div>
+          <p>{leave ? 'You’ll need a new invitation to return. Your unfinished jobs stop.' : person.name + ' loses access to ' + workspace.name + '. Their unfinished jobs stop.'}</p>
+          <p>{leave ? 'Your work stays, but nobody can open your private documents.' : 'Their work stays, but nobody can open their private documents.'}</p>
+          {person.role === 'Admin' && <p>{leave ? 'Your' : 'Their'} open invitations are withdrawn.</p>}
+        </div>
+        {left.length > 0 && <div>
+          {left.map(([label, names]) => <p key={label}><strong>{label}:</strong> {names.join(', ')}</p>)}
+        </div>}
+        {changed && <p role="alert">Membership changed. Close and check again.</p>}
       </div>
     </ConfirmDialog>
   )
@@ -83,4 +88,31 @@ export function memberItems(person: Person) {
     { id: 'remove', label: leave ? 'Leave workspace' : 'Remove from workspace', icon: 'trash', danger: true,
       onSelect: () => openDialog(close => <Departure person={person} revision={revision} leave={leave} close={close} />) },
   ]
+}
+
+export const showsFactory = (state: ReturnType<typeof getState>) =>
+  state.workspaceInvites !== undefined && state.workspaceFactoryMembers === true && (state.workspace.role === 'Owner' || state.workspace.role === 'Admin')
+
+export function FactoryCell({ person, editable }: { person: Person; editable: boolean }) {
+  const [saving, setSaving] = useState<boolean | null>(null)
+  const role = personRole(person, true)
+  if (role === 'Owner' || role === 'Admin') return <span className="mem-muted">Always on</span>
+  if (role !== 'Member') return null
+  const on = saving ?? person.factory === true
+  const change = async (next: boolean) => {
+    if (saving !== null || !editable) return
+    const revision = revisionOf(person)
+    if (!next && !await confirmDialog({ title: `Turn off Factory for ${person.name}?`, body: 'Their waiting and running Factory work stops.', confirm: 'Turn off', tone: 'danger' })) return
+    setSaving(next)
+    try {
+      await api().members.setFactory(person.id, next, revision)
+    } catch (error) {
+      setSaving(null)
+      toast(membershipError(error))
+    }
+  }
+  return <span className="mem-factory" aria-busy={saving !== null || undefined} onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
+    <Toggle size="sm" checked={on} disabled={!editable || saving !== null} label={`Factory for ${person.name}`} onChange={next => void change(next)} />
+    {saving !== null && <span className="mem-muted" role="status">Saving…</span>}
+  </span>
 }

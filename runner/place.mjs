@@ -6,9 +6,11 @@ import { capture } from './checks.mjs'
 import { namesOf } from './facts.mjs'
 import { validFolder } from './files.mjs'
 import { removeReal } from './real-files.mjs'
+import { sharedStarter } from './shared.mjs'
 
 const MAX_COPIES = 50
 const TIDY_MS = 5 * 60 * 1000
+const WAIT_MS = 60_000
 const NOTE = 'note.json'
 export const AGENT_HOME = 'legan-home'
 const PACKAGE_LISTS = new RegExp(`(?:^|/)(?:${[
@@ -33,6 +35,12 @@ export function isFolder(path) {
 
 export const removeTree = removeReal
 
+export function holdFolder(dir) {
+  const { promise: ended, resolve } = Promise.withResolvers()
+  held.set(dir, { signal: new AbortController().signal, ended, left: true })
+  return () => { held.delete(dir); resolve() }
+}
+
 function freshFolder(root, id) {
   mkdirSync(root, { recursive: true, mode: 0o700 })
   for (let copy = 1; copy <= MAX_COPIES; copy++) {
@@ -47,23 +55,35 @@ function freshFolder(root, id) {
   throw new Error('This run was given out too many times.')
 }
 
-const nameOf = ({ repository, order, key }) => createHash('sha256').update(JSON.stringify([repository, order ?? key])).digest('hex').slice(0, 20)
+function nameOf(job) {
+  const { repository, order, key } = job
+  const names = [repository, order ?? key]
+  const starter = sharedStarter(job)
+  if (starter) names.push(starter)
+  return createHash('sha256').update(JSON.stringify(names)).digest('hex').slice(0, 20)
+}
 
-export async function claimFolder(job, { id, home, repo, blocked, contained, signal, log }) {
+export async function claimFolder(job, { id, home, repo, blocked, contained, signal, log, waitMs = WAIT_MS }) {
   const run = validFolder(id) ? id : 'run'
   const own = () => freshFolder(home.work, run)
-  if (!repo.install || blocked) return { dir: own(), kept: null, release: async () => {} }
+  if (!repo.install || blocked) return { dir: own(), kept: null, leave() {}, release: async () => {} }
   const name = nameOf(job)
-  const [dir, kept] = [`order-${name}`, `kept-${name}`].map(folder => join(home.work, folder))
+  const prefix = sharedStarter(job) ? 'shared-' : ''
+  const [dir, kept] = [`${prefix}order-${name}`, `${prefix}kept-${name}`].map(folder => join(home.work, folder))
   const tidied = (folder, saved) => tidy(folder, contained, saved).catch(error => log(`couldn't tidy ${folder}: ${error.message}`))
-  while (held.get(dir)?.signal.aborted) await held.get(dir).ended
+  const isEnding = () => held.get(dir)?.left || held.get(dir)?.signal.aborted
+  const waited = AbortSignal.any([signal, AbortSignal.timeout(waitMs)])
+  const { promise: enough, resolve: stop } = Promise.withResolvers()
+  waited.addEventListener('abort', stop, { once: true })
+  while (isEnding() && !waited.aborted) await Promise.race([held.get(dir).ended, enough])
   signal.throwIfAborted()
   if (held.has(dir)) {
     const other = own()
-    return { dir: other, kept: join(other, 'kept'), release: saved => tidied(other, saved) }
+    return { dir: other, kept: join(other, 'kept'), leave() {}, release: saved => tidied(other, saved) }
   }
   const { promise: ended, resolve } = Promise.withResolvers()
-  for (const folder of [dir, kept]) held.set(folder, { signal, ended })
+  const mine = { signal, ended, left: false }
+  for (const folder of [dir, kept]) held.set(folder, mine)
   const letGo = () => { held.delete(dir); held.delete(kept); resolve() }
   try {
     if (existsSync(dir)) {
@@ -76,7 +96,7 @@ export async function claimFolder(job, { id, home, repo, blocked, contained, sig
     letGo()
     throw error
   }
-  return { dir, kept, release: saved => tidied(dir, saved).finally(letGo) }
+  return { dir, kept, leave() { mine.left = true }, release: saved => tidied(dir, saved).finally(letGo) }
 }
 
 const TIDY = `chmod -R u+rwX . ; rm -rf .git/${AGENT_HOME} && git clean -ffdqX`

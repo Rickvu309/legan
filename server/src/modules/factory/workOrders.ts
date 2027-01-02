@@ -1,17 +1,20 @@
+import { recordScope, requireFactory } from './access.ts'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { HttpError, parseId, takesUpTo, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
 import type { Block, Criterion, DataOf, KnownCases, OrderSource, RunState, SpecPin, SpecRevisionContent, WorkAttempt, WorkDelivery, WorkLine, WorkOrder, WorkOrderStage, WorkPins, WorkReview } from '../../../../shared/index.ts'
-import type { WorkspaceHandle } from '../workspace/index.ts'
+import type { Reader, WorkspaceHandle } from '../workspace/index.ts'
 import { body, criteria, labels, links, longText, oneRecord, place, priority, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { askForPairs, askToCompare, leavesFits, startsToWait } from './fits.ts'
+import { issueResult } from './issues.ts'
 import { askToLook } from './line.ts'
 import { waitedFor } from './pulls.ts'
+import { isOnTheMove } from './moving.ts'
 import { revisionId, type Revisions } from './revisions.ts'
 import { stopDelivery, stopPresses } from './unwanted.ts'
 import { stageOf } from './stage.ts'
-import { idIn, type Draft, type FactoryStore } from './store.ts'
+import { idIn, notFound, type Draft, type FactoryStore } from './store.ts'
 
 export type AttemptInputs = {
   order: WorkOrder
@@ -30,9 +33,9 @@ export type OrderFact = { attempt: WorkAttempt } | { review: WorkReview } | { de
 
 export type Orders = {
   lock(tx: Tx, accountId: AccountId, id: string): Promise<WorkOrder>
-  startAttempt(tx: Tx, accountId: AccountId, id: string): Promise<AttemptInputs>
+  startAttempt(tx: Tx, accountId: AccountId, id: string, options?: { moves?: boolean | undefined; resolve?: boolean | undefined }): Promise<AttemptInputs>
   record(tx: Tx, accountId: AccountId, fact: OrderFact): Promise<WorkOrder>
-  line(tx: Tx, accountId: AccountId, id: string, line: WorkLine | null): Promise<WorkOrder>
+  line(tx: Tx, accountId: AccountId, id: string, line: WorkLine | null, ended?: WorkLine['why']): Promise<WorkOrder>
 }
 
 type Gate = 'open' | 'building' | 'review' | 'accepted' | 'undelivered' | 'delivering' | 'delivered' | 'closed' | 'canceled'
@@ -150,14 +153,16 @@ function createFacts({ platform, records, store, look = askToLook }: Stores) {
     const attempt = written && written.id === current ? stored(written) : await read(tx, accountId, 'workAttempts', current)
     const review = await read(tx, accountId, 'workReviews', attempt?.review ?? null)
     const delivery = await read(tx, accountId, 'workDeliveries', next.latestDelivery ?? null)
-    const stage = stageOf({ canceled: !!next.canceledAt, ready: next.ready && complete(next), attempt, review, delivery: delivery?.attempt === current ? delivery : null })
-    const patch = Object.fromEntries(Object.entries({ ...change, stage, ...(next.line && leavesLine({ ...next, stage }) && { line: null }), ...(leavesFits(next, stage, current, delivery?.attempt === current ? delivery : null) && { fits: null }) }).filter(([field, value]) => !isDeepStrictEqual(order[field as keyof WorkOrder], value)))
+    const own = delivery?.attempt === current ? delivery : null
+    const stage = stageOf({ canceled: !!next.canceledAt, ready: next.ready && complete(next), attempt, review, delivery: own, latest: delivery })
+    const continuesResolution = !!attempt?.onto?.resolve && attempt.reason !== 'no_conflicts' && own?.state !== 'delivered'
+    const patch = Object.fromEntries(Object.entries({ ...change, stage, ...((continuesResolution || order.continuesResolution) && { continuesResolution }), ...(next.line && leavesLine({ ...next, stage }) && { line: null }), ...(leavesFits(next, stage, current, own) && { fits: null }) }).filter(([field, value]) => !isDeepStrictEqual(order[field as keyof WorkOrder], value)))
     if (!Object.keys(patch).length) {
       if (written) await store.put(tx, accountId, 'workAttempts', written.id, written)
       return order
     }
     if ('stage' in patch || 'blockedBy' in patch) await look(platform, tx, accountId)
-    if (attempt && startsToWait(order.stage, stage, delivery?.attempt === current ? delivery : null)) await askForPairs(platform, tx, accountId, attempt)
+    if (attempt && startsToWait(order.stage, stage, own)) await askForPairs(platform, tx, accountId, attempt)
     return (await store.patch(tx, accountId, 'workOrders', order.id, { ...patch, updatedAt: platform.clock.now().toISOString() }, written ? [{ collection: 'workAttempts', id: written.id, data: written }] : [])).data as WorkOrder
   }
 
@@ -176,9 +181,13 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Pic
   return {
     lock,
 
-    async startAttempt(tx, accountId, id) {
+    async startAttempt(tx, accountId, id, { moves = false, resolve = false } = {}) {
       const order = await lock(tx, accountId, id)
-      allow(order, START)
+      if (resolve) {
+        const delivery = await read(tx, accountId, 'workDeliveries', order.latestDelivery)
+        const pull = delivery?.pullRequest
+        if (order.stage !== 'delivered' || delivery?.state !== 'delivered' || pull?.state !== 'open' || pull.lost || pull.merge !== 'conflicts') throw new HttpError(409, 'pull_request_changed', 'This pull request changed. Check GitHub before resolving conflicts.')
+      } else if (!moves || GATE[order.stage] !== 'building') allow(order, START)
       if (order.archivedAt) throw new HttpError(409, 'work_order_archived', `${order.key} is archived. Restore it before you build it.`)
       if (!(await store.hasProject(tx, accountId, order.project))) throw new HttpError(409, 'project_deleted', 'This project was deleted, so nothing can be built in it.')
       if (!order.ready) throw new HttpError(409, 'work_order_draft', `Mark ${order.key} ready before you build it.`)
@@ -188,6 +197,7 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Pic
         const key = revisionId(pin.id, pin.revision)
         const found = texts.get(key)
         if (!found) throw new Error(`The pinned revision ${key} is missing.`)
+        if (found.project !== order.project) throw notFound()
         return found
       }
       const blueprint = pinned(ready.pins.blueprint)
@@ -201,7 +211,20 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Pic
         const order = await lock(tx, accountId, attempt.order)
         const before = await read(tx, accountId, 'workAttempts', attempt.id)
         const next = before ? { ...attempt, ...inputsOf(before), review: before.review ?? attempt.review } : attempt
-        return settle(tx, accountId, order, attempt.n > order.attempts ? { attempts: attempt.n, latestAttempt: attempt.id, acceptedAttempt: null } : {}, isDeepStrictEqual(before, stored(next)) ? null : next)
+        if (attempt.id === order.latestAttempt && next.onto?.resolve && next.reason === 'no_conflicts') {
+          const delivery = await read(tx, accountId, 'workDeliveries', order.latestDelivery)
+          if (delivery?.pullRequest?.number === next.onto.number) {
+            if (delivery.state === 'delivered') return settle(tx, accountId, order, { acceptedAttempt: delivery.attempt }, next)
+            const earlier = await stores.records.list(accountId, 'workDeliveries', { tx, fields: ['order', 'state', 'pullRequest', 'attempt', 'n'] })
+            let last: { id: string; attempt: string; n: number } | undefined
+            for (const { data, id, deleted } of earlier) {
+              if (deleted || data?.order !== order.id || data.state !== 'delivered' || data.pullRequest?.number !== next.onto.number) continue
+              if (!last || data.n > last.n) last = { id, attempt: data.attempt, n: data.n }
+            }
+            if (last) return settle(tx, accountId, order, { acceptedAttempt: last.attempt, latestDelivery: last.id }, next)
+          }
+        }
+        return settle(tx, accountId, order, attempt.n > order.attempts ? { attempts: attempt.n, latestAttempt: attempt.id, acceptedAttempt: null, ...(order.lineEnded && { lineEnded: null }) } : {}, isDeepStrictEqual(before, stored(next)) ? null : next)
       }
       if ('review' in fact) {
         const { review } = fact
@@ -223,9 +246,9 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Pic
       return settle(tx, accountId, order, !last || delivery.n > last.n ? { latestDelivery: delivery.id } : {})
     },
 
-    async line(tx, accountId, id, line) {
+    async line(tx, accountId, id, line, ended) {
       const order = await lock(tx, accountId, id)
-      return order.line || line ? settle(tx, accountId, order, { line }) : order
+      return order.line || line || ended ? settle(tx, accountId, order, { line, ...((ended || order.lineEnded) && { lineEnded: ended ?? null }) }) : order
     },
   }
 }
@@ -245,6 +268,7 @@ const inputsOf = (attempt: DataOf<'workAttempts'>) => ({
   ...(attempt.answers && { answers: attempt.answers }),
   ...(attempt.startedBefore && { startedBefore: attempt.startedBefore }),
   checks: attempt.checks,
+  ...(attempt.onto && { onto: attempt.onto }),
   startedAt: attempt.startedAt,
 })
 
@@ -253,6 +277,7 @@ const repository = z.string().trim().min(1).max(300)
 
 const createBody = z.object({
   requestId,
+  issueRun: recordId.optional(),
   project: recordId,
   blueprint: recordId.nullish(),
   title,
@@ -294,7 +319,7 @@ async function requireFinding({ store }: Pick<Factory, 'store'>, tx: Tx, account
   if (!found?.data.said?.alsoFound[finding]) throw new HttpError(422, 'finding_not_found', 'What the agent found isn’t there any more. Make the work order without it.')
 }
 
-type NewWorkOrder = Omit<z.infer<typeof createBody>, 'requestId'> & { tests?: KnownCases | undefined }
+type NewWorkOrder = Omit<z.infer<typeof createBody>, 'requestId' | 'issueRun'> & { githubIssue?: NonNullable<WorkOrder['githubIssue']>; tests?: KnownCases | undefined }
 
 export async function createWorkOrderIn(factory: Pick<Factory, 'store' | 'platform'>, tx: Tx, accountId: AccountId, { tests, blueprint, body: text, outOfScope, criteria: listed, repository: chosen, target, ...planning }: NewWorkOrder): Promise<WorkOrder> {
   await requireLinked(factory, tx, accountId, planning.project, [...(planning.parent ? [planning.parent] : []), ...(planning.blockedBy ?? [])])
@@ -346,12 +371,14 @@ export function createWorkOrders(factory: Factory): Lane {
   const { read, lock, settle } = createFacts(factory)
   const now = () => platform.clock.now().toISOString()
 
-  const stopWork = async (accountId: AccountId, order: WorkOrder): Promise<void> => {
-    const attempt = await platform.db.tx(tx => read(tx, accountId, 'workAttempts', order.latestAttempt))
-    const run = attempt && LIVE.has(attempt.state) ? parseId('run', attempt.run) : null
-    if (run) await factory.runs.stop(accountId, run)
-    await stopDelivery(factory, accountId, order.id)
-    await stopPresses(factory, accountId, order.id)
+  const stopWork = async (reader: Reader, order: WorkOrder): Promise<void> => {
+    const accountId = reader.workspace
+    const still = (tx: Tx) => requireFactory(records, tx, reader, [order.project])
+    const attempt = await store.forAction(reader, recordScope('workOrders', order.id), tx => read(tx, accountId, 'workAttempts', order.latestAttempt))
+    const run = attempt && (LIVE.has(attempt.state) || isOnTheMove(attempt)) ? parseId('run', attempt.run) : null
+    if (run) await factory.runs.stop(accountId, run, { still })
+    await stopDelivery(factory, accountId, order.id, still)
+    await stopPresses(factory, accountId, order.id, still)
   }
 
   const ACTIONS: Record<'ready' | 'draft' | 'cancel' | 'reopen', (order: WorkOrder) => Partial<WorkOrder>> = {
@@ -378,8 +405,18 @@ export function createWorkOrders(factory: Factory): Lane {
       app.post('/factory/work-orders', oneRecord, async c => {
         const reader = await requireReader(c)
         const accountId = reader.workspace
-        const { requestId: request, ...input } = createBody.parse(await c.req.json())
-        const workOrder = await store.once(accountId, `work-order:${records.replayKey(reader, request)}`, tx => createWorkOrderIn(factory, tx, accountId, input))
+        const { requestId: request, issueRun, ...input } = createBody.parse(await c.req.json())
+        const receipt = await store.onceFor(reader, { projects: [input.project], records: [['blueprints', input.blueprint || null], ['workOrders', input.parent], ['workAttempts', input.from?.attempt], ...(input.blockedBy ?? []).map(id => ['workOrders', id] as const)] }, `work-order:${records.replayKey(reader, request)}`, async tx => {
+          if (!issueRun) return createWorkOrderIn(factory, tx, accountId, input)
+          const snapshot = await issueResult(factory, accountId, reader.person, issueRun, tx)
+          if (!snapshot || !('issue' in snapshot)) throw new HttpError(422, 'issue_required', 'Choose an issue first.')
+          const made = await createWorkOrderIn(factory, tx, accountId, { ...input, githubIssue: snapshot.issue })
+          return { id: made.id, issueRun }
+        })
+        if (('issueRun' in receipt ? receipt.issueRun : undefined) !== issueRun) throw new HttpError(409, 'issue_changed', 'This request was already used for a different issue.')
+        const workOrder = 'issueRun' in receipt
+          ? await store.forAction(reader, recordScope('workOrders', receipt.id), async tx => (await store.require(accountId, 'workOrders', receipt.id, tx)).data)
+          : receipt
         return c.json({ workOrder })
       })
 
@@ -388,7 +425,7 @@ export function createWorkOrders(factory: Factory): Lane {
         const accountId = reader.workspace
         const id = idIn(c)
         const { requestId: request, parent, blockedBy } = linksBody.parse(await c.req.json())
-        const workOrder = await store.once(accountId, `links:${id}:${records.replayKey(reader, request)}`, tx => linkOrder(factory, tx, accountId, id, { parent, blockedBy }))
+        const workOrder = await store.onceFor(reader, { records: [['workOrders', id], ['workOrders', parent], ...(blockedBy ?? []).map(blocker => ['workOrders', blocker] as const)] }, `links:${id}:${records.replayKey(reader, request)}`, tx => linkOrder(factory, tx, accountId, id, { parent, blockedBy }))
         return c.json({ workOrder })
       })
 
@@ -397,7 +434,7 @@ export function createWorkOrders(factory: Factory): Lane {
         const accountId = reader.workspace
         const id = idIn(c)
         const input = pinsBody.parse(await c.req.json())
-        const workOrder = await store.once(accountId, `pins:${id}:${records.replayKey(reader, input.requestId)}`, async tx => {
+        const workOrder = await store.onceFor(reader, { records: [['workOrders', id], ['blueprints', input.blueprint]] }, `pins:${id}:${records.replayKey(reader, input.requestId)}`, async tx => {
           const order = await lock(tx, accountId, id)
           allow(order, MOVE)
           const source = input.blueprint ?? order.pins?.blueprint.id
@@ -417,11 +454,11 @@ export function createWorkOrders(factory: Factory): Lane {
           const accountId = reader.workspace
           const id = idIn(c)
           const { requestId: request } = actionBody.parse(await c.req.json())
-          const workOrder = await store.once(accountId, `${action}:${id}:${records.replayKey(reader, request)}`, async tx => {
+          const workOrder = await store.onceFor(reader, recordScope('workOrders', id), `${action}:${id}:${records.replayKey(reader, request)}`, async tx => {
             const order = await lock(tx, accountId, id)
             return settle(tx, accountId, order, change(order))
           })
-          if (action === 'cancel') await stopWork(accountId, workOrder)
+          if (action === 'cancel') await stopWork(reader, workOrder)
           return c.json({ workOrder })
         })
       }

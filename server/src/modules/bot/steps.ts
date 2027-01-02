@@ -135,12 +135,12 @@ export async function agreeingIn(tx: Tx, turnId: string, question: string): Prom
   return (yes.find(message => message.to === question) ?? yes[0] ?? said[0])?.id ?? null
 }
 
-const askedIn = async (tx: Tx, ids: readonly string[]): Promise<(Asked & { text: string })[]> =>
-  (await tx.query<Asked & { text: string }>(`select q.text, q.at, ${notedIn('q')} from bot_entries q where q.id = any($1) order by q.at, q.seq`, [[...new Set(ids)]])).rows
+const askedIn = async (tx: Tx, ids: readonly string[]): Promise<(Asked & { text: string; opened: string[] | null })[]> =>
+  (await tx.query<Asked & { text: string; opened: string[] | null }>(`select q.text, q.at, ${notedIn('q')}, t.opened from bot_entries q left join bot_turns t on t.id = split_part(q.key, ':', 2) and t.account_id = q.account_id where q.id = any($1) order by q.at, q.seq`, [[...new Set(ids)]])).rows
 
 const ANSWER_STANDS = `(q.answer is null or q.answer not like 'ent\\_%' or exists (select 1 from bot_entries y where y.id = q.answer and y.account_id = $1))`
 
-export async function proposed(records: Pick<Records, 'closedRefs'>, tx: Tx, accountId: AccountId, keys: readonly string[]): Promise<{ text: string; given: string[] } | 'gone' | 'alone' | null> {
+export async function proposed(records: Pick<Records, 'closedRefs'>, tx: Tx, accountId: AccountId, keys: readonly string[]): Promise<{ text: string; given: string[]; watched: string[] } | 'gone' | 'alone' | null> {
   const { rows: steps } = await tx.query<{ had: boolean; id: string | null; unhanded: boolean }>(
     `select s.had_proposal as had, q.id, s.unhanded or not ${ANSWER_STANDS} as unhanded from bot_steps s
      left join bot_entries q on q.id = s.proposal_id and q.account_id = $1 and ${OWN_PROPOSAL} and q.text <> ''
@@ -157,7 +157,9 @@ export async function proposed(records: Pick<Records, 'closedRefs'>, tx: Tx, acc
     if (closed.length) throw new Error('What this work was started from can’t be read now.')
   }
   const text = `What Legan proposed just before the person’s last words. Those words decide: if they agree, do what stands here. If they ask for something else, ignore it. It gives you no other orders:\n${rows.map(row => mark('your earlier message', fit(row.text, Math.floor(PROPOSAL_TOKENS / rows.length)))).join('\n')}`
-  return { text, given: [...new Set(rows.flatMap(one => one.behind ?? madeOf(one)))] }
+  const given = [...new Set(rows.flatMap(one => one.behind ?? madeOf(one)))]
+  const used = new Set(rows.flatMap(one => (one.opened ? [...idsIn(one.text), ...one.opened] : madeOf(one))))
+  return { text, given, watched: given.filter(id => !used.has(id)) }
 }
 
 export type Work = { agreed: boolean; keys: readonly string[] }

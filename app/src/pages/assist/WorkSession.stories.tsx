@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import type { queries } from 'storybook/test'
-import type { AgentRun, AgentSession, Block, Computer, Doc, DocumentVersion, FileTextStatus, ParagraphBlock, ProjectFile, RunFile, RunRead, RunState, SessionActivity, SessionRun, ThisComputer } from '../../../../shared/index.ts'
+import type { AgentAccount, AgentRun, AgentSession, Block, Computer, Doc, DocumentVersion, FileTextStatus, ParagraphBlock, ProjectFile, RunFile, RunRead, RunState, SessionActivity, SessionRun, ThisComputer } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
 import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, reset, update } from '../../lib/store.ts'
@@ -1738,8 +1738,12 @@ export const SessionRunningSaysWhyLongName: Story = {
   ...page('/work', {
     setup: () => {
       const to = codeSession({ runs: 2, live: true })
-      update({ computers: [{ ...DESK_MAC, name: LONG_NAME }], agentRuns: [chosenRun('run-story-2', 'running', { kind: 'chat', source: 'claude/mark/one', label: 't•••@k•••.com', reason: 'your_setting', computer: 'your_default' })] })
+      update({ computers: [{ ...DESK_MAC, name: LONG_NAME }, { ...BOTH_AGENTS, name: 'Office desktop' }], agentAccounts: [fixture<AgentAccount>({ id: 'office-one', machine: BOTH_AGENTS.id, agent: 'claude', method: 'claude.ai', label: 't•••@k•••.com', source: 'claude/mark/one', state: 'ready' })], agentRuns: [chosenRun('run-story-2', 'running', { kind: 'chat', source: 'claude/mark/one', label: 't•••@k•••.com', reason: 'your_setting', computer: 'your_default' })] })
       return to
+    },
+    beforeEach: () => {
+      scriptRuns(hosted({ move: () => new Promise(() => {}) }))
+      return () => scriptRuns(null)
     },
   }),
   name: 'Session running on a computer with a long name says which',
@@ -1747,6 +1751,7 @@ export const SessionRunningSaysWhyLongName: Story = {
     const line = await within(thread(canvasElement)).findByText(`Claude Code, t•••@k•••.com on ${LONG_NAME}.`)
     await expect(line).toBeVisible()
     await expect(line.scrollWidth).toBeLessThanOrEqual(line.clientWidth)
+    await expect(within(thread(canvasElement)).getByRole('button', { name: 'Move to another computer' })).toBeVisible()
   },
 }
 

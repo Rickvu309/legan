@@ -1,3 +1,4 @@
+import { toolEnv } from '../release/run.mjs'
 import { spawn } from 'node:child_process'
 import { lastSaid } from './said.mjs'
 
@@ -7,7 +8,7 @@ export const MINUTE = 60_000
 
 export function railway(args, { env, timeoutMs }) {
   return new Promise((resolve, reject) => {
-    const child = spawn('railway', args, { env, stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn('railway', args, { env: toolEnv(env, 'railway'), stdio: ['ignore', 'pipe', 'pipe'] })
     let stdout = ''
     let stderr = ''
     let timedOut = false
@@ -32,9 +33,9 @@ export function railway(args, { env, timeoutMs }) {
 export const remoteScript = (script, args = []) =>
   `echo ${Buffer.from(script).toString('base64')} | base64 -d | sh${args.length ? ` -s -- ${args.join(' ')}` : ''}`
 
-export const sshArgs = (service, script, args) => ['ssh', '--service', service, '--', remoteScript(script, args)]
+export const sshArgs = (service, script, args, target = []) => ['ssh', ...target, '--service', service, '--', remoteScript(script, args)]
 
-export const downloadArgs = (volume, remote, local) => ['volume', 'files', '--volume', volume, 'download', remote, local]
+export const downloadArgs = (volume, remote, local, target = []) => ['volume', ...target, 'files', '--volume', volume, 'download', remote, local]
 
 export function failure(what, result, minutes) {
   const said = lastSaid(result.stdout, result.stderr)

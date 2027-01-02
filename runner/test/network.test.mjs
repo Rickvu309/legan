@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { legan } from '../home.mjs'
 import { watchNetwork } from '../network.mjs'
 import { proxySwitch } from '../proxy-switch.mjs'
-import { tailnetOf, tailscaleState } from '../tailscale.mjs'
+import { devices, funnel, ping, tailnetOf, tailscaleAddress, tailscaleState, whois } from '../tailscale.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { eventually, setup, sleep } from './harness.mjs'
 import { REMOVE } from './remove.mjs'
@@ -64,6 +64,38 @@ test('the end of the key and blocked connections are read, and what can’t be r
   assert.deepEqual(await look({ status: RUNNING }), ['2027-03-01T10:00:00.000Z', null])
   assert.deepEqual(await look({ status: { ...RUNNING, Self: { KeyExpiry: '0001-01-01T00:00:00Z' } }, shields: 'false' }), [null, false])
   assert.deepEqual(await look({ status: { ...RUNNING, BackendState: 'NeedsLogin' } }), ['2027-03-01T10:00:00.000Z', null])
+})
+
+test('on a Mac Tailscale’s program is always asked as a command, and nothing else of its environment changes', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-network-'))
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')
+  const shell = process.env.TAILSCALE_BE_CLI
+  delete process.env.TAILSCALE_BE_CLI
+  t.after(() => {
+    Object.defineProperty(process, 'platform', platform)
+    if (shell !== undefined) process.env.TAILSCALE_BE_CLI = shell
+    rmSync(dir, REMOVE)
+  })
+  const calls = join(dir, 'calls')
+  const command = fakeAgent(dir, 'tailscale', `require('node:fs').appendFileSync(${JSON.stringify(calls)}, JSON.stringify([process.argv.slice(2).join(' '), process.env]) + '\\n')
+if (process.argv[2] === 'status') console.log(${JSON.stringify(JSON.stringify(RUNNING))})
+else console.log('{}')
+`)
+  const asked = async name => {
+    Object.defineProperty(process, 'platform', { ...platform, value: name })
+    rmSync(calls, { force: true })
+    for (const ask of [tailscaleAddress, tailscaleState, devices, funnel, options => whois('100.64.1.2', options), options => ping('100.64.1.2', options)]) await ask({ command }).catch(() => {})
+    Object.defineProperty(process, 'platform', platform)
+    assert.ok(existsSync(calls))
+    return readFileSync(calls, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+  }
+  const [elsewhere, mac] = [await asked('linux'), await asked('darwin')]
+  assert.deepEqual(mac.map(([args]) => args), ['status --json --peers=false', 'status --json --peers=false', 'get shields-up', 'status --json', 'funnel status --json', 'whois --json 100.64.1.2', 'ping --c=1 --until-direct=false --timeout=3s 100.64.1.2'])
+  assert.equal(elsewhere.length, mac.length)
+  for (const [at, [, env]] of mac.entries()) {
+    assert.equal('TAILSCALE_BE_CLI' in elsewhere[at][1], false)
+    assert.deepEqual(env, { ...elsewhere[at][1], TAILSCALE_BE_CLI: '1' })
+  }
 })
 
 function watched(t, { key = KEY } = {}) {

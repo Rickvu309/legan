@@ -95,8 +95,18 @@
     "`delivery-refresh:${deliveryId}:${request}`": ["request"],
     "`refresh:${deliveryId}:${request}`": ["request"]
   },
+  "factory/githubReviews.ts": {
+    "`github:${id}:${records.replayKey(reader, input.requestId)}`": ["input.requestId"]
+  },
   "factory/press.ts": {
     "`press:${id}:${request}`": ["request"]
+  },
+  "factory/issues.ts": {
+    "newId('req')": []
+  },
+  "factory/moves.ts": {
+    "`move:${id}:${records.replayKey(reader, input.requestId)}`": ["input.requestId"],
+    "`move-fresh:${id}:${records.replayKey(reader, request)}`": ["request"]
   },
   "factory/presses.ts": {
     "`line:${pressId}:${id}`": [],
@@ -148,6 +158,9 @@
   "machines/accounts.ts": {
     "`machines:account:${row.id}:${randomUUID()}`": []
   },
+  "machines/hub-plan.ts": {
+    "`machines:hub-plan:${id}:${randomUUID()}`": []
+  },
   "machines/hub-uses.ts": {
     "`machines:hub-use:${machineId}:${randomUUID()}`": []
   },
@@ -163,13 +176,27 @@
   "mcp/call.ts": {
     "`mcp:${grant.id}:${request_id}`": ["request_id"]
   },
+  "runs/hubMove.ts": {
+    "`runs:hub-move:${to}:${settings.rev}`": []
+  },
   "runs/index.ts": {
-    "`runs:document:${key}`": ["key"]
+    "`move:${runId}`": ["runId"],
+    "`runs:${id}:refused:${platform.clock.now().getTime()}`": [],
+    "`runs:document:${key}`": ["key"],
+    "`runs:talks:${newId('req')}`": [],
+    "`runs:moveSuggestion:${newId('req')}`": [],
+    "`runs:wishes:${key}`": []
+  },
+  "runs/ownLine.ts": {
+    "`runs:line:${newId('line', clock.now().getTime())}`": []
   },
   "runs/prompt.ts": {
     "`${parts.slice(0, at).join(line)}\\n${leaveLine(plural)}${NEW_REQUEST}${request}`": []
   },
   "runs/store.ts": {
+    "`again:${row.id}`": [
+      "row.id"
+    ],
     "`runs:${row.id}:${row.rev}`": [],
     "`runs:${row.id}:session`": [],
     "`runs:${row.id}:s${row.rev}`": [],
@@ -183,7 +210,14 @@
     "`runs:text:${input.fileId}`": [],
     "`runs:artifact:${runId}:${sha256(path)}:${content}`": []
   },
+  "subagents/goesOn.ts": {
+    "againId(run)": []
+  },
+  "subagents/wake.ts": {
+    "wakeId(requestRun, times ? `${base.runId}:${times}` : base.runId)": []
+  },
   "workspace/index.ts": {
+    "'workspace:update-health:' + newId('mut', now.getTime())": [],
     "`workspace:web:${requestId}`": ["requestId"],
     "person === accountId ? `workspace:web:${requestId}` : `workspace:web-person:${replayKey(reader, requestId).key.slice(PERSON_KEYS.length)}`": ["requestId"]
   },

@@ -103,7 +103,7 @@ export function useNewRecord<E extends Fields>({ kind, project, extra, chosen, c
       if (here.current) close()
     } catch (error) {
       const refused = error instanceof ApiError && !error.network && error.status < 500
-      if (!here.current) toast(`The ${name.toLowerCase()} ${refused ? 'wasn’t' : 'may not have been'} created. Your text is kept in the composer.`, { tone: 'error' })
+      if (!here.current) toast(refused && error.code === 'issue_missing' ? error.message : `The ${name.toLowerCase()} ${refused ? 'wasn’t' : 'may not have been'} created. Your text is kept in the composer.`, { tone: 'error' })
       setState('failed')
       setProblem(refused ? error.message : `${unanswered(error)}. Your text is kept here.`)
     } finally {
@@ -111,7 +111,7 @@ export function useNewRecord<E extends Fields>({ kind, project, extra, chosen, c
     }
   }
 
-  const setExtra = (fields: Partial<E>) => setDraft(d => ({ ...d, extra: { ...d.extra, ...fields } }))
+  const setExtra = (fields: Partial<E>, requestId?: string) => setDraft(d => ({ ...d, requestId: requestId ?? d.requestId, extra: { ...d.extra, ...fields } }))
   const preset = (fields: Partial<E>) => {
     setGiven(before => ({ ...before, ...fields }))
     setExtra(fields)

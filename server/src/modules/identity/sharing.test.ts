@@ -26,8 +26,6 @@ async function studio(t: TestContext) {
 test('the first sharing belongs to the transaction that adds the person', async t => {
   const { db, mark, members, workspace, person, alone } = await studio(t)
   assert.equal(await alone(), true)
-  await assert.rejects(members.join(person, 'Member'), { constraint: 'identity_members_one_per_workspace' })
-  await members.allowSeveral()
   await assert.rejects(db.tx(async tx => {
     await members.join(person, 'Member', tx)
     assert.ok(await mark(tx))

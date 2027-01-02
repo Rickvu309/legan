@@ -9,13 +9,14 @@ import test from 'node:test'
 import { KEY, noWayOut, standIn } from '../grok-cases.mjs'
 import { grokChatArgs, grokChatReach } from '../grok-chat.mjs'
 import { answerIn } from '../grok-session.mjs'
+import { grokTools } from '../tools.mjs'
 import { withEnv } from './harness.mjs'
 
 const REAL = process.env.LEGAN_REAL_GROK
 const NEEDS = { skip: (!REAL || process.platform === 'win32') && 'It needs a real Grok Build, named in LEGAN_REAL_GROK' }
 const ID = '11111111-2222-4333-8444-555555555555'
 const TOKEN = 'made-up-token-of-this-answer'
-const TOOLS = { allow: ['legan__find_work', 'legan__read_work'] }
+const TOOLS = grokTools({ allow: ['mcp__legan__find_work', 'mcp__legan__read_work'], })
 const valueOf = (args, flag) => args[args.indexOf(flag) + 1]
 const after = (args, flag) => args.filter((_, i) => args[i - 1] === flag)
 const NO_FILE = ['Read(**)', 'Read(/**)', 'Edit(**)', 'Edit(/**)']
@@ -41,7 +42,7 @@ test('Legan’s own tools are the only ones an answer can be given', () => {
 })
 
 test('the message goes whole and off the command line, and each answer is a new session with Legan’s own rules', () => {
-  const args = grokChatArgs({ newSession: ID, model: 'grok-4.6', sessionId: 'an-older-one', prompt: 'The message', tools: { ...TOOLS, bridged: { token: TOKEN } } })
+  const args = grokChatArgs({ newSession: ID, model: 'grok-4.6', sessionId: 'an-older-one', prompt: 'The message', tools: TOOLS })
   assert.equal(args[0], '-p')
   assert.ok(args[1].startsWith('--'))
   assert.ok(args.includes('--verbatim'))

@@ -6,5 +6,6 @@ export async function checkInvitations(session: { invited?: boolean }, list: Lis
   if (!session.invited) return
   const inbox = await list()
   if (!inbox || inbox === 'expired' || !inbox.invitations.length) return
-  show(inbox.invitations.length === 1 ? 'You have an invitation' : 'You have invitations')
+  const [first, ...others] = inbox.invitations
+  show(others.length ? `You have ${others.length + 1} invitations` : `You’re invited to ${first!.workspace}`)
 }

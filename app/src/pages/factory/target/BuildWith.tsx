@@ -1,5 +1,5 @@
 import { useRef, type ComponentProps, type ReactElement, type ReactNode } from 'react'
-import type { WorkTarget } from '../../../../../shared/index.ts'
+import type { AgentId, WorkTarget } from '../../../../../shared/index.ts'
 import { Button, Icon, Menu, ModelLogo, PropertySection, usePopover } from '../../../design-system/index.ts'
 import { isAddress } from '../../../lib/accounts/accounts.ts'
 import { beforePick } from '../../../lib/firstPick/firstPick.ts'
@@ -34,9 +34,9 @@ const grouped = <T extends { blocked: Blocked | null }>(all: T[], entry: (option
 }
 
 function computerEntries(target: Target): Entries {
-  const entry = ({ computer: c, blocked, warning }: ComputerOption) => ({
+  const entry = ({ computer: c, blocked, warning, shared }: ComputerOption) => ({
     id: c.id, searchText: c.name, icon: 'computer', radio: true, checked: target.choice.machine === c.id,
-    label: <Two name={c.name} line={blocked?.short ?? (c.commands === false ? CANT_CHECK : warning) ?? c.os} blocked={!!blocked} />,
+    label: <Two name={c.name} line={blocked ? [shared && 'Shared.', blocked.short].filter(Boolean).join(' ') : shared ?? (c.commands === false ? CANT_CHECK : warning) ?? c.os} blocked={!!blocked} />,
     ...(blocked ? { submenu: fixEntries(target, blocked, c.id), ...HOW_TO_FIX } : { onSelect: () => target.pick({ machine: c.id }) }),
   })
   return [...grouped(computerOptions(target.facts, target.repository), entry), { separator: true }, { id: 'add', label: 'Add computer…', icon: 'computerAdd', onSelect: () => target.act('add_computer') }]
@@ -58,6 +58,7 @@ type MenuRowProps = {
   label: string
   icon: string | ReactElement
   value: string | null
+  spoken?: ReactNode
   placeholder: string
   blocked: boolean
   fixed: boolean
@@ -67,19 +68,20 @@ type MenuRowProps = {
   onOpen: (on: boolean) => void
 }
 
-function MenuRow({ label, icon, value, placeholder, blocked, fixed, many, items, open, onOpen }: MenuRowProps) {
+function MenuRow({ label, icon, value, spoken = value, placeholder, blocked, fixed, many, items, open, onOpen }: MenuRowProps) {
   const row = useRef<HTMLElement>(null)
-  if (fixed) return <PropertyRow icon={icon} label={label} placeholder="Not chosen">{value}</PropertyRow>
+  if (fixed) return <PropertyRow icon={icon} label={label} placeholder="Not chosen" tip={value ?? undefined}>{spoken}</PropertyRow>
   return (
     <>
-      <PropertyRow ref={row} icon={icon} label={label} placeholder={placeholder} chevron aria-haspopup="menu" aria-expanded={open} onClick={() => onOpen(!open)}
-        trailing={blocked && <><Icon name="alert" className="ft-alert" /><span className="sr-only">Can’t be used</span></>}>{value}</PropertyRow>
+      <PropertyRow ref={row} icon={icon} label={label} placeholder={placeholder} tip={value ?? undefined} chevron aria-haspopup="menu" aria-expanded={open} onClick={() => onOpen(!open)}
+        trailing={blocked && <><Icon name="alert" className="ft-alert" /><span className="sr-only">Can’t be used</span></>}>{spoken}</PropertyRow>
       {open && <Menu anchor={row.current} onClose={() => onOpen(false)} width={340} className="ft-menu" label={label} search={many} placeholder={`Find ${label.toLowerCase()}…`} items={items()} />}
     </>
   )
 }
 
 const hubRow = (label: string): string => capital(label.replace(/^the /, ''))
+const hubSays = (agent: AgentId, name: string) => <><span className="sr-only">{AGENTS[agent].label}, </span>{name}</>
 
 function accountPlace({ state: { computer, account } }: Target): string | null {
   if (!account) return null
@@ -108,12 +110,13 @@ function ModelRow({ target, fixed }: { target: Target; fixed: boolean }) {
 
 export function BuildWith({ target, fixed = false }: { target: Target; fixed?: boolean }) {
   const { computer, account } = target.state
+  const place = accountPlace(target)
   const toggle = (what: 'computer' | 'account') => (on: boolean) => target.open(on ? what : null)
   return (
     <PropertySection title="Build with">
       <MenuRow label="Computer" icon="computer" value={computer?.computer.name ?? (target.choice.machine ? 'Removed computer' : null)} placeholder="Choose computer" fixed={fixed}
         blocked={!!computer?.blocked || (!!target.choice.machine && !computer)} many={target.facts.computers.length >= SEARCH_FROM} items={() => computerEntries(target)} open={target.opened === 'computer'} onOpen={toggle('computer')} />
-      <MenuRow label="Account" icon={account ? <ModelLogo agent={account.account.agent} /> : 'user'} value={accountPlace(target) ?? (!target.choice.account ? null : isAddress(target.choice.account) ? 'Removed address' : 'Removed account')} placeholder="Choose account" fixed={fixed}
+      <MenuRow label="Account" icon={account ? <ModelLogo agent={account.account.agent} /> : 'user'} value={place ?? (!target.choice.account ? null : isAddress(target.choice.account) ? 'Removed address' : 'Removed account')} spoken={place && isHubSource(account?.account.source) ? hubSays(account!.account.agent, place) : undefined} placeholder="Choose account" fixed={fixed}
         blocked={!!account?.blocked || (!!target.choice.account && !account)} many={target.facts.accounts.length + (target.facts.addresses?.length ?? 0) >= SEARCH_FROM} items={() => accountEntries(target)} open={target.opened === 'account'} onOpen={toggle('account')} />
       <ModelRow target={target} fixed={fixed} />
     </PropertySection>
@@ -123,10 +126,11 @@ export function BuildWith({ target, fixed = false }: { target: Target; fixed?: b
 export function BuiltWith({ target: { machineName, account, accountLabel, accountMachine, accountMachineName, machine, agent, model } }: { target: WorkTarget }) {
   const known = useFleet().accounts.find(one => one.id === account)
   const name = isHubSource(account) ? hubRow(accountLabel) : known ? accountName(known) : isAddress(account) ? `${AGENTS[agent].label}, ${accountLabel}` : AGENTS[agent].label
+  const place = accountMachine === machine ? name : `${name} on ${accountMachineName}`
   return (
     <PropertySection title="Built with">
       <PropertyRow icon="computer" label="Computer">{machineName}</PropertyRow>
-      <PropertyRow icon={<ModelLogo agent={agent} />} label="Account">{accountMachine === machine ? name : `${name} on ${accountMachineName}`}</PropertyRow>
+      <PropertyRow icon={<ModelLogo agent={agent} />} label="Account" tip={place}>{isHubSource(account) ? hubSays(agent, place) : place}</PropertyRow>
       {model && <PropertyRow className="ft-model" icon="asModel" label="Model">{model}</PropertyRow>}
     </PropertySection>
   )

@@ -42,7 +42,7 @@ const EVERY: [line: OtherComputer, state: string][] = [
   [line('Attic', 'offline', 'other', 'Attic is offline. Turn it on and check that it’s connected to the internet.', { seenAt: ago(125) }), 'Can’t be used'],
   [line('Spare', 'offline', 'other', 'Spare is offline. Turn it on and check that it’s connected to the internet.', { seenAt: null }), 'Can’t be used'],
   [line('Studio', 'paused', 'other', 'Studio is paused, so it takes no new work. Resume it on its page.'), 'Can’t be used'],
-  [line('Old Mac', 'runner_outdated', 'other', 'Legan on Old Mac is too old to say. It updates itself when it’s online and not working.'), 'Not known'],
+  [line('Old Mac', 'runner_outdated', 'other', 'Legan on Old Mac needs an update to tell. It updates itself when it’s online and not working.'), 'Not known'],
   [line('New Mac', 'not_reported', 'other', 'New Mac hasn’t said yet if Tailscale works there. Look again in a minute.'), 'Not known'],
   [line('Kitchen', 'tailscale_missing', 'other', 'Legan can’t find Tailscale on Kitchen. Install it there.'), 'Can’t be used'],
   [line('Garage', 'tailscale_stopped', 'other', 'Tailscale isn’t running on Garage. Start it there.'), 'Can’t be used'],
@@ -198,7 +198,7 @@ export const ConnectionFailedEarlier: Story = checking('Check connection, an old
 
 const TOO_OLD = 'Legan on Desktop is too old to check the connection. Update Legan on Desktop.'
 
-export const ConnectionTooOld: Story = checking('Check connection, Legan there is too old', { ...FINE, connection: { mayCheck: false, text: TOO_OLD, check: null } }, async ({ canvasElement }) => {
+export const ConnectionTooOld: Story = checking('Check connection, Legan there needs an update', { ...FINE, connection: { mayCheck: false, text: TOO_OLD, check: null } }, async ({ canvasElement }) => {
   const c = await section(canvasElement)
   await expect(await c.findByText(TOO_OLD)).toBeVisible()
   await expect(c.queryByRole('button', { name: /^Check connection/ })).toBeNull()
@@ -278,6 +278,21 @@ const hubConnection = (title: string, state: 'reachable' | 'fails' | 'unsure', t
 export const HubConnectionReachable: Story = hubConnection('Check connection to a hub, it answers', 'reachable', 'The hub on Desktop answers Laptop.', 'Can be used')
 export const HubConnectionUnsure: Story = hubConnection('Check connection to a hub, it was too busy to say', 'unsure', 'The address of the hub on Desktop answered, but the hub was too busy to say more. Try again in a minute.', 'Can be used')
 export const HubConnectionKeyRemoved: Story = hubConnection('Check connection to a hub, the key was removed there', 'fails', 'The hub on Desktop doesn’t accept the key of Laptop. On the hub’s page, choose Stop using if it’s there, then let Laptop use the hub again.', 'Can’t be used')
+
+export const HubConnectionInThePane: Story = {
+  ...page('/router/hub/mach_Desktop?open=computer%3Amach_laptop', {
+    setup: () => update({ computers: [LAPTOP, named('Desktop')], agentAccounts: [], hubs: [HUB] }),
+    beforeEach: answering(async () => ({ others: [FINE], hub: { ...HUBS[0]![1], connection: connection('reachable', 'The hub on Desktop answers Laptop.') } })),
+  }),
+  name: 'Check connection to a hub, in the details beside the hub’s table',
+  play: async ({ canvasElement }) => {
+    const pane = within(await within(canvasElement).findByRole('complementary', { name: 'Laptop' }))
+    const found = within(await pane.findByRole('region', { name: HUB_TITLE }))
+    await expect(await found.findByText(/^The hub on Desktop answers Laptop\./)).toBeVisible()
+    await expect(found.getByRole('button', { name: 'Check connection to the hub on Desktop' })).toBeEnabled()
+    await expect(pane.queryByRole('region', { name: TITLE })).toBeNull()
+  },
+}
 
 let reads = 0
 

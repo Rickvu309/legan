@@ -193,7 +193,7 @@ const frames = () => new Promise(done => requestAnimationFrame(() => requestAnim
 
 const withPointer = (kind: 'mouse' | 'touch') => () => {
   const real = window.matchMedia
-  window.matchMedia = query => query === '(hover: none)'
+  window.matchMedia = query => query === 'not all and (hover: hover) and (pointer: fine)'
     ? Object.assign(new EventTarget(), { matches: kind === 'touch', media: query }) as MediaQueryList
     : real.call(window, query)
   return () => { window.matchMedia = real }

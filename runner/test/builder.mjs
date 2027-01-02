@@ -16,15 +16,16 @@ const say = text => out({ type: 'assistant', message: { model: 'haiku', content:
 const done = text => out({ type: 'result', subtype: 'success', is_error: false, result: text, total_cost_usd: 0.002, modelUsage: { haiku: { inputTokens: 5, outputTokens: 7, cacheReadInputTokens: 11, cacheCreationInputTokens: 13 } } })
 const wait = () => setInterval(() => {}, 1000)
 let prompt = ''
-process.stdin.on('data', d => prompt += d).on('end', () => { out({ type: 'system', subtype: 'init', session_id: 'b5a0c2d4-0000-4000-8000-000000000001', model: 'haiku', apiKeySource: process.env.LEGAN_FAKE_KEY_SOURCE }); eval(prompt) })
+process.stdin.on('data', d => prompt += d).on('end', () => { out({ type: 'system', subtype: 'init', session_id: 'b5a0c2d4-0000-4000-8000-000000000001', model: 'haiku', apiKeySource: process.env.LEGAN_FAKE_KEY_SOURCE }); eval(prompt.split('\\n\\nResolve only the conflicts')[0]) })
 `
 export const TOKENS = { total: { haiku: { fresh: 5, cached: 11, written: 13, output: 7 } } }
 export const FIX = "fs.writeFileSync('src/sum.js', 'export const sum = (a, b) => a + b\\n'); done('Fixed sum.')"
 export const plainly = { problem: async () => null, codexProblem: async () => null, contained: (command, { folder, env }) => ({ file: '/bin/sh', args: ['-c', command], cwd: folder, env: { ...process.env, ...env } }) }
 export const editOnly = { ...plainly, problem: async () => 'No sandbox in this test.' }
 
-export async function builder(t, { checks = [], install, files, sourceIn = repository, ...options } = {}) {
+export async function builder(t, { checks = [], install, files, gh, sourceIn = repository, ...options } = {}) {
   const ctx = await setup(t, { sandbox: plainly, wakeCheckMs: 50, ...options })
+  if (gh) ctx.commands.gh = gh
   ctx.commands.claude = fakeAgent(ctx.dir, 'builder', AGENT)
   const source = sourceIn(ctx.dir, 'app', files)
   const lines = []

@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { after } from 'node:test'
+import type { SourcePick } from '../../../../../shared/index.ts'
 import { newId, type AccountId, type MachineId, type Module, type OutboxMessage } from '../../../platform/index.ts'
 import { NO_MIGRATIONS, testApp, type TestPlatformOptions } from '../../../platform/testing/index.ts'
 import { files, type FilesHandle } from '../../files/index.ts'
 import { identity, testSignIn, type IdentityHandle } from '../../identity/index.ts'
+import { fixtureAccounts } from '../../identity/testing/members.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../../machines/index.ts'
 import { workspace, type WorkspaceHandle } from '../../workspace/index.ts'
 import { runs, type RunsHandle } from '../index.ts'
@@ -61,6 +63,7 @@ export async function setup(options: TestPlatformOptions = {}, others: readonly 
   const paired: { machineId: MachineId; token: string }[] = []
   const pair = async (accountId: AccountId, name = 'Quan laptop', os = 'Ubuntu 24.04', owner = accountId) => {
     platform.clock.advance(1)
+    await fixtureAccounts(platform.db, accountId)
     const { code } = await h.machines.createPairingCode(accountId, owner)
     const res = await request('POST', '/api/runner/pair', { body: { code, name, os } })
     assert.equal(res.status, 200)
@@ -94,7 +97,7 @@ export async function setup(options: TestPlatformOptions = {}, others: readonly 
     await platform.outbox.drain()
     return settled
   }
-  const pickOf = async (accountId: AccountId, { agent = 'claude', model, machineId, work, pick }: Partial<Parameters<RunsHandle['start']>[1]>) => {
+  const pickOf = async (accountId: AccountId, { agent = 'claude', model, machineId, work, pick }: Partial<Parameters<RunsHandle['start']>[1]>, usual = {}) => {
     const mark = MARKS[agent]
     if (work?.action === 'build' && !pick) {
       const own = (await h.machines.signIns(platform.db, accountId, machineId ?? undefined)).find(s => s.agent === agent)
@@ -106,10 +109,10 @@ export async function setup(options: TestPlatformOptions = {}, others: readonly 
     const silent = reported.some(s => s.agent === agent && !machineId) ? [] : paired.filter(c => linked.includes(c.machineId) && (!machineId || c.machineId === machineId) && !reported.some(s => s.machine === c.machineId && s.agent === agent))
     for (const { token } of silent) await poll(token, [], [{ id: 'claude', name: 'Claude Code', version: '2.1.347' }, { id: 'codex', name: 'Codex', version: '0.177.3' }])
     const known = (await h.machines.signIns(platform.db, accountId)).some(s => s.agent === agent && s.mark === mark && (!machineId || s.machine === machineId))
-    return known ? { pick: { source: `${agent}/mark/${mark}`, model: model ?? null, machine: machineId ?? null } } : {}
+    return known ? { pick: { ...usual, source: `${agent}/mark/${mark}`, model: model ?? null, machine: machineId ?? null } } : {}
   }
-  const start = async (accountId: AccountId, extra: Partial<Parameters<RunsHandle['start']>[1]> = {}, within: Parameters<RunsHandle['start']>[2] = {}) =>
-    h.runs.start(accountId, { sessionId: `ses-${randomUUID()}`, agent: 'claude', message: 'Tóm tắt hợp đồng', startedBy: accountId, ...extra, ...await pickOf(accountId, extra) }, within)
+  const start = async (accountId: AccountId, { usual, ...extra }: Partial<Parameters<RunsHandle['start']>[1]> & { usual?: Pick<SourcePick, 'usualModel'> } = {}, within: Parameters<RunsHandle['start']>[2] = {}) =>
+    h.runs.start(accountId, { sessionId: `ses-${randomUUID()}`, agent: 'claude', message: 'Tóm tắt hợp đồng', startedBy: accountId, ...extra, ...await pickOf(accountId, extra, usual) }, within)
   return { app, platform, ...h, request, pair, poll, heldPoll, claim, report, record, changes, outbox, start, waiting }
 }
 

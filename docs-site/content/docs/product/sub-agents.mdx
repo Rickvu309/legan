@@ -1,0 +1,133 @@
+---
+title: Sub-agents
+description: Let an agent start more chats that do parts of your work side by side, and choose which AI does them.
+icon: agent
+waits: subagents
+---
+
+A sub-agent is another chat that an agent starts to do a part of your request. You write to one chat, as always. That main chat shares out the work, waits for the results and gives you one answer. A sub-agent sees only what the main chat gives it, not your conversation.
+
+## When it helps
+
+They help when a request has parts that don't need each other:
+
+- **Side by side:** compare three hotels, with one sub-agent for each.
+- **Another AI:** Claude Code writes the text, and Codex checks it.
+- **A second look:** a sub-agent reads a draft without knowing how it was made.
+
+They don't help with a small task, or when each step needs the result of the one before. One chat is then faster and uses less of your plan.
+
+## Turn it on
+
+Sub-agents are off until you turn them on. You need a [connected computer](/get-started/connect-your-computer) with an AI that is signed in.
+
+<Steps>
+<Step title="Open the settings">
+Open **Settings**, then **AI & agents**, and turn on **Let agents start sub-agents**.
+</Step>
+<Step title="Choose which AI may be used">
+**AI that sub-agents may use** lists the AI accounts on your computers. Those that don't cost money for each use are on at first. Turn off what you don't want. An AI that is off is used only when you name it in your message.
+</Step>
+<Step title="Ask">
+Write your request in a chat. The agent decides whether sub-agents help, or you ask for them: "Use one sub-agent for each hotel."
+</Step>
+</Steps>
+
+<Screenshot story="pages-subagent-settings--three-ai-still" alt="The settings for sub-agents: Let agents start sub-agents is on, and each AI below it has its own switch" />
+
+This works in chats that you start in Legan, not in email, Telegram or the Factory. To end it, turn **Let agents start sub-agents** off again. Those at work finish, and no agent starts a new one. The main chat gets their results with your next message.
+
+## What a sub-agent may do
+
+A sub-agent works like your other chats. It can use the web, read the files and documents that the main chat gives it, and make new ones. The files it makes come back to the main chat with its answer.
+
+It never gets more rights than its main chat. If the main chat can't use the web, its sub-agents can't either. A sub-agent can also read your other chats, as far as you allow it under [Your other chats](/product/agent#your-other-chats).
+
+## Choose the AI, model and computer
+
+- **For one request:** say it in your message, such as "Let Codex check this on the computer Studio." What you name comes before the default.
+- **As the default:** open **Settings**, then **Router**. In **What goes where**, choose an account and a model next to **Sub-agents**. With **Let the agent choose**, the agent picks one or uses your usual AI.
+- **The computer:** if nobody names one, a sub-agent runs on your **Default computer** when its AI account is ready there and it has a free place. Otherwise it runs on another computer with that account that has a free place. If all are full, it waits for the first free place.
+
+## Which AI can do what
+
+Each AI here can start sub-agents and be one. Any of them can start any other.
+
+| AI | Where |
+| --- | --- |
+| **Claude Code** | On macOS and Linux |
+| **Codex** | On macOS and Linux |
+| **Grok Build** | On Linux, once you’ve used it in a chat or while it’s a default in Router |
+| <When open="ownSources">**Your own address or a local model**</When> | <When open="ownSources">With Claude Code or Codex, on macOS and Linux</When> |
+
+Legan doesn't start work on a Windows computer yet, so no sub-agent runs there. Grok Build can't take text or files from someone else.
+
+<When open="ownSources">
+
+### A small model on your own computer
+
+You can use a model that runs with Ollama. Give it a context of at least 64,000 tokens, then add its address:
+
+```bash
+~/.legan/bin/legan source add --name Local --address http://localhost:11434 --model qwen3.5:4b --agent claude
+```
+
+For Codex, use `--agent codex` and an address that ends with `/v1`.
+
+- **About 4 billion parameters:** does small, clear tasks as a sub-agent. It can also start sub-agents, but not every time.
+- **About 2 billion parameters:** often leaves out part of a task, and seldom starts a sub-agent.
+- **Time:** without a graphics card, a small task takes up to six minutes, and up to 20 when the chat starts a sub-agent.
+
+</When>
+
+## While they work
+
+The main chat lists them under **Sub-agents**, each with its AI, its computer and what it does now. Select one to open its chat. When all are done, the main chat goes on by itself. You can close the page meanwhile.
+
+<Screenshot story="pages-subagents--at-work-still" alt="A main chat with three sub-agents: one is done, one is working and one waits for its turn. Stop is next to those that aren't done" />
+
+- **Questions:** a sub-agent asks the main chat first. A question that only you can answer, such as about money or permission, shows **Needs your answer**. You also find it in your **Inbox**. Open it and reply, and the sub-agent goes on.
+- **Move work.** The main chat can [suggest another computer for its own work](/product/agent#move-work-that-already-runs). Only you can start the move. Sub-agents keep working where they are.
+- **Stop:** select **Stop** next to one, or **Stop all** while the main chat waits. If you stop the main chat while it works, its sub-agents stop too. What they have done stays in their chats.
+
+<Screenshot story="pages-subagents--needs-your-answer-still" alt="A main chat with three sub-agents: one is done, one is working, and Check the visa rules shows Needs your answer" />
+
+## Limits
+
+| Limit | What happens then |
+| --- | --- |
+| **3 sub-agents at once** in a chat | The agent waits until one has ended. |
+| **10 sub-agents** for one request | The agent does the rest itself, or asks you to go on. |
+| **20 messages** for one request, to sub-agents and your other chats together | The agent finishes with what it has, or asks you to go on. |
+| **5 messages** that wait for one sub-agent | The agent waits until the sub-agent has read one, or goes on without sending more. |
+
+The first task of a sub-agent doesn't count as a message. Your next message starts a new count.
+
+## What it costs
+
+Each sub-agent uses the plan of its own AI, so your plans are used up faster. The main chat shows the tokens that it and its sub-agents used. Other chats are not counted. To use less, ask for fewer, or write "Don't use sub-agents."
+
+A new sub-agent uses an account that can cost money for each use only if you chose it next to **Sub-agents** in **Router**, or if the main chat already runs on it. Naming it in a message isn't enough.
+
+## When something goes wrong
+
+- **Its computer is lost:** the main chat hears it after about two minutes. It can wait, or start the work again elsewhere. The sub-agent may go on when its computer is back.
+- **It fails or reaches its plan limit:** the main chat hears why, and can give the work to another AI.
+- **The main chat reaches its plan limit:** it goes on by itself when the limit ends. If Legan doesn't know when that is, it goes on with your next message.
+
+## Your other chats
+
+An agent can also find and read chats that you already have, ask them something or give them work. To see how, and to choose how far agents may go, see [Your other chats](/product/agent#your-other-chats).
+
+## What they never do
+
+- An agent never finds or reads the chats of other people, and never writes to them.
+- A sub-agent never starts sub-agents, and never writes to your other chats.
+- A chat that holds text from someone else and can use the web never starts sub-agents and never looks into your other chats.
+
+## See also
+
+<Cards>
+<Card title="The agent" href="/product/agent" icon="agent">Ask, follow the work and reply.</Card>
+<Card title="Claude Code, Codex and Grok Build" href="/your-computer/claude-code-and-codex" icon="bot">Which agent does your work, and which model.</Card>
+</Cards>

@@ -25,6 +25,7 @@ export type { LockKind, LocksTaken } from './locks.ts'
 export { fixedClock, type FixedClock } from '../clock.ts'
 export { memoryMail, type MemoryMail } from '../mail.ts'
 export { inThisOrder, untilWaiting } from './holding.ts'
+export { deadlocksIn, meetAtWrite } from './meeting.ts'
 export { assertLinearWork } from './work.ts'
 export { countAccount, emptyRows, eraseAccount, keptTables, ownsAddress, rehearseAccount, type EraseOptions } from '../erase.ts'
 
@@ -292,7 +293,7 @@ const PLAIN_KEY = /^(?:[\w.:-]|<legan\.[0-9a-f]{32}@in\.legan\.app>)+$/
 
 const checkKey = (topic: string, key: string) => assert.match(key, PLAIN_KEY, `A key of ${topic} is made of something else than ids, numbers and days`)
 
-export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; every?: Platform['every']; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; officeOrigin?: string; addresses?: Pick<Config, 'taskOrigin' | 'apps' | 'ownOrigins'>; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']>; bot?: Partial<Config['bot']>; router?: boolean; runnerHost?: Config['runnerHost']; grokBuild?: 'open'; codexOutside?: 'open'; ownSourcesFor?: Partial<Config['ownSourcesFor']>; hub?: Partial<Config['hub']>; mcp?: Partial<Config['mcp']>; subagents?: Partial<Pick<Config['subagents'], 'mode' | 'accounts'>>; limitHold?: ReadonlySet<string> }
+export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; every?: Platform['every']; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; officeOrigin?: string; addresses?: Pick<Config, 'taskOrigin' | 'apps' | 'ownOrigins'>; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']>; bot?: Partial<Config['bot']>; router?: boolean; messagesNow?: boolean; runnerHost?: Config['runnerHost']; grokBuild?: 'open'; codexOutside?: 'open'; ownSourcesFor?: Partial<Config['ownSourcesFor']>; hub?: Partial<Config['hub']>; mcp?: Partial<Config['mcp']>; subagents?: Partial<Pick<Config['subagents'], 'mode' | 'accounts'>>; limitHold?: ReadonlySet<string> }
 
 async function openPlatform(options: TestPlatformOptions, template?: string): Promise<TestPlatform> {
   open++
@@ -331,6 +332,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     ownOrigins: [TEST_SITE_ORIGIN, ...Object.values(apps)],
     ...options.addresses,
     invitesOpenFor: new Set(),
+    factoryMembersFor: new Set(),
     factoryBuilders: builders,
     factoryLimitHold: options.limitHold ?? new Set(),
     windowsTries,
@@ -352,6 +354,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
       ...options.channels,
     },
     router: options.router ?? true,
+    messagesNow: options.messagesNow ?? false,
     runnerHost: options.runnerHost ?? null,
     bot: { thread: 'off', accounts: new Set(), notices: true, ...options.bot },
     openAgents: options.grokBuild === 'open' ? async () => () => true : loadConfig({ DATABASE_URL: 'unused', SITE_ORIGIN: TEST_SITE_ORIGIN }).openAgents,

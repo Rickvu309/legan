@@ -5,7 +5,7 @@ import { standInComputer } from './testing/standInComputer.ts'
 import { invitedWorkspace } from './testing/invited.ts'
 import { eachFinds, recordsOf, whoFinds } from './testing/twoPeople.ts'
 
-type Names = 'desk' | 'attic' | 'old' | 'again' | 'source' | 'account' | 'guest' | 'former'
+type Names = 'desk' | 'attic' | 'old' | 'again' | 'source' | 'account' | 'guest' | 'former' | 'plan'
 type Ids = Readonly<Record<Names, string>>
 type Try = readonly [route: string, of: Names, ask: (id: string, ids: Ids, mine: string) => Ask, control?: 'left out']
 
@@ -44,7 +44,8 @@ async function sample(who: Person, name: string, n: number): Promise<Ids> {
   await who.ok('PUT', `/machines/${desk.machineId}/hub`, { hub: attic.machineId })
   await attic.tell('/runner/hub/usage', { ledger: `${name}-ledger`, names: { [now]: `Visitor of ${name}`, [former]: `Earlier of ${name}` }, days: [{ day: DAY, totals: [now, former].map(caller => ({ caller, account: `${name}-acc-1`, model: 'claude-haiku', ...COUNTS })) }] })
   await desk.tell('/runner/hub/used', { mark: uses.mark, name: uses.name, ledger: `${name}-used-ledger`, days: [{ day: DAY, totals: [{ model: 'claude-haiku', ...COUNTS }] }] })
-  return { desk: desk.machineId, attic: attic.machineId, old: old.machineId, again: again.machineId, source: source.id, account, guest: now, former }
+  const { plan } = await who.ok<{ plan: { id: string } }>('PUT', '/hub-plan', { hub: again.machineId, computers: [desk.machineId] })
+  return { desk: desk.machineId, attic: attic.machineId, old: old.machineId, again: again.machineId, source: source.id, account, guest: now, former, plan: plan.id }
 }
 
 test('F8 the addresses, hubs and hub uses of the owner are in the records of the owner alone', async () => {
@@ -72,6 +73,20 @@ const TRIES: readonly Try[] = [
   ['GET /api/machines/:id/hub/usage', 'attic', id => ({ path: `/machines/${id}/hub/usage?from=2026-12-14` })],
   ['GET /api/machines/:id/hub/used', 'desk', id => ({ path: `/machines/${id}/hub/used?from=2026-12-14` })],
   ['GET /api/machines/:id/hub/former', 'attic', id => ({ path: `/machines/${id}/hub/former` })],
+  ['GET /api/machines/:id/hub/hours', 'attic', id => ({ path: `/machines/${id}/hub/hours?zone=UTC` })],
+  ['GET /api/machines/:id/on-times', 'desk', id => ({ path: `/machines/${id}/on-times` })],
+  ['GET /api/machines/:id/hub/requests', 'attic', id => ({ path: `/machines/${id}/hub/requests` })],
+  ['POST /api/machines/:id/hub/requests', 'attic', id => ({ path: `/machines/${id}/hub/requests`, body: { action: 'hub_on' } })],
+  ['DELETE /api/machines/:id/hub/requests/:request', 'attic', id => ({ path: `/machines/${id}/hub/requests/hrq_unknown` })],
+  ['PUT /api/machines/:id/hub/costs', 'attic', id => ({ path: `/machines/${id}/hub/costs`, body: { agent: 'claude', to: 'unknown', paid: true } })],
+  ['GET /api/machines/:id/hub/accounts', 'attic', id => ({ path: `/machines/${id}/hub/accounts` })],
+  ['GET /api/machines/:id/tailscale', 'attic', id => ({ path: `/machines/${id}/tailscale` })],
+  ['POST /api/machines/:id/tailscale/sign-in', 'attic', id => ({ path: `/machines/${id}/tailscale/sign-in` })],
+  ['POST /api/machines/:id/tailscale/link', 'attic', id => ({ path: `/machines/${id}/tailscale/link` })],
+  ['GET /api/machines/:id/stays-on', 'desk', id => ({ path: `/machines/${id}/stays-on` })],
+  ['GET /api/machines/:id/hub/plan', 'attic', id => ({ path: `/machines/${id}/hub/plan` })],
+  ['POST /api/hub-plan/:id/again', 'plan', id => ({ path: `/hub-plan/${id}/again`, body: {} })],
+  ['POST /api/hub-plan/:id/now', 'plan', id => ({ path: `/hub-plan/${id}/now` }), 'left out'],
   ['POST /api/machines/:id/look', 'desk', id => ({ path: `/machines/${id}/look` })],
   ['PUT /api/machines/:id/at-once', 'desk', id => ({ path: `/machines/${id}/at-once`, body: { atOnce: 3 } })],
   ['POST /api/machines/:id/sources/:sourceId/check', 'desk', (id, { source }) => ({ path: `/machines/${id}/sources/${source}/check` })],
@@ -86,16 +101,19 @@ const TRIES: readonly Try[] = [
   ['POST /api/machines/:id/accounts', 'attic', id => ({ path: `/machines/${id}/accounts`, body: { agent: 'claude', method: 'claude.ai', label: 'Another', person: null } })],
   ['DELETE /api/machines/:id/hub/former/:guest/name', 'attic', (id, { former }) => ({ path: `/machines/${id}/hub/former/${former}/name` })],
   ['DELETE /api/machines/:id/hub/guests/:guest', 'attic', (id, ids) => ({ path: `/machines/${id}/hub/guests/${ids.guest}` })],
+  ['DELETE /api/hub-plan/:id', 'plan', id => ({ path: `/hub-plan/${id}` }), 'left out'],
   ['DELETE /api/machines/:id/hub', 'desk', id => ({ path: `/machines/${id}/hub` })],
   ['DELETE /api/machines/:id/accounts/:accountId', 'account', (id, _ids, mine) => ({ path: `/machines/${mine}/accounts/${id}` }), 'left out'],
   ['DELETE /api/machines/:id/accounts/:accountId', 'desk', (id, { account }) => ({ path: `/machines/${id}/accounts/${account}` })],
   ['POST /api/machines/:id/same', 'old', (id, _ids, mine) => ({ path: `/machines/${mine}/same`, body: { earlier: id, same: false } }), 'left out'],
   ['POST /api/machines/:id/same', 'again', (id, { old }) => ({ path: `/machines/${id}/same`, body: { earlier: old, same: true } })],
   ['PUT /api/machines/:id/paused', 'desk', id => ({ path: `/machines/${id}/paused`, body: { paused: true } })],
+  ['PUT /api/machines/:id/audience', 'desk', id => ({ path: `/machines/${id}/audience`, body: { kind: 'person' } })],
+  ['POST /api/machines/:id/audience/answer', 'desk', id => ({ path: `/machines/${id}/audience/answer`, body: { yes: true, requestedAt: '2026-12-16T10:00:00.000Z' } }), 'left out'],
   ['DELETE /api/machines/:id', 'attic', id => ({ path: `/machines/${id}` })],
 ]
 
-const KEPT = ['computers', 'agentAccounts', 'aiSources', 'hubs', 'hubUses']
+const KEPT = ['computers', 'agentAccounts', 'aiSources', 'hubs', 'hubUses', 'hubPlans']
 
 async function reached(who: Person, n: number): Promise<string[]> {
   const ids = await sample(owner, who.name, n)
@@ -108,7 +126,7 @@ async function reached(who: Person, n: number): Promise<string[]> {
   }
   const kept = async () => {
     const answers: string[] = []
-    for (const collection of KEPT) answers.push(JSON.stringify((await owner.all(collection)).filter(({ data }) => JSON.stringify(data).includes(`of ${who.name}`))))
+    for (const collection of KEPT) answers.push(JSON.stringify((await owner.all(collection)).filter(({ data }) => collection === 'hubPlans' || JSON.stringify(data).includes(`of ${who.name}`))))
     return answers
   }
   const before = await kept()

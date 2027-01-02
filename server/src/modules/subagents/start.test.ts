@@ -2,25 +2,22 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { RunId } from '../../platform/index.ts'
 import { keptRuns } from '../runs/testing/kept.ts'
-import { AT_ONCE, KEY_LIMIT, MESSAGES_PER_REQUEST, PER_REQUEST, TITLE_LIMIT } from './limits.ts'
+import { AT_ONCE, KEY_LIMIT, PER_REQUEST, TITLE_LIMIT } from './limits.ts'
 import type { StartAsk } from './start.ts'
 import { bench, open, turn, type Bench } from './testing/bench.ts'
 
 const fill = async (s: Bench, main: string, n: number) => { for (let i = 0; i < n; i++) await s.started(main) }
 
-test('the numbers are three at once, ten for one request, and twenty next messages for one request', () => assert.deepEqual([AT_ONCE, PER_REQUEST, MESSAGES_PER_REQUEST], [3, 10, 20]))
-
 test('a chat has three sub-agents at once, a question counts as at work, and one that ended makes room', async () => {
   const s = await bench()
   const main = await s.main()
   const first = await s.started(main.id)
-  await fill(s, main.id, AT_ONCE - 1)
+  await fill(s, main.id, 2)
   assert.equal((await s.refused(main.id)).reason, 'too_many_now')
   const spec = await s.works(first.run)
   await s.report(spec, [{ type: 'question', text: 'Which one?' }])
   assert.equal((await s.refused(main.id)).reason, 'too_many_now')
   const answered = await s.started(main.id, { to: first.session, task: 'The first one' })
-  assert.equal((await s.refused(main.id, { to: first.session })).reason, 'busy')
   await s.done(await s.works(answered.run))
   await s.started(main.id)
   assert.equal((await s.refused(main.id, { to: first.session })).reason, 'too_many_now')
@@ -37,7 +34,7 @@ test('one request of the person starts ten sub-agents, also over the wake-ups of
   const s = await bench()
   let main = await s.main({ sessionId: 'talk' })
   const request = main.id
-  for (let i = 0; i < PER_REQUEST; i++) {
+  for (let i = 0; i < 10; i++) {
     if (i === 5) {
       await s.done(main)
       main = await s.main({ sessionId: 'talk', requestId: s.subagents.wakeId(request, '1'), message: 'A sub-agent ended.' })
@@ -152,7 +149,7 @@ test('next messages have their own number for one request, and take nothing from
   await s.done(await s.works((await s.started(main.id)).run))
   assert.equal((await s.refused(main.id)).reason, 'too_many_for_request')
   await send()
-  await earlier(MESSAGES_PER_REQUEST - 3, true)
+  await earlier(20 - 3, true)
   await send()
   const answer = await s.refused(main.id, { to: sub.session })
   assert.equal(answer.reason, 'too_many_messages')

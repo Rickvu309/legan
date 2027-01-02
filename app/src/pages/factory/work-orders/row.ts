@@ -4,7 +4,7 @@ import type { StageGroup } from '../kit/stages.ts'
 
 export type OrderRef = { id: string; key: string; name: string }
 
-export type BlockerRef = OrderRef & { pull: Pick<PullRequest, 'number' | 'state'> | null; stopped?: true }
+export type BlockerRef = OrderRef & { pull: Pick<PullRequest, 'number' | 'state' | 'otherBranch' | 'target'> | null; stopped?: true }
 
 export type OrderRow = {
   id: string
@@ -18,7 +18,7 @@ export type OrderRow = {
   group: StageGroup
   tone: Tone
   why: string | null
-  stopped?: { key: string; reason: 'removed' | 'expired' } | undefined
+  stopped?: { key: string; reason: 'removed' | 'expired' | 'factory_access_lost' } | undefined
   conflict: string | null
   priority: PriorityId
   assignee: string | null

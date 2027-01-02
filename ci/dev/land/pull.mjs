@@ -12,6 +12,7 @@ const pullOf = p => ({
   baseRefName: p.base.ref,
   headRefName: p.head.ref,
   headRefOid: p.head.sha,
+  mergeSha: p.merge_commit_sha,
   mergeStateStatus: (p.mergeable_state ?? 'unknown').toUpperCase(),
   autoMergeRequest: p.auto_merge ?? null,
   draft: p.draft === true,

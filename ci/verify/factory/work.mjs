@@ -9,6 +9,7 @@ const ASKED = new RegExp(`<feedback\\b[^>]*>(?:(?!</feedback>)[^])*${FEEDBACK}`)
 const CODE = 'src/stock.mjs'
 const TEST = 'test/stock.mjs'
 const CHECK = 'checks/low-stock.mjs'
+export const HALF = 'docs/low-stock.md'
 const EARLIER = /\n*export const lowStock = [^\n]*\n/
 const EARLIER_TEST = /\n*test\('lists what to reorder'[^]*?\n\}\)\n/
 const lowStock = sign => `\nexport const lowStock = items => items.filter(item => item.quantity ${sign} item.threshold)\n`
@@ -70,6 +71,13 @@ export const WORK = {
   },
   nothing: { what: 'changes no file and claims success', act: agent => agent.finish('The low stock list is already there, so there was nothing to change.') },
   ask: { what: 'asks a question and changes nothing', act: agent => agent.finish('I need one thing first.\nLEGAN_QUESTION: Should an item with no threshold be listed?') },
+  askhalf: {
+    what: 'writes a file, then asks a question',
+    act: agent => {
+      agent.edit(HALF, 'An item at its threshold is listed too.\n')
+      agent.finish('I wrote the note first.\nLEGAN_QUESTION: Should an item with no threshold be listed?')
+    },
+  },
   fail: {
     what: 'writes half a change, then reports an error',
     act: agent => {
@@ -88,6 +96,15 @@ export const WORK = {
     what: 'writes a file, then goes silent until it is stopped',
     act: agent => {
       agent.edit('NOTES.md', 'Half-written notes.\n')
+      setInterval(() => {}, 1000)
+    },
+  },
+  half: {
+    what: 'writes a file, says so and goes silent until it is stopped; where that file is already there, the right change',
+    act: (agent, prompt) => {
+      if (existsSync(HALF)) return good(agent, prompt)
+      agent.edit(HALF, 'An item at its threshold is listed too.\n')
+      agent.say('Half of the work is written.')
       setInterval(() => {}, 1000)
     },
   },

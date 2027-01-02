@@ -1,3 +1,4 @@
+import { FACTORY_ACCESS_WORDS } from '../../../lib/presentation.ts'
 import type { WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
 import { Button } from '../../../design-system/index.ts'
 import { hrefTo } from '../../../lib/router.ts'
@@ -19,7 +20,9 @@ export const attemptsId = (order: string): string => `wo-attempts-${order}`
 function lineNote({ stopped, key, why }: OrderRow) {
   if (!stopped) return `In line. ${sentence(why!)}`
   const before = stopped.key
-  const text = stopped.reason === 'removed'
+  const text = stopped.reason === 'factory_access_lost'
+    ? `Legan stopped checking the pull request of ${before}. ${FACTORY_ACCESS_WORDS}`
+    : stopped.reason === 'removed'
     ? `The computer that delivered ${before} was removed, so Legan can’t check its pull request. When it’s merged on GitHub, select Build anyway… for ${key}.`
     : `Legan checked the pull request of ${before} for 14 days and has stopped. If it’s merged, open ${before} and select Check GitHub. ${key} then starts when nothing else holds it.`
   return <>{text} <a href={hrefTo(recordPath('workOrder', before))}>Open {before}</a></>
@@ -31,9 +34,11 @@ export function useNextStep(saved: WorkOrder, edits: Edits<'workOrders'>, attemp
   const build = slots.useBuild(order, attempts, edits.saved, buildAnyway(row))
   const review = slots.useReview(order, attempts, edits.saved)
   const delivery = slots.useDelivery(order, attempts, edits.saved)
+  if (order.stage === 'delivered' && build && delivery) return { step: { primary: <>{build.primary}{delivery.primary}</>, note: build.note }, buildAgain: undefined }
   const both = order.stage === 'failed' && review && build ? { primary: <>{build.primary}{review.primary}</>, note: <><p>{review.note}</p>{build.note}</> } : null
+  const ended = saved.lineEnded && row.why ? { primary: build?.primary, note: row.why } : null
   const line = saved.line && row.why ? { primary: <><Button kind="primary" onClick={() => openPress({ project: saved.project, orders: [saved.id], now: true })}>Build anyway…</Button><LeaveLine order={saved} /></>, note: lineNote(row) } : null
-  return { step: ownStep(order, action, edits.edit) ?? line ?? delivery ?? both ?? review ?? build, buildAgain: build?.buildAgain }
+  return { step: ownStep(order, action, edits.edit) ?? line ?? ended ?? delivery ?? both ?? review ?? build, buildAgain: build?.buildAgain }
 }
 
 function ownStep(order: WorkOrder, { busy, change }: ReturnType<typeof useOrderAction>, edit: Edits<'workOrders'>['edit']): Step | null {

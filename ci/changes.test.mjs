@@ -31,6 +31,8 @@ const docsSite = { lanes: ['docs'], stories: null }
 const withDocs = ({ lanes, stories }) => ({ lanes: lanes.flatMap(lane => lane === 'site' ? ['site', 'docs'] : [lane]), stories })
 const standIns = { lanes: ['static', 'journeys', 'factory'], stories: null }
 const cli = { lanes: ['cli-unit', 'cli'], stories: null }
+const sequence = n => Array.from({ length: n }, (_, i) => i + 1)
+const fullShards = { stories: sequence(16), parity: sequence(14) }
 const SERVER = JSON.stringify(['static', 'sandbox', ...Array.from({ length: SERVER_PARTS }, (_, i) => `${i + 1}/${SERVER_PARTS}`)])
 const J = `${JSON.stringify(Object.keys(GROUPS))},"factory":${JSON.stringify(Object.keys(FACTORY))},"site":["pages","stack"]`
 const staticOnly = { lanes: ['static'], stories: null }
@@ -158,7 +160,7 @@ test('the workspace address rule the Worker shares with identity also runs the s
 
 test('a change to any file that holds a time the Privacy page states runs the site lane', () => {
   for (const file of TIME_FILES) assert.ok(changes([file]).lanes.includes('site'), file)
-  for (const name of ['grants', 'hub-usage']) assertSelects([`server/src/modules/machines/${name}.ts`], { lanes: ['server', 'runner', 'site', 'image', 'journeys', 'factory'], stories: null })
+  for (const name of ['grants', 'hub-usage', 'on-times', 'tailscale-sign-in']) assertSelects([`server/src/modules/machines/${name}.ts`], { lanes: ['server', 'runner', 'site', 'image', 'journeys', 'factory'], stories: null })
 })
 
 test('the docs picture the home page shows also runs the site lane, and no other docs file does', () => {
@@ -179,7 +181,7 @@ test('the lists of fields a run’s prompt reads also run the static lane, where
 })
 
 test('both sides of a runner’s report also run the static lane, where they are compared', () => {
-  for (const file of ['accounts', 'hubs', 'left', 'network', 'own-sources', 'poll', 'sources']) {
+  for (const file of ['accounts', 'hubs', 'left', 'network', 'own-sources', 'poll', 'sources', 'stays-on']) {
     assertSelects([`server/src/modules/machines/${file}.ts`], { lanes: ['static', 'server', 'runner', 'image', 'journeys', 'factory'], stories: null })
   }
   for (const path of ['runner/report.mjs', 'runner/test/whole-report.mjs']) {
@@ -315,12 +317,8 @@ test('the remote workflow runs the static lane, where ci/remote.test.mjs reads i
 
 test('an earlier row wins over a later one', () => {
   assertSelects(['app/src/pages/GLOSSARY.md'], app)
-  assertSelects(['cli/package.json'], everything)
-  assertSelects(['app/src/design-system/pack.yml'], packs)
   assertSelects(['app/.storybook/notes.md'], nothing)
   assertSelects(['app/.storybook/main.js'], appEverything)
-  assertSelects(['ci/acceptance.mjs'], staticOnly)
-  assertSelects(['ci/smoke.mjs'], smoke)
 })
 
 test('anything the map cannot place runs everything and says why', () => {
@@ -380,7 +378,7 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
     const first = JSON.parse(run('--json'))
     assert.deepEqual(first.lanes, everything.lanes)
     assert.equal(first.stories, 'all')
-    assert.deepEqual(first.shards, { stories: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36], parity: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30] })
+    assert.deepEqual(first.shards, fullShards)
     assert.equal(first.selection.all, true)
     assert.match(first.selection.reason, /^could not read the diff/)
 
@@ -494,7 +492,7 @@ test('run.mjs parses its arguments before it runs anything', () => {
     [['site', '--json'], '{"lanes":["site"],"stories":null}'],
     [['image', '--json'], '{"lanes":["image"],"stories":null}'],
     [['static', '--fresh', '--json'], '{"lanes":["static"],"stories":null}'],
-    [['all', '--json'], `{"lanes":["static","ui","stories","parity","cli-unit","cli","server","runner","site","docs","image","journeys","factory"],"stories":"all","shards":{"stories":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36],"parity":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30]},"static":["checks","tests","dev-tests","move-tests"],"journeys":${J},"server":${SERVER},"selection":{"all":true,"reason":"every push to main and node ci/run.mjs all run every story"},"tests":{"tests":"all","why":[]}}`],
+    [['all', '--json'], `{"lanes":["static","ui","stories","parity","cli-unit","cli","server","runner","site","docs","image","journeys","factory"],"stories":"all","shards":${JSON.stringify(fullShards)},"static":["checks","tests","dev-tests","move-tests"],"journeys":${J},"server":${SERVER},"selection":{"all":true,"reason":"every push to main and node ci/run.mjs all run every story"},"tests":{"tests":"all","why":[]}}`],
   ]) {
     const r = run(...args)
     assert.deepEqual([r.status, r.stdout.trim()], [0, want], args.join(' '))

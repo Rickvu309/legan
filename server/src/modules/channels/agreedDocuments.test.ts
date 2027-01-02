@@ -1,3 +1,4 @@
+import { fixtureMember, membersFor } from '../identity/testing/members.ts'
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { LATEST_RUNNER_VERSION, type RunnerCommand, type RunSpec } from '../machines/index.ts'
@@ -602,6 +603,8 @@ test('an agreement that is taken back after the work failed takes the right to c
 
 async function anotherPerson({ s, accountId }: Awaited<ReturnType<typeof withDocuments>>) {
   const id = account()
+  await membersFor(s.platform.db, accountId).allowSeveral()
+  await fixtureMember(s.platform.db, accountId, id)
   const pair = s.machines.createPairingCode
   s.machines.createPairingCode = to => pair(to, id)
   const computer = await runner(s, accountId)
@@ -732,10 +735,12 @@ test('a reply to work of another person starts in a conversation of the sender',
   assert.deepEqual(run.inputs, [])
 })
 
+const issueFooter = ({ platform, accountId }: Awaited<ReturnType<typeof withDocuments>>) => `Open ISS-1 in Legan: ${platform.config.siteOrigin}/${accountId}/issue/ISS-1`
+
 const HEARD = {
   queued: /^Your message is saved on ISS-1 .*, which has not started yet\./,
   running: /^Legan is still working on ISS-1 .*Your message is saved on it/,
-  'waiting for an answer': /^Legan didn’t use your answer, because only the person who started this work can answer\.$/,
+  'waiting for an answer': null,
   failed: /^Got it\. Added to ISS-1/,
   done: /^Got it\. Added to ISS-1/,
 }
@@ -758,7 +763,9 @@ for (const [i, [state, heard]] of Object.entries(HEARD).entries()) test(`${i + 1
   assert.deepEqual([known?.state, known?.chosen], [state === 'waiting for an answer' ? 'waiting_input' : state, ['doc-rules1']])
   c.platform.clock.advance(1000)
   await c.write('Change the title too', await replyToItem(c))
-  assert.match((await c.settle()).join(' '), heard)
+  const receipt = (await c.settle()).join(' ')
+  if (heard) assert.match(receipt, heard)
+  else assert.equal(receipt, `Legan didn’t use your answer, because only the person who started this work can answer.\n\n${issueFooter(c)}`)
   if (theirs && state === 'running') {
     await other.computer.finish(theirs, 'Done.')
     c.platform.clock.advance(1000)
@@ -790,7 +797,7 @@ test('a mail about ended work of another person starts in a conversation of the 
   assert.deepEqual((await c.s.runs.get(c.accountId, run.id))?.chosen, [])
   await c.computer.finish(run, 'I opened it at nine.')
   await settleAll(c.s)
-  assert.deepEqual(c.platform.mail.sent.map(({ text }) => text), ['I opened it at nine.'])
+  assert.deepEqual(c.platform.mail.sent.map(({ text }) => text), [`I opened it at nine.\n\n${issueFooter(c)}`])
 })
 
 test('an answer to another message is sent beside the receipt', async t => {
@@ -1175,17 +1182,19 @@ test('work is closed with a document that it names', async t => {
   assert.equal(await isClosed(), true)
 })
 
-test('the chat names someone else’s document that did not fit', async t => {
+test('a document that did not fit and gets text from someone else while the turn waits takes the web away, and the chat says that it was left out', async t => {
   const c = await withDocuments(t, [long(1, TOO_LONG), long(2, TOO_LONG)])
   await c.propose(['doc-rules1', 'doc-rules2'], 'I would cut a rule.')
   await c.agree(undefined, () => c.put('documents', 'doc-rules2', 'patch', { outside: true, title: 'Rules of the other office' }))
+  assert.deepEqual(await c.work(), [], 'the document got text from someone else while the turn waited')
   const { run, has } = await c.started()
+  assert.deepEqual([run.mode, run.web], ['outside', false])
   assert.deepEqual(has, [1])
   assert.doesNotMatch(run.prompt, /Rules of the other office/)
-  assert.ok(run.prompt.includes('because there was too much text for this work: a document from someone else. Do not guess what they say.'))
+  assert.match(run.prompt, /Legan left one or more documents out of this work, because there was too much text\. You can not see which\./)
   await c.computer.finish(run, 'Ready.')
   await c.settle()
-  assert.equal((await c.s.runs.get(c.accountId, run.id))?.text, 'Ready.\n\nLegan didn’t read “Rules of the other office”, because there was too much text for this work.')
+  assert.equal((await c.s.runs.get(c.accountId, run.id))?.text, 'Ready.\n\nLegan left one or more documents out of this work, because there was too much text.')
 })
 
 test('a document that the conversation already has is not named as one that Legan did not read', async t => {
@@ -1206,14 +1215,19 @@ test('a document that the conversation already has is not named as one that Lega
   assert.equal((await c.s.runs.get(c.accountId, run.id))?.text, 'Ready again.')
 })
 
-test('a later prompt of that work holds the earlier answer without the line that Legan added', async t => {
+test('the chat names someone else’s document that did not fit, and a later prompt of that work holds the earlier answer without the line that Legan added', async t => {
   const c = await withDocuments(t, [long(1, TOO_LONG), long(2, TOO_LONG)])
   await c.propose(['doc-rules1', 'doc-rules2'], 'I would cut a rule.')
-  await c.agree(undefined, () => c.put('documents', 'doc-rules2', 'patch', { outside: true, title: 'Rules of the other office' }))
-  const { run } = await c.started()
+  const choose = c.conversation.documentsForWork
+  t.mock.method(c.conversation, 'documentsForWork', async (...args: Parameters<typeof choose>) => ({ ...await choose(...args), tooLong: [{ id: 'doc-rules2', title: 'Rules of the other office', outside: true }] }))
+  await c.agree()
+  const { run, has } = await c.started()
+  assert.deepEqual(has, [1])
+  assert.doesNotMatch(run.prompt, /Rules of the other office/)
+  assert.ok(run.prompt.includes('because there was too much text for this work: a document from someone else. Do not guess what they say.'))
   await c.computer.finish(run, 'Ready.')
   await c.settle()
-  assert.match((await c.s.runs.get(c.accountId, run.id))?.text ?? '', /Rules of the other office/)
+  assert.equal((await c.s.runs.get(c.accountId, run.id))?.text, 'Ready.\n\nLegan didn’t read “Rules of the other office”, because there was too much text for this work.')
   c.platform.clock.advance(1000)
   await c.write('And close at five')
   const turn = await c.turn()

@@ -62,6 +62,7 @@ const schema = z.object({
   HOST: z.string().trim().min(1).default('0.0.0.0'),
   SITE_ORIGIN: origin,
   INVITES_OPEN_FOR: z.union([z.string().trim().pipe(z.literal('all')), workspaceIds]).default(new Set<string>()),
+  FACTORY_MEMBERS_FOR: z.union([z.string().trim().pipe(z.literal('all')), workspaceIds]).default(new Set<string>()),
   FACTORY_BUILDERS: workspaceIds,
   FACTORY_LIMIT_HOLD: workspaceIds,
   WINDOWS_TRIES: workspaceIds,
@@ -130,6 +131,7 @@ const schema = z.object({
   S3_REGION: z.string().min(1).default('auto'),
   DECK_ENGINE: z.enum(['on', 'off']).default('on'),
   ROUTER: z.enum(['on', 'off']).default('on'),
+  MESSAGES_NOW: z.enum(['off', 'on']).default('off'),
   GROK_BUILD: z.enum(['off', 'list', 'on']).default('off'),
   GROK_BUILD_ACCOUNTS: workspaceIds,
   GROK_BUILD_OPENS: optionalText.pipe(z.iso.datetime({ offset: true }).refine(value => Number.isFinite(Date.parse(value)) && !/\.\d{4}/.test(value), 'must be a time with a zone and at most milliseconds').optional()),
@@ -221,6 +223,7 @@ export type Config = {
   apps: Readonly<Record<string, string>>
   ownOrigins: readonly string[]
   invitesOpenFor: 'all' | ReadonlySet<string>
+  factoryMembersFor: 'all' | ReadonlySet<string>
   factoryBuilders: ReadonlySet<string>
   factoryLimitHold: ReadonlySet<string>
   windowsTries: ReadonlySet<string>
@@ -234,6 +237,7 @@ export type Config = {
   bot: BotConfig
   decks: DecksConfig
   router: boolean
+  messagesNow: boolean
   runnerHost: { name: string; told: boolean } | null
   mcp: McpConfig
   subagents: SubagentsConfig
@@ -278,6 +282,7 @@ export function loadConfig(env: Record<string, string | undefined>, products: Pr
     apps: addresses.apps,
     ownOrigins: addresses.own,
     invitesOpenFor: e.INVITES_OPEN_FOR,
+    factoryMembersFor: e.FACTORY_MEMBERS_FOR,
     factoryBuilders: e.FACTORY_BUILDERS,
     factoryLimitHold: e.FACTORY_LIMIT_HOLD,
     windowsTries: e.WINDOWS_TRIES,
@@ -300,6 +305,7 @@ export function loadConfig(env: Record<string, string | undefined>, products: Pr
     bot: { thread: e.BOT_THREAD, accounts: e.BOT_THREAD_ACCOUNTS, notices: e.BOT_NOTICES === 'on' },
     decks: { on: e.DECK_ENGINE === 'on', working: e.DECKS_WORKING, awake: e.DECKS_AWAKE, memoryMb: e.DECK_MEMORY_MB, togetherMb: e.DECKS_TOGETHER_MB },
     router: e.ROUTER === 'on',
+    messagesNow: e.MESSAGES_NOW === 'on',
     runnerHost: e.RUNNER_HOST ? { name: e.RUNNER_HOST, told: e.RUNNER_HOST_TOLD } : null,
     mcp: { mode: e.MCP, accounts: e.MCP_ACCOUNTS, host: e.MCP_HOST ?? null },
     subagents: subagentsSwitch(e.SUBAGENTS, e.SUBAGENTS_ACCOUNTS),

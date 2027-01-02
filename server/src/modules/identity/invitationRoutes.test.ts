@@ -217,6 +217,19 @@ test('a closed workspace keeps pending invitations for managers only', async t =
   assert.deepEqual(await (await withdraw(id)).json(), { status: 'withdrawn' })
 })
 
+test('a person can join a newly migrated workspace only while that workspace allows invitations', async t => {
+  const { call, owner, list, config, role, answer } = await setup(t, true, true)
+  const res = await call(owner, 'POST', path, { address, role: 'Member', name: 'Taylor' }, owner.accountId)
+  assert.deepEqual([res.status, await res.json()], [200, { status: 'sent' }])
+  const id = (await list())[0]!.id
+  config.invitesOpenFor = new Set()
+  assert.equal((await answer(id, true)).status, 404)
+  assert.equal(await role(), undefined)
+  config.invitesOpenFor = 'all'
+  assert.equal((await answer(id, true)).status, 200)
+  assert.equal(await role(), 'Member')
+})
+
 test('accepting requires a visible name of up to 64 characters without an address', async t => {
   const { send, call, list, person, role } = await setup(t)
   assert.deepEqual(await (await send('invalid')).json(), { status: 'invalid' })
@@ -289,7 +302,7 @@ test('only the page session signals an invitation the person can open now', asyn
   assert.deepEqual(await session(), before)
   assert.equal(queries.mock.callCount(), 1)
   assert.equal(transactions.mock.callCount(), 0)
-  assert.equal(queries.mock.calls[0]?.arguments[0], `select a.id, a.email, m.role, w.slug, w.name, ($2::text is null and exists (
+  assert.equal(queries.mock.calls[0]?.arguments[0], `select a.id, a.email, m.role, m.factory, w.slug, w.name, ($2::text is null and exists (
   select 1 from identity_members other where other.person_id = a.id and other.account_id <> a.id
 )) as elsewhere, s.expires_at, s.extended_at, coalesce(s.signed_in_at, s.created_at) as signed_in_at, s.signed_in_origin, s.family_mark, (w.account_id is null or (m.role = 'Owner' and m.person_id = m.account_id
   and exists (select 1 from identity_workspaces w where w.account_id = m.account_id and w.shared_at is null)

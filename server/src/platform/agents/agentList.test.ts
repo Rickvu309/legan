@@ -12,11 +12,11 @@ test('the list names Claude Code, Codex and Grok Build, in this order', () => {
 test('Codex lacks what only Claude Code can do', () => {
   const abilities = Object.keys(AGENTS.claude.can) as (keyof typeof AGENTS.claude.can)[]
   assert.deepEqual(abilities.filter(ability => !can('claude', ability)), [])
-  assert.deepEqual(abilities.filter(ability => !can('codex', ability)), ['slideTools', 'hub', 'buildsWithoutCommands', 'agentTests', 'factoryChat', 'botConversation'])
+  assert.deepEqual(abilities.filter(ability => !can('codex', ability)), ['slideTools', 'buildsWithoutCommands', 'agentTests', 'factoryChat', 'botConversation'])
 })
 
 test('Grok Build works on documents and in ordinary chats, only for a person who chose it, and builds from the Legan that can', () => {
-  assert.deepEqual((Object.keys(AGENTS.grok.can) as (keyof typeof AGENTS.grok.can)[]).filter(ability => can('grok', ability)), ['documents'])
+  assert.deepEqual((Object.keys(AGENTS.grok.can) as (keyof typeof AGENTS.grok.can)[]).filter(ability => can('grok', ability)), ['documents', 'readsChats', 'runsSubagents'])
   assert.deepEqual([mayPick('grok', 'documents'), AGENTS.grok.oldest, AGENTS.grok.oldestOnMac], [false, '1.0.121', '1.0.121'])
 })
 
@@ -49,7 +49,7 @@ test('Legan may pick Claude Code and Codex by itself, and passes over one that a
   Object.assign(AGENTS.claude, { byChoice: true })
   assert.deepEqual([can('claude', 'documents'), mayPick('claude', 'documents'), mayPick('codex', 'documents'), mayPick('third', 'documents')], [true, false, true, false])
   assert.equal(firstAble('documents'), 'codex')
-  assert.throws(() => firstAble('hub'), /Legan may pick no agent on the list for hub/)
+  assert.throws(() => firstAble('agentTests'), /Legan may pick no agent on the list for agentTests/)
 })
 
 test('a sentence names every agent that can do the work, also one that a person has to choose', t => {
@@ -62,6 +62,10 @@ test('a sentence names every agent that can do the work, also one that a person 
 
 test('each agent has its own start for the names of Legan’s tools, and only Grok Build a limit of pictures at once', () => {
   assert.deepEqual(AGENT_IDS.map(id => [AGENTS[id].toolPrefix, AGENTS[id].picturesAtOnce]), [['mcp__legan__', null], ['mcp__legan_work__', null], ['legan__', 5]])
+})
+
+test('only Grok Build has its own tool servers in a file of the project', () => {
+  assert.deepEqual(AGENT_IDS.map(id => AGENTS[id].toolServersIn), [null, null, '.grok/config.toml'])
 })
 
 test('Codex and Grok Build find the tools they are given through a search of their own', () => {
@@ -78,7 +82,7 @@ const PICKS: Record<string, number> = {
   'runs/setting.ts': 2,
 }
 
-const LOOKS_WITHOUT_PICKING: Record<string, number> = { 'bot/computers.ts': 1, 'machines/hubPlaces.ts': 1, 'machines/left.ts': 1 }
+const LOOKS_WITHOUT_PICKING: Record<string, number> = { 'bot/computers.ts': 1, 'machines/hubPlaces.ts': 1, 'machines/left.ts': 1, 'runs/hubMove.ts': 1 }
 
 function counted(pattern: RegExp): Record<string, number> {
   const files = readdirSync(MODULES, { recursive: true, encoding: 'utf8' }).filter(file => file.endsWith('.ts') && !file.endsWith('.test.ts') && !file.includes('testing/')).toSorted()

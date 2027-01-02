@@ -9,6 +9,7 @@ import { freshness } from './freshness.ts'
 import { isBehind, waitsForCommand } from './install.ts'
 import type { Part, PartContext } from './parts.ts'
 import { ownComputer } from './store.ts'
+import { privatePersonSql } from './management.ts'
 
 const DAY_MS = 24 * 60 * 60_000
 const EXPIRES_SOON_MS = 14 * DAY_MS
@@ -42,7 +43,7 @@ export type Side = {
 type Verdict = Pick<OtherComputer, 'reason' | 'on' | 'text' | 'warning'>
 type Found = { reason: OtherReason; text: string }
 
-function tailscaleReason({ name, version, command = false, facts }: Side, now: Date): Found | null {
+export function tailscaleReason({ name, version, command = false, facts }: Side, now: Date): Found | null {
   if (!facts) return isBehind(version)
     ? { reason: 'runner_outdated', text: `Legan on ${name} is too old to say. ${howItUpdates('online', command)}` }
     : { reason: 'not_reported', text: `${name} hasn’t said yet if Tailscale works there. Look again in a minute.` }
@@ -146,11 +147,11 @@ export function createNetworks({ platform, requireReader, mayBuild }: PartContex
   async function others(tx: Tx, accountId: AccountId, machineId: MachineId | null): Promise<OtherComputers | null> {
     const now = clock.now()
     const { rows } = await tx.query<Row>(
-      `select c.id, coalesce(c.owner_id, c.account_id) as owner, c.name, c.os, c.last_seen_at, c.paused_at is not null as paused, c.runner_version, c.not_taken, c.proxy is not null as address, n.facts,
+      `select c.id, ${privatePersonSql('c')} as owner, c.name, c.os, c.last_seen_at, c.paused_at is not null as paused, c.runner_version, c.not_taken, c.proxy is not null as address, n.facts,
          exists (select 1 from machines_accounts a where a.machine_id = c.id and a.choice = 'on' and a.detected is not null
            and (a.detected->>'expiresAt' is null or (a.detected->>'expiresAt')::timestamptz > $2)) as accounts
        from machines_computers c left join machines_networks n on n.machine_id = c.id
-       where c.account_id = $1 and coalesce(c.owner_id, c.account_id) = $1 and c.revoked_at is null order by c.created_at, c.id`,
+       where c.account_id = $1 and ${privatePersonSql('c')} = $1 and c.revoked_at is null order by c.created_at, c.id`,
       [accountId, now],
     )
     const own = rows.find(row => row.id === machineId)
@@ -160,7 +161,7 @@ export function createNetworks({ platform, requireReader, mayBuild }: PartContex
       `select j.hub_id as hub, j.state, h.answering is true as answering,
          coalesce(j.refusal, (select one->>'refused' from jsonb_array_elements(h.report->'callers') one where one->>'join' = j.id)) as refusal,
          exists (select 1 from jsonb_array_elements(h.report->'accounts') one where one->>'on' = 'true') as accounts
-       from machines_hub_joins j left join machines_hubs h on h.machine_id = j.hub_id where j.caller_id = $1`,
+       from machines_hub_joins j left join machines_hubs h on h.machine_id = j.hub_id where j.caller_id = $1 and j.place = 'current'`,
       [own.id],
     )
     const holder = rows.find(row => row.id === join?.hub)
@@ -172,6 +173,7 @@ export function createNetworks({ platform, requireReader, mayBuild }: PartContex
     return {
       others: rows.filter(row => row !== own).map(row => lineOf(row, reachOf(sideOf(own), sideOf(row), open, now), 'accounts')),
       hub: join && holder ? lineOf(holder, hubReachOf(sideOf(own), sideOf(holder), join, hubsOpen(accountId), now), 'hub') : null,
+      signIn: own.facts?.tailscale === 'running' ? { endsAt: own.facts.keyExpiresAt } : null,
     }
   }
 

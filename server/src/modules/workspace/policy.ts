@@ -5,7 +5,7 @@ import type { Reader, WorkspaceRecord } from './index.ts'
 const person = Object.freeze({ by: 'person' } as const)
 export type Reads = 'owner' | 'workspace' | 'document' | 'sources' | 'place' | 'projectFiles' | typeof person
 
-export type WhenRead = (tx: Tx, reader: Pick<Reader, 'workspace' | 'person'>, records: readonly WorkspaceRecord[]) => Promise<ReadonlyMap<WorkspaceRecord, Readonly<Record<string, unknown>>>>
+export type WhenRead = (tx: Tx, reader: Pick<Reader, 'workspace' | 'person'>, records: readonly WorkspaceRecord[], reading: { alone: boolean; projectOpen(id: string): boolean }) => Promise<ReadonlyMap<WorkspaceRecord, Readonly<Record<string, unknown>>>>
 
 export const inventory = Object.freeze({
   people: 'place',
@@ -38,29 +38,30 @@ export const inventory = Object.freeze({
   deckTemplates: 'workspace',
   deletedDocuments: 'document',
   library: 'document',
-  updates: 'sources',
-  requirements: 'sources',
-  blueprints: 'sources',
-  factoryRevisions: 'sources',
-  workOrders: 'sources',
-  workAttempts: 'sources',
-  workReviews: 'sources',
-  specProposals: 'sources',
-  guidanceNotes: 'sources',
-  workDeliveries: 'sources',
-  checkTries: 'sources',
+  updates: 'place',
+  requirements: 'place',
+  blueprints: 'place',
+  factoryRevisions: 'place',
+  workOrders: 'place',
+  workAttempts: 'place',
+  workReviews: 'place',
+  specProposals: 'place',
+  guidanceNotes: 'place',
+  workDeliveries: 'place',
+  checkTries: 'place',
   agentAccounts: person,
   hubs: person,
   aiSources: person,
   hubUses: person,
-  factoryPhases: 'sources',
-  factoryComments: 'sources',
-  factorySuggestions: 'sources',
-  testCases: 'sources',
-  testRuns: 'sources',
-  testResults: 'sources',
-  feedback: 'sources',
-  feedbackThemes: 'sources',
+  hubPlans: person,
+  factoryPhases: 'place',
+  factoryComments: 'place',
+  factorySuggestions: 'place',
+  testCases: 'place',
+  testRuns: 'place',
+  testResults: 'place',
+  feedback: 'place',
+  feedbackThemes: 'place',
   workspace: 'owner',
   agent: 'owner',
   favorites: 'owner',
@@ -106,6 +107,19 @@ export function registeredReads(collection: string, reads: Reads): Reads {
 }
 
 export const personCollections = Object.freeze(Object.keys(inventory).filter(key => readsFor(key) === person))
+
+const sharedPersonRows = new WeakSet<WorkspaceRecord>()
+export const canSharePersonRow = (collection: string): boolean => collection === 'computers'
+
+export function markSharedPersonRow<R extends WorkspaceRecord>(record: R, owner: string | null | undefined): R {
+  if (owner === null && canSharePersonRow(record.collection)) sharedPersonRows.add(record)
+  return record
+}
+
+export const completesRead = (record: WorkspaceRecord, policies: ReadonlyMap<string, WhenRead>): boolean =>
+  policies.has(record.collection) && (!canSharePersonRow(record.collection) || sharedPersonRows.has(record))
+
+export const completesDeletion = (record: WorkspaceRecord): boolean => sharedPersonRows.has(record)
 
 export function personSql(collectionsParameter: number, personParameter: number, alias?: 'r' | 'c'): string {
   const prefix = alias === 'r' ? 'r.' : alias === 'c' ? 'c.' : ''

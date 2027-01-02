@@ -6,7 +6,7 @@
 .fac-rv-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-5) var(--space-5) var(--space-8); scroll-padding-block: var(--space-4); }
 .fac-rv-scroll > * + * { margin-top: var(--space-7); }
 .fac-rv-right { min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--space-5) var(--space-10); }
-.fac-rv-bar { flex: none; max-height: 70%; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-3) var(--space-5); padding-bottom: max(var(--space-3), env(safe-area-inset-bottom)); background: var(--raised); box-shadow: 0 -1px 0 var(--rule); }
+.fac-rv-bar { flex: none; max-height: 70%; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-3) var(--space-5); background: var(--raised); box-shadow: 0 -1px 0 var(--rule); }
 .fac-rv-switch { padding: var(--space-2) var(--space-4); border-bottom: .5px solid var(--rule); }
 
 .fac-rv-root[data-side] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
@@ -207,5 +207,14 @@
 @container (max-width: 480px) {
   .fac-rv-bar .keys { display: none; }
 }
+.fac-rv-versions { margin-block: var(--space-4); overflow-wrap: anywhere; }
+.fac-rv-versions strong { display: block; margin-top: var(--space-3); }
+.fac-rv-versions pre { white-space: pre-wrap; max-height: 30vh; overflow: auto; margin-block: var(--space-1); }
 .fac-rv-files > .fac-rv-key { margin-top: var(--space-4); }
 .fac-rv-since { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding-top: var(--space-3); font: var(--type-caption); color: var(--caption); }
+
+.fac-rv-github, .fac-rv-github-item { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); overflow-wrap: anywhere; font-size: var(--text-sm); }
+.fac-rv-github .fac-rv-read { justify-self: start; max-width: 100%; height: auto; min-height: 28px; white-space: normal; }
+.fac-rv-github-item { border-top: 1px solid var(--rule); padding-top: var(--space-2); }
+.fac-rv-github-item label { display: flex; align-items: center; gap: var(--space-2); cursor: pointer; }
+.fac-rv-github-item a { justify-self: start; text-decoration: underline; }

@@ -125,6 +125,14 @@ export async function grokDesk(t: TestContext) {
   if ((await program())?.problem === 'sandbox') return void t.skip('this computer has no safety sandbox')
   await waitFor('the account', async () => (await account())?.[0] === 'ready' && !(await program())?.problem, seen)
   const run = async (id: RunView['id']) => (await handles?.runs.get(person.accountId, id)) ?? null
+  const later = async (what: string, id: RunView['id'], check: () => boolean | Promise<boolean>) => {
+    let last: RunView | null = null
+    await waitFor(what, async () => {
+      platform.clock.advance(WIDE.intervalMs)
+      last = await run(id)
+      return check()
+    }, { ...WIDE, seen: () => `${seen.seen()}\nThe work: ${JSON.stringify([last?.state, last?.queuedReason, last?.claimedAt])}` })
+  }
   const read = async (id: string) => (await app.request(`/api/files/${id}`, { headers: person.headers })).text()
-  return { platform, program, account, send, run, read, written: () => readdirSync(join(dir, 'home', 'tasks'), { recursive: true }).some(name => String(name).endsWith('report.md')), sweep: async () => handles?.runs.sweep(), quiet, renew, looks, moves, seen, output: () => output }
+  return { platform, program, account, send, run, later, read, written: () => readdirSync(join(dir, 'home', 'tasks'), { recursive: true }).some(name => String(name).endsWith('report.md')), sweep: async () => handles?.runs.sweep(), quiet, renew, looks, moves, seen, output: () => output }
 }

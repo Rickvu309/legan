@@ -86,7 +86,7 @@ drawn
 click textbox Title
 type Roast log
 server documents has Roast log
-go /work
+go /work?home=work
 click textbox Message Legan
 type Read the roast log
 click button Add to chat

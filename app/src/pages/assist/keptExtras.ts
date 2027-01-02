@@ -1,3 +1,4 @@
+import type { WaitingText } from '../../../../shared/index.ts'
 import { useMemo } from 'react'
 import { saveDraft, useDraft } from '../../lib/drafts.ts'
 import type { AppState } from '../../lib/store.ts'
@@ -12,16 +13,17 @@ export function pickedSources(before: Picks & { sources: string[] }, sources: st
   return { sources, addedByHand: addedByHand.length ? addedByHand : undefined }
 }
 
-type Extras = Picks & { sources: string[]; quote: Quote | null; quoted?: QuotedFrom[] | undefined; filled?: string | undefined }
+export type Original = Pick<WaitingText['sent'], 'pick' | 'agent' | 'model' | 'machineId' | 'issueId' | 'documentId' | 'projectId'>
+type Extras = Picks & { original?: Original | undefined; sources: string[]; quote: Quote | null; quoted?: QuotedFrom[] | undefined; filled?: string | undefined; insteadOf?: string[] | undefined }
 type Saved = Extras & { placed?: string[] }
 
 export const extrasKey = (draft: DraftKey): DraftKey => `${draft}:extras:unsent`
 
 function read(saved: string): Saved {
   try {
-    const { sources: ids, addedByHand, quote, quoted, placed, filled } = JSON.parse(saved || '{}')
+    const { sources: ids, addedByHand, quote, quoted, placed, filled, insteadOf, original } = JSON.parse(saved || '{}')
     const sources = Array.isArray(ids) ? ids.filter(id => typeof id === 'string') : []
-    return { sources, ...picked(sources, Array.isArray(addedByHand) ? addedByHand : []), quote: typeof quote?.text === 'string' && typeof quote.label === 'string' ? quote : null, ...(Array.isArray(quoted) && { quoted, placed: Array.isArray(placed) ? placed : [] }), ...(typeof filled === 'string' && { filled }) }
+    return { sources, ...picked(sources, Array.isArray(addedByHand) ? addedByHand : []), quote: typeof quote?.text === 'string' && typeof quote.label === 'string' ? quote : null, ...(Array.isArray(quoted) && { quoted, placed: Array.isArray(placed) ? placed : [] }), ...(typeof filled === 'string' && { filled }), ...(Array.isArray(insteadOf) && { insteadOf, ...(original && { original }) }) }
   } catch {
     return { sources: [], quote: null }
   }
@@ -41,16 +43,17 @@ export const extrasOf = (draft: DraftKey, text = savedOf(draft), saved = savedOf
 export function keepExtras(draft: DraftKey, next: Partial<Extras>): void {
   const { placed, ...held } = read(savedOf(extrasKey(draft)))
   const extras: Saved = { ...held, ...next }
+  if (!extras.insteadOf?.length) delete extras.original
   if (extras.quoted) extras.placed = next.quoted ? quotesIn(savedOf(draft)) : placed ?? []
   if (extras.filled !== savedOf(draft)) delete extras.filled
-  const saved = extras.sources.length || extras.quote || extras.quoted?.length || extras.filled ? JSON.stringify(extras) : ''
+  const saved = extras.sources.length || extras.quote || extras.quoted?.length || extras.filled || extras.insteadOf?.length ? JSON.stringify(extras) : ''
   if (saved !== savedOf(extrasKey(draft))) saveDraft(extrasKey(draft), saved)
 }
 
 export function typeDraft(draft: DraftKey, text: string): void {
   saveDraft(draft, text)
-  const { quoted, filled } = read(savedOf(extrasKey(draft)))
-  if (!text.trim() && quoted) keepExtras(draft, { quoted: undefined })
+  const { quoted, filled, insteadOf } = read(savedOf(extrasKey(draft)))
+  if (!text.trim() && (quoted || insteadOf)) keepExtras(draft, { quoted: undefined, insteadOf: undefined })
   else if (filled) keepExtras(draft, {})
 }
 

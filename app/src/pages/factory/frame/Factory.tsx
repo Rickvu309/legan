@@ -1,5 +1,5 @@
 import { useEffect, type ComponentType } from 'react'
-import { factoryOn } from '../../../lib/available.ts'
+import { factoryOn, hasFactory } from '../../../lib/available.ts'
 import { useStore } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
 import { FACTORY_START } from './paths.ts'
@@ -40,6 +40,7 @@ export function Factory(props: RouteProps) {
   const projectId = useStore(s => kind ? s[KINDS[kind].collection]?.find(one => one.key === key)?.project : params['project'])
   const project = useStore(s => s.projects.find(one => one.id === projectId))
   const on = useStore(factoryOn)
+  const mine = useStore(hasFactory)
   const id = kind ? KINDS[kind].module : params['module'] ?? 'home'
   const module = useOffered(MODULES).find(one => one.id === id)
   const recordId = useStore(s => kind ? s[KINDS[kind].collection]?.find(one => one.key === key)?.id : undefined)
@@ -49,8 +50,8 @@ export function Factory(props: RouteProps) {
   useEffect(() => { if (openDocument && projectId) visited(projectId, { kind: 'document', id: openDocument }) }, [openDocument, projectId])
   const opened = project?.id
   useEffect(() => { if (opened) openedProject(opened) }, [opened])
+  if (!mine || (!on && !kind)) return <OffPage />
   if (kind && !projectId) return <RecordNotFound kind={kind} id={key ?? ''} />
-  if (!on && !kind) return <OffPage />
   const Alone = route?.Page ?? route?.WithoutProject
   if (!project && Alone) return <Alone {...props} />
   if (!project) return <Notice title="Project not found" action="Back to Factory" to={FACTORY_START} />

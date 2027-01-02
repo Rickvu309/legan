@@ -11,7 +11,7 @@ const given = tools => tools?.allow ?? []
 
 export const grokChatArgs = ({ newSession, model, tools }) => [
   '-p', '--output-format', 'streaming-json', '--verbatim', '--permission-mode', 'dontAsk', '--no-memory', '--no-subagents', '--no-plan', '--disable-web-search',
-  '--tools', UNUSED, '--disallowed-tools', [UNUSED, ...(given(tools).length ? [] : LEGANS)].join(','), ...NO_FILE, ...given(tools).flatMap(name => ['--allow', `MCPTool(${name})`]),
+  '--tools', UNUSED, '--disallowed-tools', [UNUSED, ...(given(tools).length ? [] : LEGANS)].join(','), ...NO_FILE, ...(tools?.args ?? []),
   '--system-prompt-override', RULES, '-s', newSession, ...(model ? ['--model', model] : []),
 ]
 

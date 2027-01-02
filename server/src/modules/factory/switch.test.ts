@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentSession } from '../../../../shared/index.ts'
 import type { RunId } from '../../platform/index.ts'
+import { whileWaiting } from '../runs/testing/kept.ts'
 import { factoryOn } from './switch.ts'
 import { BODY, setup } from './testing/bench.ts'
 import { evidence, REPO, setupBuilds } from './testing/builds.ts'
@@ -40,6 +41,7 @@ const REFUSED: Record<string, (t: Bench) => { path?: string; body: Record<string
   'POST /factory/requirements': () => ({ body: spec }),
   'POST /factory/blueprints': () => ({ body: spec }),
   'POST /factory/blueprints/:id/approve': t => ({ path: `/factory/blueprints/${t.blueprint.id}/approve`, body: { ...request, marks: {} } }),
+  'POST /factory/github-issues': () => ({ body: { repository: REPO, query: '42' } }),
   'POST /factory/work-orders': t => ({ body: { ...spec, blueprint: t.blueprint.id } }),
   'POST /factory/test-cases': () => ({ body: { ...request, project: 'portal', title: 'A paid invoice' } }),
   'POST /factory/test-results': () => ({ body: { id: 'tsr_late', run: 'run', case: 'case', status: 'passed', tested: { title: 'A paid invoice', preconditions: '', steps: [] }, recordedAt: '2027-01-10T08:00:00.000Z' } }),
@@ -59,8 +61,11 @@ const REFUSED: Record<string, (t: Bench) => { path?: string; body: Record<string
   'POST /factory/work-orders/:id/attempts': t => ({ path: `/factory/work-orders/${t.id}/attempts`, body: { ...request, machine: t.desk.machineId, account: t.desk.account } }),
   'POST /factory/presses': t => ({ body: { ...request, project: 'portal', orders: [t.id] } }),
   'POST /factory/attempts/:id/review': t => ({ path: `/factory/attempts/${t.attemptId}/review`, body: { ...request, after: 'review-1', decision: 'accepted', changesShown: true } }),
+  'POST /factory/attempts/:id/github': t => ({ path: `/factory/attempts/${t.attemptId}/github`, body: request }),
   'POST /factory/attempts/:id/deliver': t => ({ path: `/factory/attempts/${t.attemptId}/deliver`, body: request }),
   'POST /factory/attempts/:id/checks': t => ({ path: `/factory/attempts/${t.attemptId}/checks`, body: request }),
+  'POST /factory/attempts/:id/move': t => ({ path: `/factory/attempts/${t.attemptId}/move`, body: { ...request, machine: t.desk.machineId } }),
+  'POST /factory/attempts/:id/move/fresh': t => ({ path: `/factory/attempts/${t.attemptId}/move/fresh`, body: request }),
   'POST /factory/checks': t => ({ body: { ...request, machine: t.desk.machineId, repository: REPO } }),
   'POST /factory/holds/:id/go-on': () => ({ path: '/factory/holds/hld_1/go-on', body: request }),
   'POST /factory/deliveries/:id/refresh': () => ({ path: '/factory/deliveries/dlv_1/refresh', body: request }),
@@ -81,8 +86,9 @@ const REFUSED: Record<string, (t: Bench) => { path?: string; body: Record<string
 const IN_A_CHAT = / in a (new )?Factory chat/
 
 const ALLOWED = [
-  'DELETE /machines/:id', 'DELETE /machines/:id/accounts/:accountId', 'POST /machines/:id/accounts', 'POST /machines/:id/connections/:holderId/check', 'POST /machines/:id/look', 'POST /machines/:id/same', 'POST /machines/:id/sources/:sourceId/check', 'POST /machines/pairing', 'PUT /machines/:id/at-once', 'PUT /machines/:id/paused', 'PUT /machines/:id/sources/:sourceId', 'DELETE /machines/:id/hub', 'DELETE /machines/:id/hub/guests/:guest', 'DELETE /machines/:id/hub/former/:guest/name', 'PUT /machines/:id/hub/guests/:guest/limit', 'PUT /machines/:id/hub',
-  'POST /runs', 'POST /runs/:id/rerun', 'POST /runs/:id/stop', 'POST /runs/resolve',
+  'PUT /machines/:id/audience', 'POST /machines/:id/audience/answer',
+  'DELETE /machines/:id', 'DELETE /machines/:id/accounts/:accountId', 'POST /machines/:id/accounts', 'POST /machines/:id/connections/:holderId/check', 'POST /machines/:id/look', 'POST /machines/:id/same', 'POST /machines/:id/sources/:sourceId/check', 'POST /machines/pairing', 'PUT /machines/:id/at-once', 'PUT /machines/:id/paused', 'PUT /machines/:id/sources/:sourceId', 'DELETE /machines/:id/hub', 'DELETE /machines/:id/hub/guests/:guest', 'DELETE /machines/:id/hub/former/:guest/name', 'PUT /machines/:id/hub/guests/:guest/limit', 'PUT /machines/:id/hub', 'PUT /machines/:id/hub/costs', 'POST /machines/:id/hub/requests', 'DELETE /machines/:id/hub/requests/:request', 'POST /machines/:id/tailscale/link', 'POST /machines/:id/tailscale/sign-in',
+  'POST /runs', 'POST /runs/:id/move', 'POST /runs/:id/move/cancel', 'POST /runs/:id/rerun', 'POST /runs/:id/stop', 'POST /runs/resolve', 'POST /runs/waiting/:id/now', 'POST /runs/waiting/:id/remove', 'POST /runs/waiting/:id/send',
   'POST /factory/projects/:id/stop-all', 'POST /factory/work-orders/:id/leave-line',
 ]
 
@@ -106,11 +112,11 @@ test('a page can ask whether the factory is on and may build for the person who 
   await t.turn(binh, true)
   const chi = await t.person('chi@example.com')
   await t.turn(chi, false)
-  assert.deepEqual([await asked(binh), await asked(chi)], [{ enabled: true, mayEnable: true, mayBuild: true, mayTest: true }, { enabled: false, mayEnable: true, mayBuild: true, mayTest: true }])
+  assert.deepEqual([await asked(binh), await asked(chi)], [{ enabled: true, mayUse: true, mayEnable: true, mayBuild: true, mayTest: true }, { enabled: false, mayUse: true, mayEnable: true, mayBuild: true, mayTest: true }])
   t.mayBuild(binh, false)
-  assert.deepEqual([await asked(binh), await asked(chi)], [{ enabled: true, mayEnable: true, mayBuild: false, mayTest: false }, { enabled: false, mayEnable: true, mayBuild: true, mayTest: true }])
+  assert.deepEqual([await asked(binh), await asked(chi)], [{ enabled: true, mayUse: true, mayEnable: true, mayBuild: false, mayTest: false }, { enabled: false, mayUse: true, mayEnable: true, mayBuild: true, mayTest: true }])
   await t.turn(binh, false)
-  assert.deepEqual(await asked(binh), { enabled: false, mayEnable: true, mayBuild: false, mayTest: false })
+  assert.deepEqual(await asked(binh), { enabled: false, mayUse: true, mayEnable: true, mayBuild: false, mayTest: false })
   assert.equal((await t.request('/api/factory', {})).status, 401)
 })
 
@@ -147,12 +153,23 @@ test('a switch turned off while a request waits its turn still stops that reques
   }
 })
 
+test('a switch turned off while a build waits for the run before it starts nothing', async () => {
+  const s = await setupBuilds()
+  await s.press('one')
+  const [run] = await s.desk.claim()
+  assert.ok(run)
+  await s.settle(s.runs.stop(s.person.accountId, run.id as RunId))
+  await s.desk.report(run, [{ seq: 1, type: 'stopped' }])
+  const { status, body } = await whileWaiting(s.platform, run.id, () => s.press('two'), () => s.turn(s.person, false))
+  assert.deepEqual([status, body.error?.code, (await s.order()).attempts], [403, 'factory_off', 1])
+})
+
 test('nothing that starts or answers a work run gets around the switch from inside the server', async () => {
   const s = await setupBuilds()
   await s.press('go')
   const [run] = await s.desk.claim()
   assert.ok(run?.work)
-  await s.desk.report(run, [{ seq: 1, type: 'question', text: 'Which time zone?' }])
+  await s.desk.asks(run, 'Which time zone?')
   await s.turn(s.person, false)
   const { accountId } = s.person
   await assert.rejects(s.runs.answer(accountId, run.id, { startedBy: accountId, text: 'UTC' }), { code: 'factory_off' })
@@ -210,6 +227,23 @@ for (const router of [true, false]) {
     assert.deepEqual((await lab.claim([], CLOSES)).map(run => run.id), [body.run.id])
   })
 }
+
+test('a Factory chat that works does not move to another computer while the switch is off, and it goes on where it is', async () => {
+  const s = await setupBuilds()
+  const id = await askChat(s, 'chat')
+  const [run] = await s.desk.claim([], CLOSES)
+  assert.equal(run?.id, id)
+  const lab = await s.computer(s.person, 'Lab')
+  await lab.claim([], CLOSES)
+  const move = () => s.call<{ error?: { code: string } }>(s.person, 'POST', `/runs/${id}/move`, { requestId: 'move', pick: { agent: 'claude', machine: lab.machineId } })
+  await s.turn(s.person, false)
+  const { status, body } = await move()
+  assert.deepEqual([status, body.error?.code], [403, 'factory_off'])
+  assert.deepEqual([(await s.runs.get(s.person.accountId, id as RunId))?.state, await lab.claim([], CLOSES)], ['running', []])
+  await s.turn(s.person, true)
+  assert.equal((await move()).status, 200)
+  assert.equal((await s.runs.get(s.person.accountId, id as RunId))?.state, 'stopping')
+})
 
 test('a chat that is not about the Factory starts, waits and runs while the switch is off', async () => {
   const s = await setupBuilds()

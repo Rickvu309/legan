@@ -1,3 +1,4 @@
+import { fixtureMember, membersFor } from '../identity/testing/members.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { newId, type AccountId } from '../../platform/index.ts'
@@ -136,12 +137,13 @@ const CHOICES: readonly { name: string; data: Record<string, unknown> | null; an
   { name: 'nothing saved', data: null, any: true },
   { name: 'saved without it', data: {}, any: true },
   { name: 'only named chats', data: { otherChats: 'named' }, any: false },
-  { name: 'a value of a later Legan', data: { otherChats: 'ask' }, any: false },
+  { name: 'a value of a later Legan', data: { otherChats: 'later' }, any: false },
   { name: 'an empty value', data: { otherChats: null }, any: false },
 ]
 
 test('the person chooses which of their chats an agent reaches, and only their own words name one', async () => {
   const s = await desk()
+  await s.change('settings', 'computer', 'put', { agent: 'claude', models: {}, subagents: { on: true } })
   for (const id of ['earlier0', 'now00000', 'agent000', 'legan000', 'quoted00', 'mailed00', 'nobody00']) await s.chat(`ses-${id}`, [[`Zebra ${id}`, `Answer ${id}.`]], { title: `Zebra ${id}` })
   const main = 'ses-main0000'
   await s.end(await s.begin(main, 'Look at @chat-earlier0 first\n> see @chat-quoted00'), 'Yes.')
@@ -156,7 +158,6 @@ test('the person chooses which of their chats an agent reaches, and only their o
   await s.end(mailed, 'Yes.')
   const spec = await s.begin(main, 'Go on, also with @chat-now00000')
   assert.match(spec.prompt, /Answer now00000/)
-  await s.change('settings', 'computer', 'put', { agent: 'claude', models: {}, subagents: { on: true } })
   const part = await s.subagents.start(s.me, { run: spec.id as never, key: 'part', title: 'Zebra part', task: 'Do the zebra part' })
   assert.ok(part.ok, JSON.stringify(part))
   const own = nameOf(s, part.subagent.session)
@@ -202,6 +203,8 @@ test('with only named chats, words find the best of them, and a chat that names 
 test('a chat of another person, a deleted chat and a chat that never was get the same answer', async () => {
   const s = await desk()
   const colleague = newId('acct') as AccountId
+  await membersFor(s.platform.db, s.me).allowSeveral()
+  await fixtureMember(s.platform.db, s.me, colleague)
   const theirs = await s.pair(colleague)
   const spec = await s.runs.start(s.me, { sessionId: 'ses-colleagu', message: 'Zebra salary', startedBy: colleague, agent: 'claude', title: 'Zebra' })
   const [claimed] = (await s.claim(theirs)).filter(run => run.id === spec.id)
@@ -284,6 +287,7 @@ test('a result says who wrote a message, and that text of someone else is in it'
 
 test('a chat that another chat started or wrote to says so when it is found, read and named', async () => {
   const s = await desk()
+  await s.change('settings', 'computer', 'put', { agent: 'claude', models: {}, subagents: { on: true } })
   const main = await s.begin('ses-main0000', 'Do the zebra work')
   await s.end(await s.begin('ses-part0000', 'Zebra part', { writtenBy: { by: 'agent', run: main.id as never } }), 'Done with it.')
   await s.end(await s.begin('ses-part0000', 'Zebra news', { writtenBy: { by: 'legan' } }), 'Fine.')
@@ -298,7 +302,7 @@ test('a chat that another chat started or wrote to says so when it is found, rea
 
 test('a message of an agent or of Legan is never shown as the person’s', async () => {
   const { wordsIn } = (await desk()).runs.search
-  const turn: Reading['turns'][number] = { runId: newId('run') as never, number: 1, at: '2026-12-30T10:00:00.000Z', agent: 'claude', state: 'done', message: 'Zebra', answer: 'Yes.', writer: null, quotes: false, reason: null, resetsAt: null, leftOut: false, files: [] }
+  const turn: Reading['turns'][number] = { runId: newId('run') as never, number: 1, at: '2026-12-30T10:00:00.000Z', agent: 'claude', state: 'done', message: 'Zebra', answer: 'Yes.', later: [], writer: null, quotes: false, reason: null, resetsAt: null, leftOut: false, files: [] }
   for (const [writer, name] of [[null, 'the person'], [{ by: 'agent', chat: 'chat-main0000' }, 'an AI agent in chat-main0000, not the person'], [{ by: 'legan' }, 'Legan itself, not the person']] as const) {
     const said = { ...turn, writer }
     assert.ok(readText({ turns: [said], total: 1, isBack: true }, { room: 24_000 }, () => 'Claude Code', wordsIn).text.includes(`Message by ${name}: Zebra`))

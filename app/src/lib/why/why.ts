@@ -2,6 +2,7 @@ import type { AgentRun, AiKind, ComputerReason, RunChoice, SourceReason } from '
 import { namesApart } from '../accounts/accounts.ts'
 import { AGENT_NAME } from '../agent/agentSession.ts'
 import { NEEDS, anyAgent, said } from '../agent/computer.ts'
+import { skippedLine } from '../order/orderWords.ts'
 import { hubStandsIn, isHubSource, throughHub } from '../hubs/hubs.ts'
 
 export const WORK_NAMES: Record<AiKind, string> = {
@@ -19,6 +20,8 @@ export type Place = { name: string } | 'removed' | null
 export type Why = { what: string; why: string }
 
 type Facts = { choice: RunChoice; program: string; account: string }
+
+const NO_NAMES: ReadonlyMap<string, string> = new Map()
 
 const NO_AI = 'No AI account was used.'
 
@@ -46,10 +49,11 @@ const COMPUTER: Record<ComputerReason, (name: string, reason: SourceReason, hub:
   built_here: name => `${name} built it.`,
 }
 
-export function whyOf({ agent, choice, work }: Pick<AgentRun, 'agent' | 'choice' | 'work'>, place: Place): Why {
+export function whyOf({ agent, choice, work }: Pick<AgentRun, 'agent' | 'choice' | 'work'>, place: Place, names: ReadonlyMap<string, string> = NO_NAMES, now: Date = new Date()): Why {
   const program = AGENT_NAME[agent]
   const name = place && place !== 'removed' ? place.name : null
   const on = place ? ` on ${name ?? 'a computer you removed'}` : ''
+  if (work?.action === 'issues') return { what: `GitHub${on}.`, why: '' }
   if (choice?.kind === 'checks') return { what: `Checks${on}.`, why: NO_AI }
   const hub = isHubSource(choice?.source)
   const what = hub ? `${program}, ${throughHub(choice!.label)}${on && `,${on}`}.` : `${[program, choice?.label].filter(Boolean).join(', ')}${on}.`
@@ -57,11 +61,12 @@ export function whyOf({ agent, choice, work }: Pick<AgentRun, 'agent' | 'choice'
   const stoodIn = hub && choice?.hubBecause ? hubStandsIn({ because: choice.hubBecause, agent, computer: name }, null) : null
   if (!choice?.reason) return { what, why: stoodIn ?? '' }
   const { kind, reason, computer } = choice
-  const account = said(ACCOUNT[reason]?.({ choice, program, account: hub ? 'hub' : 'account' }) ?? '')
+  const skipped = choice.order && skippedLine(choice.order, choice.label, names, now)
+  const account = skipped ?? said(ACCOUNT[reason]?.({ choice, program, account: hub ? 'hub' : 'account' }) ?? '')
   const because = computer && name ? COMPUTER[computer]?.(name, reason, hub) ?? '' : ''
   if (stoodIn) return { what, why: [stoodIn, because].filter(Boolean).join(' ') }
   if (kind === 'delivery') return { what: 'Pull request.', why: [because, account].filter(Boolean).join(' ') }
-  if (because && reason === 'picked' && computer === 'picked') return { what, why: said(`You chose ${program} and the computer.`) }
+  if (because && !skipped && reason === 'picked' && computer === 'picked') return { what, why: said(`You chose ${program} and the computer.`) }
   return { what, why: [account, because].filter(Boolean).join(' ') }
 }
 

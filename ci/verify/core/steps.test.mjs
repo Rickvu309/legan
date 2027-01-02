@@ -20,6 +20,7 @@ const EXAMPLES = {
   'kept-page held|answers': ['kept-page held', { verb: 'kept-page', held: true }],
   'see-later <text>': ['see-later Can be used', { verb: 'see-later', text: 'Can be used' }],
   'see-after <earlier> = <words>': ['see-after Why did it stop? = stopped', { verb: 'see-after', earlier: 'Why did it stop?', text: 'stopped' }],
+  'see-within <seconds> <text>': ['see-within 15 Oat milk', { verb: 'see-within', seconds: 15, text: 'Oat milk' }],
   'see-once <text>': ['see-once Oat milk', { verb: 'see-once', text: 'Oat milk' }],
   'still-open': ['still-open', { verb: 'still-open' }],
   [`address ${AT}`]: ['address task', { verb: 'address', at: 'task' }],
@@ -40,11 +41,13 @@ const EXAMPLES = {
   [`telegram-link <words> at ${AT}`]: ['telegram-link Wrote report.md at site', { verb: 'telegram-link', words: 'Wrote report.md', at: 'site' }],
   'same-computer': ['same-computer', { verb: 'same-computer' }],
   'agent-finish': ['agent-finish', { verb: 'agent-finish' }],
+  'agent-reads': ['agent-reads', { verb: 'agent-reads' }],
+  'delete-chat': ['delete-chat', { verb: 'delete-chat' }],
   'clock +<n>m|h|d': ['clock +2d', { verb: 'clock', ms: 172_800_000 }],
   'click <role> <name>': ['click button More destinations', { verb: 'click', role: 'button', name: 'More destinations' }],
   'fill <role> <name> = <text>': ['fill textbox Workspace name = Verify Coffee', { verb: 'fill', role: 'textbox', name: 'Workspace name', text: 'Verify Coffee' }],
   'connect-second-computer [name]': ['connect-second-computer', { verb: 'connect-second-computer', name: 'Second computer' }],
-  'second-computer stop|start|proxy-on|proxy-off|sign-in|hub-on|hub-off': ['second-computer proxy-on', { verb: 'second-computer', action: 'proxy-on' }],
+  'second-computer stop|start|proxy-on|proxy-off|sign-in|hub-on|hub-off|lose': ['second-computer proxy-on', { verb: 'second-computer', action: 'proxy-on' }],
   'hub-key-hidden': ['hub-key-hidden', { verb: 'hub-key-hidden' }],
   'hub-asked <n>': ['hub-asked 1', { verb: 'hub-asked', n: 1 }],
   'agents-ran <n> here, <n> there': ['agents-ran 0 here, 1 there', { verb: 'agents-ran', here: 0, there: 1 }],
@@ -71,6 +74,14 @@ const EXAMPLES = {
   'server [new] <collection> has [no|once] <words>': ['server new agentSessions has no Draft the brief', { verb: 'server', collection: 'agentSessions', fresh: true, absent: true, words: 'Draft the brief' }],
   'agent-started with model <model> [and file <name>]': ['agent-started with model sonnet and file brief notes.md', { verb: 'agent-started', model: 'sonnet', file: 'brief notes.md' }],
   'server-refuses {link}': ['server-refuses {link}', { verb: 'server-refuses' }],
+  'subagents-on': ['subagents-on', { verb: 'subagents-on' }],
+  'grok-on': ['grok-on', { verb: 'grok-on' }],
+  'messages-now-on': ['messages-now-on', { verb: 'messages-now-on' }],
+  'shared-on': ['shared-on', { verb: 'shared-on' }],
+  woken: ['woken', { verb: 'woken' }],
+  'every-pair-talks': ['every-pair-talks', { verb: 'every-pair-talks' }],
+  'silence-over': ['silence-over', { verb: 'silence-over' }],
+  'agents-working <n> here, <n> there': ['agents-working 1 here, 2 there', { verb: 'agents-working', here: 1, there: 2 }],
   'invitations-open': ['invitations-open', { verb: 'invitations-open' }],
   'wait run settled': ['wait run settled', { verb: 'wait-run' }],
   'wait run settled <state>': ['wait run settled done', { verb: 'wait-run', state: 'done' }],
@@ -241,7 +252,11 @@ test('the steps say which stack they need', () => {
   const needs = (...lines) => stackNeeds(parseSteps(lines))
   assert.deepEqual(needs('sign-in', 'go /members'), { twoAddresses: false, invitations: false })
   assert.deepEqual(needs('invitations-open', 'sign-in'), { twoAddresses: false, invitations: true })
+  assert.deepEqual(needs('subagents-on', 'sign-in'), { twoAddresses: false, invitations: false, switches: ['subagents'] })
+  assert.deepEqual(needs('grok-on', 'subagents-on').switches, ['subagents', 'grok'])
+  assert.deepEqual(needs('messages-now-on').switches, ['messages-now'])
+  assert.deepEqual(needs('shared-on').switches, ['addresses'])
   assert.deepEqual(needs('sign-in', 'snapshot-unchanged'), { twoAddresses: true, invitations: false })
-  assert.deepEqual(journeyNames().filter(name => needs(...forAgent(readSteps(stepsFile(name)), false)).invitations), ['invitations'])
+  assert.deepEqual(journeyNames().filter(name => needs(...forAgent(readSteps(stepsFile(name)), false)).invitations), ['factory-member', 'invitations', 'share-a-computer'])
   assert.throws(() => parseStep('server-refuses workspace'), /reads as server-refuses \{link\}/)
 })

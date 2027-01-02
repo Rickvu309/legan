@@ -1,0 +1,72 @@
+sign-in
+go /work?home=work
+click button Add computer
+find dialog Add computer
+connect-computer
+in dialog Add computer: find listitem Claude Code: Ready
+click button Done
+note Two messages written while the agent works wait, and the first one is edited
+go /work?home=work
+click textbox Message Legan
+type {stand-in:until-told} Count the stock until I say stop
+press Enter
+url /work/
+see Working until told to finish.
+fill textbox Reply = {stand-in:repeat} Order 40 lids
+press Enter
+in list Messages that wait: find button Edit: {stand-in:repeat} Order 40 lids
+fill textbox Reply = {stand-in:repeat} Order 90 cups
+press Enter
+in list Messages that wait: find button Edit: {stand-in:repeat} Order 90 cups
+see Waits until Legan is done.
+in list Messages that wait: click button Edit: {stand-in:repeat} Order 40 lids
+value textbox Reply = {stand-in:repeat} Order 40 lids
+fill textbox Reply = {stand-in:repeat} Order 60 lids
+press Enter
+in list Messages that wait: find button Edit: {stand-in:repeat} Order 60 lids
+see-no Order 40 lids
+see-after Order 60 lids = Order 90 cups
+shot two-messages-wait
+jobs-started 1 here, 0 there
+note The page is closed before the work ends, and each message still starts once, in order
+copy-link
+tab B
+go /issues
+drawn
+close-tab A
+agent-finish
+jobs-started 3 here, 0 there
+agents-working 0 here, 0 there
+open {link}
+see-after Finished when told. = You said: Order 60 lids
+see-after You said: Order 60 lids = You said: Order 90 cups
+see-once You said: Order 60 lids
+find-no list Messages that wait
+see-no Order 40 lids
+server agentSessions has no Order 40 lids
+shot both-ran-in-order
+note Stop holds back what waits, and Send starts one message at a time
+fill textbox Reply = {stand-in:until-told} Count the stock again
+press Enter
+agents-working 1 here, 0 there
+fill textbox Reply = {stand-in:repeat} Order 5 trays
+press Enter
+in list Messages that wait: find button Edit: {stand-in:repeat} Order 5 trays
+fill textbox Reply = {stand-in:repeat} Order 7 jars
+press Enter
+in list Messages that wait: find button Edit: {stand-in:repeat} Order 7 jars
+click button Stop responding
+agents-working 0 here, 0 there
+in list Messages that wait: find button Send: {stand-in:repeat} Order 5 trays
+in list Messages that wait: find button Send: {stand-in:repeat} Order 7 jars
+see Paused when you stopped Legan. Press Send to start it.
+shot stopped-and-held-back
+jobs-started 4 here, 0 there
+in list Messages that wait: click button Send: {stand-in:repeat} Order 5 trays
+see You said: Order 5 trays
+in list Messages that wait: find button Send: {stand-in:repeat} Order 7 jars
+jobs-started 5 here, 0 there
+in list Messages that wait: click button Send: {stand-in:repeat} Order 7 jars
+see-after You said: Order 5 trays = You said: Order 7 jars
+find-no list Messages that wait
+jobs-started 6 here, 0 there

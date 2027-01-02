@@ -12,7 +12,7 @@ const account = newId('acct')
 const person = newId('acct')
 const reader = { workspace: account, person }
 const owner = { workspace: account, person: account }
-const membership = { role: 'Member', sole: false, rightsRevision: '17' } as const
+const membership = { role: 'Member', sole: false, rightsRevision: '17', factory: false } as const
 
 async function fixture(t: TestContext) {
   const platform = await testPlatform()
@@ -82,7 +82,7 @@ test('snapshot and change pages agree across hidden batches and projected revisi
 
 test('each person sees the same computer rows and tombstones across sync reads', async t => {
   const { db, members, put, sync } = await fixture(t)
-  const kinds = ['computers', 'agentAccounts', 'aiSources', 'hubs', 'hubUses']
+  const kinds = ['computers', 'agentAccounts', 'aiSources', 'hubs', 'hubUses', 'hubPlans']
   const expected: number[] = []
   for (const kind of kinds) {
     await put(kind, 'legacy', { person })
@@ -140,7 +140,7 @@ test('a colleague gets neither the own record of another person nor its deletion
 
 test('an Owner who is alone reads their own records completed, and nothing of a person who left', async t => {
   const { db, put } = await fixture(t)
-  const alone = { membershipIn: async () => ({ role: 'Owner', sole: true, rightsRevision: '17' } as const) }
+  const alone = { membershipIn: async () => ({ role: 'Owner', sole: true, rightsRevision: '17', factory: false } as const) }
   await put('hubUses', 'mine', {}, 1, account)
   await put('hubUses', 'theirs', {}, 1, person)
   await put('hubUses', 'unnamed', {})
@@ -160,7 +160,7 @@ const complete = <T extends { collection: string }>(rows: T[] | undefined) => ro
 
 test('with one person a completed kind gets only its own records, and all others come as they are', async t => {
   const { db, put } = await fixture(t)
-  const alone = { membershipIn: async () => ({ role: 'Owner', sole: true, rightsRevision: '17' } as const) }
+  const alone = { membershipIn: async () => ({ role: 'Owner', sole: true, rightsRevision: '17', factory: false } as const) }
   await put('documents', 'first', { title: 'plain' })
   await put('projects', 'project', { files: [{ fileId: 'one', text: 'words' }] })
   await put('hubs', 'mine', {}, 1, account)
@@ -390,7 +390,7 @@ test('a guest alone in a workspace gets guest rows from every sync read', async 
   await put('documents', 'closed', { owner: account, visibility: 'Restricted' })
   const shown = await put('documentTemplates', 'open', {})
   await put('settings', 'one', {})
-  const guest = reads.syncRead(db, { membershipIn: async () => ({ role: 'Guest', sole: true, rightsRevision: '0' }) }, reader)
+  const guest = reads.syncRead(db, { membershipIn: async () => ({ role: 'Guest', sole: true, rightsRevision: '0', factory: false }) }, reader)
   const snapshot = (await guest.snapshot())?.value
   assert.deepEqual(snapshot?.records.map(record => record.id), ['open'])
   const page = await guest.changes('fresh', 9)

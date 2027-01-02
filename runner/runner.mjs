@@ -1,14 +1,17 @@
+import { randomUUID } from 'node:crypto'
 import { existsSync, rmSync, rmdirSync, statSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { basename, join, relative, sep } from 'node:path'
-import { createInterface } from 'node:readline'
+import { readJsonLines } from './json-lines.mjs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { buildSignInProblem, grokChanged, grokHeld, grokUnnamed, keyCheck, limitNow, signInRefused, signedInNow, unasked, watchAccounts } from './accounts.mjs'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
-import { AGENTS, agentFolderProblem, buildProblem, changedVersion, forks, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, toolsFor, versionsNow, withModels } from './agents.mjs'
+import { AGENTS, agentFolderProblem, buildProblem, canOpen, changedVersion, forks, invalidRun, localAgent, opensFor, probeAgents, questionOf, quiet, rightsOf, runProblem, takesMessages, toolsFor, versionsNow, withModels } from './agents.mjs'
 import { compareResults } from './compare.mjs'
+import { issues } from './issues.mjs'
 import { deliver, gitHubSignIn } from './deliver.mjs'
-import { madeSince, rememberCopies } from './copies.mjs'
+import { feedback } from './feedback.mjs'
+import { codexChanged, dueFor, goneOnIn, madeSince, rememberCopies } from './copies.mjs'
 import { COPY_FOLDER, copyNote, copyRepository, dropCopy, lookUp, withMarksThatFit } from './copy.mjs'
 import { CHECK_FILE, DECK_CHECK_FILE, FileChanged, REPORT_FILE, changedFiles, checkReply, forgetCheck, holds, inOrder, inside, promised, readDraft, validFolder, withResult, writeInput } from './files.mjs'
 import { endLeft } from './family.mjs'
@@ -18,32 +21,44 @@ import { isBusy } from './in-use.mjs'
 import { WALL_PROBLEMS, grokWallProblem, openGrokWall } from './grok-wall.mjs'
 import { createVisit } from './hub-guest.mjs'
 import { createHubJoin } from './hub-join.mjs'
-import { hubProblem, openHub } from './hub-job.mjs'
+import { goesThroughHub, hubProblem, openHub } from './hub-job.mjs'
 import { sendHubUsage } from './hub-usage-send.mjs'
 import { WINDOWS, killTree, startKept } from './launch.mjs'
 import { closeCodex, openCodex } from './codex-app.mjs'
+import { leftEnded } from './left-programs.mjs'
 import { createEnding, limitFields } from './limits.mjs'
 import { createProxyHost, proxiedAgent } from './proxy.mjs'
+import { LONGEST_MESSAGE, byWhatWasRead, openInput, whatWasRead } from './open-input.mjs'
 import { removeReal } from './real-files.mjs'
 import { errorLine, hiding, redact, redactAll, shownError } from './redact.mjs'
 import { reportSources } from './own-sources.mjs'
 import { forgetSources, managedFor, openSource, settingsOfPerson } from './source.mjs'
 import { createConnections } from './connection.mjs'
 import { getCommit } from './code-get.mjs'
+import { createHubRequests } from './hub-requests.mjs'
 import { watchNetwork } from './network.mjs'
 import { pollReport, unnamed } from './report.mjs'
 import { reportRepos, savedRepos } from './repos.mjs'
+import { within } from './restart.mjs'
 import { folderProblem } from './reach.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
+import { createSilence } from './silence.mjs'
+import { skillsLeftOut } from './turn-skills.mjs'
+import { changeStaysOn, hubMark, staysOnOf, watchStaysOn } from './stays-on.mjs'
 import { conversationGone, isHiddenPiece } from './stream-json.mjs'
-import { arrangedState, codexProblem, contained, sandboxProblem } from './sandbox.mjs'
+import { arrangedState, codexProblem, contained, sandboxProblem, uncontained } from './sandbox.mjs'
 import { answerText, holdsAnswer, smaller, shortened } from './smallest.mjs'
 import { tailnetOf } from './tailscale.mjs'
-import { hiddenNames, spentAt } from './tokens.mjs'
-import { WHY_NOT, promptWith } from './tools.mjs'
+import { hiddenNames, spentAt, spentOf, wholeOf } from './tokens.mjs'
+import { filesFirst } from './files-first.mjs'
+import { toolsDoor } from './tools-door.mjs'
+import { WHY_NOT, givenTools, promptWith } from './tools.mjs'
 import { invalidTest, testAttempt } from './tests.mjs'
-import { WorkError, build, canCheckAgain, checkAgain, checkAttempt, forgetOld, hasAgent, invalidJob, mayBuild, tryChecks } from './work.mjs'
+import { LEGAN, WorkError, build, canCheckAgain, checkAgain, checkAttempt, forgetOld, hasAgent, identity, invalidJob, mayBuild, openPlace, tryChecks } from './work.mjs'
+import { createLeftovers } from './leftovers.mjs'
+import { DAY_MS, tidyUnfinished } from './unfinished.mjs'
 import { ANYWHERE } from './command.mjs'
+import { clearSharedHomes, sharedCode, sharedComputerNames, sharedProblem, sharedStarter } from './shared.mjs'
 
 const ENDS = new Set(['question', 'failed', 'stopped'])
 const BATCH = 100
@@ -65,16 +80,21 @@ const asksInVietnamese = prompt => {
 }
 const checkWords = run => CHECKS[run.checkMarker][asksInVietnamese(run.prompt) ? 'vi' : 'en']
 const FACTS_MS = 500
+const DELETE_MS = 30 * 1000
 const FIRST_FACTS_MS = 3000
 const GATHER_MS = 3000
 export const KNOWN_EVERYWHERE = ['claude', 'codex']
 const UNNAMED_MS = [1, 5, 30, 60].map(minutes => minutes * 60 * 1000)
 const MOST_AT_ONCE = 3
+const CUT_OFF = new Set(['fail', 'stop', 'closed', 'leaseLost', 'revoked', 'restarted'])
 const CHAT_OVER = new Set(['settling', 'ended', 'lost'])
 const ASKS = ['fork', 'again']
 const ONLY_ANSWERS = { closed: true, chat: false, web: false, read: null, tools: null, streams: [] }
-const NOT_A_COPY = { error: 'This question names a conversation that isn’t a copy Legan made on this computer in the last 30 days, so no agent was started. Ask the chat itself again.', reason: 'not_a_copy' }
+const NOT_A_COPY = { error: 'This question names a conversation that isn’t a copy Legan made on this computer in the last 30 days, or someone went on in it since, so no agent was started. Ask the chat itself again.', reason: 'not_a_copy' }
 const NOT_COPIED = { error: 'The agent didn’t answer in the copy that Legan asked for, so Legan stopped it.', reason: 'not_a_copy' }
+const TELLS_MESSAGES = new Set(['claimed', 'preparing', 'running', 'stopping', 'uploading'])
+const WAITS_FOR_INPUT = new Set(['claimed', 'preparing'])
+const MESSAGE_ID = /^[\w-]{1,80}$/
 const READS_COPY = new Set(['preparing', 'running', 'stopping', 'uploading'])
 const JOB_TALKS = new Set(['preparing', 'running', 'uploading'])
 const JOB_ENDS = { preparing: 'fail', running: 'ended', uploading: 'uploaded' }
@@ -91,12 +111,13 @@ export function createRunner({
   home, api, commands = { claude: 'claude', codex: 'codex', grok: 'grok' }, log: print = line => console.log(line),
   killGraceMs = 3000, codexEndsMs = 8000, failedEndsMs = 5000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000], gapRetryMs = [500, 1000, 2000, 3000], wakeCheckMs = 2000, wokeAfterMs = 10000, quickAnswerMs = 1000, clock = Date.now, steady = () => performance.now(),
   probeEveryMs = 10 * 60 * 1000, probeWaitMs = 20000, modelListMs, compactBytes = 1 << 20, version, notTaken = () => null, saveDelayMs = 250, transfers = 4, checkMs = 3 * 60 * 1000, draftWaitMs = 2000, onNewest = () => {},
-  buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, networkMs, compareFetchMs, sandbox = { problem: sandboxProblem, codexProblem, contained, arrangedState }, network = tailnetOf(api.origin), managed = managedFor, hubLimits, wall = openGrokWall, wallProblem = grokWallProblem, silentMs = null, useWaitMs = 6 * 60 * 1000, grokMs,
+  buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, sweepLeftMs = 30_000, networkMs, compareFetchMs, sandbox = { problem: sandboxProblem, codexProblem, contained, arrangedState }, network = tailnetOf(api.origin), lookAtStaysOn = () => staysOnOf({ home }), managed = managedFor, hubLimits, wall = openGrokWall, wallProblem = grokWallProblem, silentMs = null, useWaitMs = 6 * 60 * 1000, grokMs,
 } = {}) {
   const log = line => print(redact(line, secrets))
   const state = home.readState()
   state.folders ??= {}
   const talkCopies = rememberCopies(state.copies, clock)
+  const silence = createSilence({ before: state.began, sleptFromMs: wakeCheckMs + wokeAfterMs, clock })
   const runs = new Map()
   const jobs = new Set()
   const saving = new Set()
@@ -105,7 +126,7 @@ export function createRunner({
   const journals = home.journals
   let agents = Array.isArray(state.agents) ? state.agents.map(agent => KNOWN_EVERYWHERE.includes(agent.id) ? agent : { ...agent, held: true }) : null
   const shut = async agent => AGENTS[agent].wall ? wallProblem() : null
-  const accounts = watchAccounts({ commands, home, me: api.me, log, clock, onChange: () => refreshPoll(), onKey: () => hideKeys(), open: agent => isKnown({ agent }), shut, ...(grokMs && { grokMs }) })
+  const accounts = watchAccounts({ commands, home, me: api.me, log, clock, onChange: () => refreshPoll(), onKey: () => hideKeys(), open: agent => isKnown({ agent }), shut, versionOf: agent => agents?.find(({ id }) => id === agent)?.version, ...(grokMs && { grokMs }) })
   const gathering = { open: false, turn: 0 }
   const copies = new Map()
   const fetched = new Map()
@@ -117,34 +138,44 @@ export function createRunner({
   const hub = createHubJoin({ home, api, network, version, log, lookMs: wakeCheckMs, onChange: () => refreshPoll(), onRevoked: () => revoke() })
   const around = watchNetwork({ home, network, open: () => sourcesOpen, tell: api.checked, everyMs: networkMs })
   const connections = createConnections({ home, network, api })
+  const stays = watchStaysOn({ look: lookAtStaysOn, onChange: () => refreshPoll(), open: async () => (await api.me())?.hub === true, hub: () => hubMark(home) })
+  const hubRequests = createHubRequests({ home, network, api, log, signal: lifetime.signal, onNetwork: async () => { await around.again(); refreshPoll() }, change: action => changeStaysOn(action, { look: lookAtStaysOn }) })
   let visit = null
   let gitHub = null
   let probing = null
   let lookedAt = null
   let repos
   let { blocked } = state
+  let computerMode = state.sharedComputer ? 'shared' : 'personal'
+  let computerNames
   const secrets = home.secrets()
   const shownWords = words => shownError(words, { secrets, home: home.home })
   const hide = found => { for (const secret of found) if (!secrets.includes(secret)) secrets.push(secret) }
   const hideKeys = (say = () => {}) => { try { home.readSources() } catch (error) { say(error.message) } hide(home.secrets()) }
   hideKeys(log)
+  const newSender = () => ({ process: randomUUID(), number: 0 })
+  let sender = newSender()
   let polling = null
   let sourcesOpen = false
   let knownThere = new Set(KNOWN_EVERYWHERE)
   const unnamedAgents = { times: 0, until: -Infinity, atOnce: 0 }
   let wellSince = null
   const { promise: done, resolve: finished, reject: failed } = Promise.withResolvers()
+  const closing = Promise.withResolvers()
+  lifetime.signal.addEventListener('abort', closing.resolve, { once: true })
+  const leftovers = createLeftovers({ home, api, openPlace, signal: lifetime.signal, log })
 
   let saveTimer = null
 
   const line = record => JSON.stringify(record) + '\n'
-  const metaOf = r => ({ id: r.id, leaseToken: r.leaseToken, folder: r.folder, agent: r.agent, state: r.state, seq: r.seq, ...(r.chat && { chat: true }), ...(r.pid && { pid: r.pid, command: r.command }), ...(r.kept && { kept: r.kept }), ...(r.names && { names: r.names }) })
+  const withHiddenNames = ({ tokens, ...rest }) => ({ ...rest, ...(tokens && { tokens: hiddenNames(tokens, secrets) }) })
+  const metaOf = r => ({ id: r.id, leaseToken: r.leaseToken, folder: r.folder, agent: r.agent, state: r.state, seq: r.seq, ...(r.chat && { chat: true }), ...(r.pid && { pid: r.pid, command: r.command }), ...(r.kept && { kept: r.kept }), ...(r.names && { names: r.names }), ...(r.messages?.size && { messages: [...r.messages], opening: r.opening, sessionId: r.sessionId, ...(r.spent && { spent: withHiddenNames(r.spent) }) }) })
 
   let snapshotted = null
 
   function snapshot() {
     const made = talkCopies.saved()
-    const next = { folders: state.folders, ...(made && { copies: made }), ...(agents && { agents }), ...(blocked !== undefined && { blocked }) }
+    const next = { began: silence.began, folders: state.folders, ...(made && { copies: made }), ...(agents && { agents }), ...(blocked !== undefined && { blocked }), ...(state.sharedComputer && { sharedComputer: true }) }
     const text = JSON.stringify(next)
     if (text === snapshotted) return
     home.writeState(next)
@@ -191,6 +222,7 @@ export function createRunner({
     if (!next) return false
     if (input.type !== 'acked') log(`run ${run.id}: ${run.state} → ${next.state}`)
     if (run.state === 'running') sendRest(run)
+    if (CUT_OFF.has(input.type) || input.event?.type === 'failed') accounts.lookAnew(run.agent)
     run.state = next.state
     if (run.early && run.state !== 'uploading') run.work.abort()
     for (const effect of next.effects) {
@@ -205,9 +237,10 @@ export function createRunner({
     if (run.state === 'lost' && exited(run.child)) saving.add(run)
     if (run.copying && !saving.has(run) && !READS_COPY.has(run.state)) removeCopy(run)
     if (run.state === 'ended' || run.state === 'lost') {
+      run.settled?.resolve()
       clearInterval(run.beat)
       runs.delete(run.id)
-      if (secrets.includes(run.toolsKey)) secrets.splice(secrets.indexOf(run.toolsKey), 1)
+      for (const key of run.toolsKeys ?? []) if (secrets.includes(key)) secrets.splice(secrets.indexOf(key), 1)
       if (run.gone) polling?.cut.abort()
     }
     if (run.chat && CHAT_OVER.has(run.state)) removeChatFolder(run)
@@ -215,6 +248,60 @@ export function createRunner({
     snapshot()
     send(run)
     return true
+  }
+
+  function tellMessage(run, id, state) {
+    if (!TELLS_MESSAGES.has(run.state)) return
+    run.messages.set(id, { ...run.messages.get(id), state })
+    if (!run.isUnheard) queue(run, { type: 'message', id, state })
+    save(run, true)
+    send(run)
+  }
+
+  function say(run, id, text) {
+    run.messages.set(id, { state: 'taken' })
+    tellMessage(run, id, run.input.say({ id, text }))
+  }
+
+  function wrote(run, uuid, id) {
+    if (id) run.messages.set(id, { ...run.messages.get(id), uuid })
+    else run.opening = uuid
+    save(run, true)
+  }
+
+  function answered(run) {
+    for (const [id, message] of run.messages) if (message.state === 'read') run.messages.set(id, { ...message, isProven: true })
+  }
+
+  async function learnRead(run) {
+    if (!run.messages?.size) return
+    for (const [id, message] of await whatWasRead({ messages: [...run.messages], opening: run.opening, sessionId: run.sessionId, kept: AGENTS[run.agent].open.kept })) run.messages.set(id, message)
+  }
+
+  function withoutMessages(run) {
+    run.isUnheard = true
+    run.pending = run.pending.map(event => event.type === 'message' ? { seq: event.seq, type: 'stepDone', id: 'message', ok: true } : event)
+    if (run.input?.disable) run.input.disable()
+    else run.input?.close()
+    compact(run)
+    log(`run ${run.id}: this server doesn’t take messages for work that goes on, so the agent gets no more of them.`)
+  }
+
+  function heardMessage({ type, runId, message: id, text }) {
+    const run = runs.get(runId)
+    if (!run?.opens || typeof id !== 'string' || !MESSAGE_ID.test(id)) return
+    if (type === 'unsay') {
+      if (run.toSay.has(id) && AGENTS[run.agent].open.messagesStay) tellMessage(run, id, 'taken')
+      else if (run.toSay.delete(id)) tellMessage(run, id, 'back')
+      else run.input?.unsay(id)
+      return
+    }
+    if (typeof text !== 'string' || !text.trim() || run.heardOf.has(id)) return
+    run.heardOf.add(id)
+    if (text.length > LONGEST_MESSAGE) tellMessage(run, id, 'late')
+    else if (run.input && run.state === 'running') say(run, id, text)
+    else if (WAITS_FOR_INPUT.has(run.state)) run.toSay.set(id, text)
+    else tellMessage(run, id, 'late')
   }
 
   function heardStop(run) {
@@ -245,7 +332,8 @@ export function createRunner({
 
   function queue(run, event) {
     run.seq += 1
-    const { tokens, ...sent } = { ...event, ...(ENDS.has(event.type) && run.spent) }
+    const { tokens, ...sent } = { ...event, ...(ENDS.has(event.type) && run.spent), ...(ENDINGS.has(event.type) && run.messages?.size && { messages: byWhatWasRead(run.messages) }) }
+    if (typeof sent.error === 'string' && sharedStarter(run.job)) sent.error = redact(sent.error, computerNames ??= sharedComputerNames())
     run.pending.push(fitting(run, withMarksThatFit({ seq: run.seq, ...redactAll(sent, secrets), ...(isHiddenPiece(event) && { text: event.text }), ...(tokens && { tokens: hiddenNames(tokens, secrets) }) })))
   }
 
@@ -302,10 +390,14 @@ export function createRunner({
         if ((batch.at(-1)?.seq ?? 0) > run.savedSeq) save(run)
         let answer
         try {
-          answer = await api.events(run.id, run.leaseToken, batch, batch.length ? {} : { timeout: beatTimeoutMs })
+          answer = await api.events(run.id, run.leaseToken, batch, { line: run.line, ...(!batch.length && { timeout: beatTimeoutMs }) })
         } catch (error) {
           const refused = batch.length > 0 && refusesEvents(error)
           if (refused || (error instanceof Unreachable && (batch.length || run.pending.length || !run.confirmed))) {
+            if (refused && REFUSALS.has(error.status) && batch.some(({ type }) => type === 'message')) {
+              withoutMessages(run)
+              continue
+            }
             if (tries.attempt === 0) log(`run ${run.id}: couldn't send events (${error.message}). Trying again.`)
             Object.assign(tries, { refused: !refused ? 0 : alone ? tries.refused : tries.refused + 1, between: refused && alone && tries.well && counts(run, batch[0], error), well: false })
             await pause(retryMs[Math.min(tries.attempt++, retryMs.length - 1)])
@@ -356,6 +448,7 @@ export function createRunner({
   function shrink(run) {
     const [event, ...rest] = run.pending
     if (!event) return
+    if (event.type === 'message') return withoutMessages(run)
     const place = home.unsent.place(run.id)
     const small = smaller(event, { computer: computerName(), place, job: !!run.job })
     if (!small) return log(`run ${run.id}: the server refuses event ${event.seq} (${event.type}) also in its smallest form. Trying on.`)
@@ -414,21 +507,23 @@ export function createRunner({
     }
     const run = {
       id: spec.id, leaseToken: spec.leaseToken, folder: spec.folder, agent: spec.agent, model: spec.model ?? null,
-      prompt: spec.prompt, resumeSessionId: spec.resumeSessionId ?? null, inputs: Array.isArray(spec.inputs) ? spec.inputs : [], streams: Array.isArray(spec.streams) ? spec.streams : [], tools: spec.tools ?? null, source: spec.source ?? null, hub: spec.hub ?? null, closed: spec.closed === true, read: spec.closed === true && typeof spec.read?.repository === 'string' ? spec.read.repository : null, signIn: spec.source || spec.hub ? null : spec.signIn ?? null, ...rightsOf(spec), ...(spec.mode === 'outside' && { outside: true, allowed: told?.find(({ id }) => id === spec.agent)?.version ?? null }), ask: spec.ask ?? null, ...(spec.ask != null && ONLY_ANSWERS),
-      job: spec.work ?? null, state: 'claimed', seq: 0, pending: [], sent: {}, work: new AbortController(), after: held && Promise.all([held.after, held.working, exited(held.child)]),
-      savedSeq: 0, acked: 0, savedAck: 0, compactAt: compactBytes, confirmed: false, heard: Promise.withResolvers(),
+      prompt: spec.prompt, resumeSessionId: spec.resumeSessionId ?? null, inputs: Array.isArray(spec.inputs) ? spec.inputs : [], streams: Array.isArray(spec.streams) ? spec.streams : [], tools: spec.tools ?? null, source: spec.source ?? null, hub: spec.hub ?? null, closed: spec.closed === true, read: spec.closed === true && typeof spec.read?.repository === 'string' ? spec.read.repository : null, signIn: spec.source || spec.hub ? null : spec.signIn ?? null, ...rightsOf(spec), ...(spec.mode === 'outside' && { outside: true, allowed: told?.find(({ id }) => id === spec.agent)?.version ?? null }), ask: spec.ask ?? null, noSkills: skillsLeftOut(spec), ...(spec.ask != null && ONLY_ANSWERS), opens: opensFor(spec), input: null, toSay: new Map(), heardOf: new Set(), messages: new Map(),
+      job: spec.work ?? null, checkFactoryAccess: spec.checkFactoryAccess === true, state: 'claimed', seq: 0, pending: [], sent: {}, work: new AbortController(), after: held && Promise.all([held.after, held.working, exited(held.child)]),
+      savedSeq: 0, acked: 0, savedAck: 0, compactAt: compactBytes, confirmed: false, heard: Promise.withResolvers(), line: api.takeLine(),
     }
     run.work.signal.addEventListener('abort', run.heard.resolve, { once: true })
     runs.set(run.id, run)
     log(`run ${run.id}: claimed ${run.job ? `to ${run.job.action} ${run.job.key ?? run.job.repository}` : `for ${AGENTS[run.agent]?.name ?? run.agent} in tasks/${run.folder}`}`)
     watch(run)
     void flush(run, true)
+    const shared = sharedRefusal(run)
+    if (shared) return dispatch(run, { type: 'fail', ...shared })
     if (!validFolder(run.folder)) return dispatch(run, { type: 'fail', error: 'The run names a folder the runner cannot use.' })
     run.cwd = join(home.tasks, run.folder)
     const problem = hubProblem(run) ?? askProblem(run) ?? (run.job ? jobProblem(run) : invalidRun(run, secrets))
     if (problem) return dispatch(run, { type: 'fail', error: problem })
     if (run.ask === 'again' && !talkCopies.has(run.agent, run.resumeSessionId)) return dispatch(run, { type: 'fail', ...NOT_A_COPY })
-    if (run.hub && run.agent !== 'claude') return dispatch(run, { type: 'fail', error: `Legan can’t use ${AGENTS[run.agent].name} through a hub yet. Choose Claude Code, then start it again.`, reason: 'source_unsupported' })
+    if (run.hub && !goesThroughHub(run.agent)) return dispatch(run, { type: 'fail', error: `Legan can’t use ${AGENTS[run.agent].name} through a hub yet. Choose Claude Code or Codex, then start it again.`, reason: 'source_unsupported' })
     const waiting = [...saving].filter(r => (!run.ask && !r.ask && r.folder === run.folder) || (run.resumeSessionId && talksOf(r).includes(run.resumeSessionId)))
     if (waiting.length) run.after = Promise.all([run.after, ...waiting.map(r => r.over)])
     const busy = [...runs.values()].some(r => r !== run && inTheWay(run, r) && UNSETTLED.has(r.state) && r.state !== 'settling')
@@ -449,8 +544,13 @@ export function createRunner({
 
   const needsAgentHere = ({ job }) => !job || (hasAgent(job) && !job.proxy?.address)
 
+  function sharedRefusal(run, unavailable = false) {
+    const source = computerMode === 'shared' && run.source ? home.readSources()[run.source] : null
+    return sharedProblem(run, { mode: computerMode, blocked: unavailable, source, version: agents?.find(one => one.id === run.agent)?.version })
+  }
+
   function jobProblem(run) {
-    if (run.job.action === 'deliver') return null
+    if (run.job.action === 'deliver' || run.job.action === 'issues' || run.job.action === 'feedback') return invalidJob(run.job)
     if (run.job.action === 'checks' || run.job.action === 'compare') return invalidJob(run.job)
     if (!hasAgent(run.job)) return 'This computer’s Legan runner is too old for this work. It updates itself when it is idle, so try again later.'
     if (run.agent === 'grok') return 'Legan can’t build with Grok Build yet. Choose Claude Code or Codex, then start it again.'
@@ -486,7 +586,7 @@ export function createRunner({
     if (!agents.some(a => a.id === run.agent)) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is not installed on this computer.`, reason: 'agent_missing' })
     const { wall } = AGENTS[run.agent]
     if (wall && !askedWall && agents.some(a => a.id === run.agent && WALL_PROBLEMS.includes(a.problem))) return void failWithoutWall(run)
-    if (!wall && agents.some(a => a.id === run.agent && (a.problem === 'sandbox' || (run.source && a.noSandbox)))) return void failWithoutSandbox(run)
+    if (!wall && agents.some(a => a.id === run.agent && (a.problem === 'sandbox' || ((run.source || run.hub) && a.noSandbox)))) return void failWithoutSandbox(run)
     if (run.ask && agents.some(a => a.id === run.agent && !forks(a))) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} on this computer can’t answer from a copy of a chat. Update it there, then try again.`, reason: 'agent_outdated' })
     if (!run.source && !run.hub && agents.some(a => a.id === run.agent && a.problem === 'signed_out')) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is signed out on this computer. Sign in to it there, then try again.`, reason: 'agent_signed_out' })
     if (run.job && !run.source && !run.hub && agents.some(a => a.id === run.agent && a.ownProvider === null)) {
@@ -526,16 +626,34 @@ export function createRunner({
     run.working = working.then(event => jobEnded(run, event), error => jobFailed(run, error)).finally(() => jobs.delete(run))
   }
 
+  function factoryAccess(run) {
+    const shared = sharedStarter(run.job)
+    if (!run.checkFactoryAccess && !shared) return undefined
+    return async () => {
+      const allowed = await retrying(run, () => api.factoryAccess(run.id, run.leaseToken, run.work.signal))
+      if (shared && allowed?.allowed !== true) throw new WorkError('factory_access_lost', 'Legan can’t confirm access to this work on the shared computer.')
+      return allowed
+    }
+  }
+
   async function deliverJob(run) {
+    const starter = sharedStarter(run.job)
+    if (starter) {
+      const { pullRequest, onto, head, acceptedHead } = run.job
+      sharedCode(home, starter, run.job.repository).require(pullRequest && !onto ? acceptedHead ?? head : head)
+      await factoryAccess(run)()
+    }
     dispatch(run, { type: 'spawned' })
     let steps = 0
     let open = null
     const finish = ok => { if (open) emit(run, { type: 'stepDone', ...open, ok }) }
-    const event = await deliver(run.job, {
+    const ask = run.job.action === 'issues' ? issues : run.job.action === 'feedback' ? feedback : deliver
+    const event = await ask(run.job, {
       repo: home.readRepos().find(repo => repo.key === run.job.repository) ?? null, commands, secrets, signal: run.work.signal, log: line => log(`run ${run.id}: ${line}`),
+      checkAccess: factoryAccess(run),
       onStep(label) {
         finish(true)
-        open = { id: `deliver-${++steps}`, tool: 'Legan', label, detail: '' }
+        open = { id: `${run.job.action}-${++steps}`, tool: 'Legan', label, detail: '' }
         emit(run, { type: 'step', ...open })
       },
     })
@@ -556,7 +674,7 @@ export function createRunner({
     const known = home.readSources()
     if (!Object.hasOwn(known, run.source)) throw Object.assign(new Error('This AI address is no longer on this computer. Add it again there, or send the job to another account.'), { reason: 'source_missing' })
     if ((known[run.source].agent ?? 'claude') !== run.agent) throw Object.assign(new Error('Legan can’t use this AI address for this work.'), { reason: 'source_unsupported' })
-    const source = openSource(known[run.source], { sources: home.sources, agent: run.agent, loads })
+    const source = openSource(known[run.source], { sources: home.sources, agent: run.agent, loads, home })
     hide(source.secrets)
     return source
   }
@@ -578,6 +696,7 @@ export function createRunner({
   }
 
   async function signInProblem(run) {
+    if (sharedStarter(run.job)) return null
     const { agent, signIn, source, hub, work } = run
     await undoubted(run)
     return await accounts.problem(agent, signIn, work.signal) ?? (agent === 'claude' && !source && !hub ? buildSignInProblem({ command: commands[agent], home, sent: signIn }) : null)
@@ -585,7 +704,8 @@ export function createRunner({
 
   function agentFor(run, source) {
     const { agent, job } = run
-    const start = options => localAgent({ commands, sandboxed: !blocked && job.action === 'build', killGraceMs, source, refusalIn: keyCheck(run), onKept: keptBy(run) })(options)
+    const starter = sharedStarter(job)
+    const start = options => localAgent({ commands, sandboxed: !blocked && job.action === 'build', killGraceMs, source, refusalIn: keyCheck(run), onKept: keptBy(run), ...(starter && { shared: { home, starter } }) })(options)
     const runLocal = async options => {
       const problem = await signInProblem(run)
       if (problem) throw Object.assign(new Error(problem.error), { reason: problem.reason })
@@ -595,7 +715,7 @@ export function createRunner({
     if (!job.proxy) return { runAgent: run.near?.during(runLocal) ?? runLocal, limited, onLimits: source ? undefined : accounts.hears(agent), agentEnded: error => agentEnded(run, error, source) }
     return {
       onLimits: needsAgentHere(run) ? accounts.hears(agent) : undefined,
-      runAgent: proxiedAgent({ api, proxy: job.proxy, signedIn, runLocal, ...network }),
+      runAgent: proxiedAgent({ api, proxy: job.proxy, signedIn, runLocal, onAway: job.action === 'build' ? files => leftovers.away(run.id, files) : undefined, ...network }),
       limited,
       agentEnded: needsAgentHere(run) ? error => accounts.ended(agent, error) : error => signInRefused(agent, error)
         ? { error: `The ${AGENTS[agent].name} sign-in on the computer with the account has expired. To sign in again, run this on that computer: ${ANYWHERE} account login ${agent}`, reason: 'account_expired' }
@@ -604,7 +724,12 @@ export function createRunner({
   }
 
   async function work(run) {
-    if (run.job.action === 'deliver') return deliverJob(run)
+    if (computerMode === 'shared') {
+      const problem = sharedRefusal(run, await sandbox.problem())
+      if (problem) throw new WorkError(problem.reason, problem.error)
+      await factoryAccess(run)()
+    }
+    if (run.job.action === 'deliver' || run.job.action === 'feedback' || run.job.action === 'issues') return deliverJob(run)
     if (run.job.action === 'compare') return compareJob(run)
     blocked = await sandbox.problem()
     if (run.job.action === 'checks') {
@@ -615,13 +740,23 @@ export function createRunner({
     const refusal = needsAgentHere(run) && (buildProblem({ agent, version: agents.find(a => a.id === agent)?.version, commands: !blocked, notArranged: blocked && sandbox.arrangedState?.()?.problem === blocked ? blocked : null }) ?? await signInProblem(run))
     if (refusal) throw Object.assign(new Error(refusal.error), { reason: refusal.reason })
     const source = await sourceOf(run)
+    if (job.order) leftovers.instead(job.order)
     const does = job.action === 'test' ? testAttempt : build
     return does(job, {
       ...buildContext(run), agent, model: modelOf(run), prompt, limitMs: buildMs, ...agentFor(run, source),
-      onAgent: () => dispatch(run, { type: 'spawned' }), onDone: () => dispatch(run, { type: 'finished' }),
+      onAgent(facts) {
+        if (facts) leftovers.begin(run, facts.dir, { repository: job.repository, key: job.key, attempt: job.attempt, title: job.title, resolve: job.onto?.resolve, base: facts.base, start: facts.start, branch: facts.branch, order: job.order, apart: !!job.proxy?.address, ...(job.shared && { shared: job.shared }) })
+        dispatch(run, { type: 'spawned' })
+      },
+      onEnded(over) {
+        run.settled = Promise.withResolvers()
+        if (!runs.has(run.id)) run.settled.resolve()
+        void leftovers.take({ id: run.id, ended: Promise.race([run.settled.promise, closing.promise]), contextOf: leftContext, ...over })
+      },
+      onDone: () => dispatch(run, { type: 'finished' }),
       onSpent: event => { run.spent = spentAt(event) },
       saved: event => delivered(run, event),
-      onBuilt: built => { run.built = redactAll(built, secrets); save(run) },
+      onBuilt: built => { run.built = redactAll(built, secrets); leftovers.saved(run.id, built.head); save(run) },
     }).finally(() => source?.close())
   }
 
@@ -634,10 +769,12 @@ export function createRunner({
 
   function buildContext(run) {
     const repos = home.readRepos()
+    const starter = sharedStarter(run.job)
     return {
-      id: run.id, home, version, blocked, secrets, signal: run.work.signal, checkMs: buildCheckMs, compareFetchMs, contained: sandbox.contained,
-      repos, repo: repos.find(repo => repo.key === run.job.repository), codex: commands.codex,
-      onKept: keptBy(run), sandboxProblem: () => sandbox.problem(),
+      id: run.id, home, version, blocked, secrets, signal: run.work.signal, checkMs: buildCheckMs, compareFetchMs, contained: starter ? (command, options) => contained(command, { ...options, shared: true }) : sandbox.contained,
+      repos, repo: repos.find(repo => repo.key === run.job.repository), commands, codex: commands.codex,
+      ...(starter && { shared: starter, sharedCode: sharedCode(home, starter, run.job.repository), sharedProgram: commands[run.agent] }),
+      checkAccess: factoryAccess(run), onKept: keptBy(run), sandboxProblem: () => sandbox.problem(),
       emit: event => emit(run, event), log: line => log(`run ${run.id}: ${line}`),
       askCode: () => retrying(run, () => api.codeFor(run.id, run.leaseToken, run.work.signal)), getCode: options => getCommit({ api, ...network, ...options }),
       send: (path, full) => retrying(run, () => sendFile(run, { path, full })),
@@ -647,16 +784,34 @@ export function createRunner({
   async function finishBuilt(run, left = 0) {
     run.spent = spentAt({ ...run.built, type: 'done' })
     blocked = await sandbox.problem()
+    if (state.sharedComputer || sharedStarter(run.job)) {
+      const starter = sharedStarter(run.job)
+      if (computerMode !== 'shared' || !starter || blocked) throw new WorkError('shared_sandbox', 'Legan can’t safely restart the checks on this shared computer.')
+      await factoryAccess(run)()
+    }
     return checkAgain(run.built, { ...buildContext(run), left })
   }
 
+  async function leftContext({ repository, shared }) {
+    const repo = home.readRepos().find(({ key }) => key === repository)
+    if (shared) {
+      const starter = sharedStarter({ shared })
+      if (!starter || computerMode !== 'shared' || await sandbox.problem()) return { repo: null }
+      return { repo, contain: (command, options) => contained(command, { ...options, shared: true }), secrets, identity: LEGAN, code: sharedCode(home, starter, repository) }
+    }
+    return { repo, contain: await sandbox.problem() ? uncontained : sandbox.contained, secrets, identity: repo && await identity(repo) }
+  }
+
+  const sweepLeft = () => leftovers.sweep({ active: id => runs.has(id), contextOf: leftContext })
+
   function busy() {
     const working = [...runs.values()].filter(run => run.state !== 'settling')
-    return [...new Set([...working, ...jobs, ...saving])].map(run => `${run.id} (${runs.has(run.id) ? run.state : 'ending'})`).concat(host.doing())
+    return [...new Set([...working, ...jobs, ...saving])].map(run => `${run.id} (${runs.has(run.id) ? run.state : 'ending'})`).concat(leftovers.doing().filter(([id]) => !runs.has(id)).map(([id, does]) => `${id} (${does})`), host.doing(), hubRequests.working().length ? 'a change of the hub that was asked for in Legan' : [], hubRequests.signingIn() ? 'a sign-in to Tailscale that was asked for in Legan' : [])
   }
 
   function jobEnded(run, event) {
     if (lifetime.signal.aborted) return
+    if (event.type === 'done') leftovers.forget(run.id)
     if (run.state === 'stopping') return dispatch(run, { type: 'closed' })
     if (JOB_ENDS[run.state]) dispatch(run, { type: JOB_ENDS[run.state], event, error: event.error, reason: event.reason })
   }
@@ -758,7 +913,7 @@ export function createRunner({
   }
 
   function goOn(run, before) {
-    log(`run ${run.id}: ${AGENTS[run.agent].name} is started again, because its sign-in ran out or was refused.`)
+    if (!before.fallback) log(`run ${run.id}: ${AGENTS[run.agent].name} is started again, because its sign-in ran out or was refused.`)
     run.goneOn = true
     run.stop = () => queueMicrotask(() => {
       run.work.abort()
@@ -770,7 +925,7 @@ export function createRunner({
   }
 
   async function spawnAgent(run, before = null) {
-    const { name, args, promptOf = text => text, parser, defaultModel, stopSignal, envOf, reachOf, settles, endsAfterFailure, unheld, goesOn, useOf, shutOut, saidAtLast, usualModel, silentMs: mostSilentMs } = AGENTS[run.agent]
+    const { name, args, promptOf = text => text, parser, defaultModel, stopSignal, envOf, reachOf, settles, endsAfterFailure, unheld, goesOn, useOf, shutOut, saidAtLast, usualModel, silentMs: mostSilentMs, open } = AGENTS[run.agent]
     const going = () => before ? run.state === 'running' && !lifetime.signal.aborted : preparing(run)
     const again = before?.heard ? before : null
     const sessionId = again ? before.sessionId : run.resumeSessionId
@@ -780,22 +935,29 @@ export function createRunner({
     let usual = null
     let reach
     let kept
+    const door = openDoor(run)
     try {
       const { problem, kept: found } = await run.checked
       kept = found
       if (lifetime.signal.aborted) return
-      if (problem && before) return going() && dispatch(run, { type: 'fail', ...(problem.reason === 'agent_missing' ? problem : problem.reason === 'account_signed_out' ? { ...before.refused ? goesOn.refusal : goesOn.failure, reason: problem.reason } : grokChanged({ mark: problem.reason === 'account_changed' })) })
+      if (problem && before && !before.fallback) return going() && dispatch(run, { type: 'fail', ...(problem.reason === 'agent_missing' ? problem : problem.reason === 'account_signed_out' ? { ...before.refused ? goesOn.refusal : goesOn.failure, reason: problem.reason } : grokChanged({ mark: problem.reason === 'account_changed' })) })
       if (problem) return going() && dispatch(run, { type: 'fail', ...problem })
+      if (run.ask === 'again' && await goneOnIn(run.agent, sessionId, talkCopies.at(run.agent, sessionId))) {
+        talkCopies.forget(run.agent, sessionId)
+        snapshot()
+        return going() && dispatch(run, { type: 'fail', ...NOT_A_COPY })
+      }
       if (!elsewhere) usual = usualModel?.(commands[run.agent]) ?? null
       if (usualModel && elsewhere && !modelOf(run)) return going() && dispatch(run, { type: 'fail', error: `${name} needs the name of a model for this AI address, so the work didn’t start. Choose a model, then try again.`, reason: 'model' })
-      reach = await reachOf({ ...(before && { newSession: before.sessionId }), command: commands[run.agent], cwd: run.cwd, sessionId, prompt: run.prompt + copyNote(run.seen), model: modelOf(run) ?? usual, web: run.web, closed: run.closed, chat: run.chat, fork, signal: run.work.signal })
+      reach = await reachOf({ ...(before && { newSession: before.sessionId }), command: commands[run.agent], cwd: run.cwd, sessionId, prompt: run.prompt + copyNote(run.seen), model: modelOf(run) ?? usual, web: run.web, closed: run.closed, chat: run.chat, fork, given: door && { ...givenTools(run), answers: door.answers }, noSkills: run.noSkills, signal: run.work.signal })
+      if (reach.missedSkills) log(`run ${run.id}: not every folder with ${name} skills could be read (${reach.missedSkills}). The skills that the request names are off.`)
     } catch (error) {
       return going() && dispatch(run, { type: 'fail', ...(error.reason ? { error: error.message, reason: error.reason } : { error: `Couldn't start ${name}: ${shownWords(error.message)}` }) })
-    }
+    } finally { if (!reach) door?.close() }
     const { temp } = reach
-    const found = toolsFor(run, api.origin, reach)
+    const found = toolsFor(run, door, reach)
     const tools = found?.off ? null : found
-    if (found?.key) hide([run.toolsKey = found.key])
+    if (tools) door.ask()
     if (found?.off) log(`run ${run.id}: ${name} works without the tools of Legan, because ${WHY_NOT[found.off]}.`)
     let source = null
     let outer = null
@@ -804,6 +966,7 @@ export function createRunner({
     let hearEnded = () => {}
     const drop = () => {
       unwatch()
+      door?.close()
       source?.close()
       outer?.close()
       if (reach.close) return reach.close()
@@ -832,19 +995,28 @@ export function createRunner({
     }
     const model = modelOf(run) ?? usual ?? defaultModel
     let launched
+    let profile
     const began = Promise.withResolvers()
     const since = clock()
     const last = goesOn && !run.chat && !run.ask ? goesOn.lastAsked(reach.env?.GROK_HOME, sessionId) : null
     try {
-      const given = args({ model, sessionId, windowsSandbox, tools, closed: run.closed, chat: run.chat, web: run.web, source, fork, ...reach })
+      if (tools?.opens) await door.open(tools.opens)
+      if (!going()) return drop()
+      if (run.opens && !await canOpen(run, commands[run.agent], reach, agents.find(a => a.id === run.agent))) {
+        run.opens = false
+        run.toSay.clear()
+      }
+      if (!going()) return drop()
+      const given = [...args({ opens: run.opens, model, sessionId, windowsSandbox, tools, closed: run.closed, chat: run.chat, web: run.web, source, fork, ...reach }), ...(run.opens ? open.args : [])]
+      if (run.opens) profile = open.profileOf?.(given)
       const env = { ...(source ? source.env(reach.env ?? process.env) : reach.env ?? process.env), ...envOf?.(), ...tools?.env, ...(temp && { TMPDIR: temp, ...(WINDOWS && { TEMP: temp, TMP: temp }) }) }
       if (reach.place) {
         if (source) throw Object.assign(new Error('Legan can’t use this AI address for this work.'), { reason: 'source_unsupported' })
-        outer = await wall({ args: given, env, ...reach.place, onSignInEnded() { ended = true; hearEnded() } })
+        outer = await wall({ args: given, env, ...reach.place, ...(tools && { tools: door }), onSignInEnded() { ended = true; hearEnded() } })
         if (!going()) return drop()
       }
       const start = outer?.start ?? { file: commands[run.agent], args: given, cwd: run.cwd, env }
-      launched = startKept(start.file, start.args, { cwd: start.cwd, stopSignal: stopSignal ?? 'SIGTERM', graceMs: killGraceMs, onKept(record) { source?.usedBy(record.child.pid); keptBy(run)(record); began.resolve() }, env: start.env, ...(reach.clears && { clears: reach.clears }), ...(useOf && !source && { use: useOf('run', useWaitMs) }) })
+      launched = startKept(start.file, start.args, { cwd: start.cwd, stopSignal: stopSignal ?? 'SIGTERM', graceMs: killGraceMs, onKept(record) { source?.usedBy(record.child.pid); door?.usedBy(record.child.pid); keptBy(run)(record); began.resolve() }, env: start.env, ...(reach.clears && { clears: reach.clears }), ...(useOf && !source && { use: useOf('run', useWaitMs) }) })
     } catch (error) {
       void drop()
       return dispatch(run, { type: 'fail', ...(error.reason ? { error: error.message, reason: error.reason } : { error: `Couldn't start ${name}: ${shownWords(error.message)}` }) })
@@ -870,7 +1042,7 @@ export function createRunner({
     else dispatch(run, { type: 'spawned' })
     const parse = parser({ cwd: run.cwd, streams: run.streams, model, secrets, sessionId: fork ? reach.newSession : sessionId ?? reach.newSession, source: !!source, ...(before && { before }) })
     run.rest = parse.rest
-    const named = event => event.type === 'started' ? { ...event, ...(!event.model && model && { model }), ...(run.seen && { read: run.seen }), ...(found?.off && { toolsOff: found.off }) } : event
+    const named = event => event.type === 'started' ? { ...event, ...(!event.model && model && { model }), ...(run.seen && { read: run.seen }), ...(run.opens && { opens: true }), ...(found?.off && { toolsOff: found.off }) } : event
     const isTheCopy = id => fork && !reach.newSession ? madeSince(id, since) : id === (fork ? reach.newSession : sessionId)
     const ending = createEnding(source ? undefined : accounts.hears(run.agent))
     let stderr = ''
@@ -879,6 +1051,9 @@ export function createRunner({
     let held = null
     let cut = null
     let silent = 0
+    let halfway = null
+    const results = []
+    let isNamed = false
     const quietMs = mostSilentMs && (silentMs ?? mostSilentMs)
     const everyMs = quietMs / 60
     let looked = performance.now()
@@ -921,10 +1096,56 @@ export function createRunner({
     }
     hearEnded = signInEnded
     if (ended) signInEnded()
+    function took(event) {
+      if (results.length) Object.assign(event, wholeOf(event === halfway ? results : [...results, event]))
+      if (!ending.take(event)) return false
+      const { outcome } = ending
+      if (event === outcome) {
+        run.spent = spentAt(event)
+        if (event.type === 'done') account.hold()
+        if (endsAfterFailure && event.type === 'failed') lingering = setTimeout(kill, failedEndsMs, run)
+        if (run.state === 'stopping' && run.agent === 'claude' && !WINDOWS && !run.checking && !run.messages.size) {
+          saving.add(run)
+          run.work.abort()
+          dispatch(run, { type: 'closed' })
+        }
+      }
+      if (outcome?.type === 'done' && !run.overdue) clearTimeout(run.checkTimer)
+      if (outcome?.type === 'done' && !questionOf(outcome.text) && run.agent === 'claude' && !run.ask && run.state === 'running') run.early ??= uploadEarly(run)
+      return true
+    }
+    function goesOnAfter(event) {
+      if (event.type === 'done') answered(run)
+      if (!run.input || run.state !== 'running' || (event.type !== 'done' && event.type !== 'failed') || run.input.ended() === 'over') return false
+      if (event.type === 'failed' || questionOf(event.text)) {
+        kill(run)
+        return false
+      }
+      halfway = event
+      results.push(event)
+      run.spent = spentOf(wholeOf(results))
+      save(run, true)
+      return true
+    }
+    if (run.opens) {
+      run.input = (open.create ?? openInput)({
+        cwd: reach.task ?? run.cwd, model, sessionId, version, profile, readOnly: run.closed, source: source?.codexRoute,
+        onTimeout: () => kill(run), onFallback: () => stop(),
+        stdin: child.stdin, words: open, onOver: () => took(halfway), onWrite: (uuid, id) => wrote(run, uuid, id),
+        onState(id, state) {
+          if (state === 'read') halfway = null
+          tellMessage(run, id, state)
+        },
+      })
+      for (const [id, text] of run.toSay) say(run, id, text)
+      run.toSay.clear()
+    }
     const differsIn = keyCheck(run)
-    const lines = createInterface({ input: child.stdout })
-    lines.on('line', line => {
+    readJsonLines(child.stdout, line => {
       silent = 0
+      const normalized = run.input?.hear(line)
+      if (normalized === null) return
+      line = normalized ?? line
       if (differs || cut) return
       differs = differsIn(line)
       if (differs) return kill(run)
@@ -940,37 +1161,23 @@ export function createRunner({
       held ??= events.find(({ type, text }) => answered && type === 'text' && text === answered) ?? null
       for (const event of events) {
         if (event === held) continue
-        if (ending.take(event)) {
-          const { outcome } = ending
-          if (event === outcome) {
-            run.spent = spentAt(event)
-            if (event.type === 'done') account.hold()
-            if (endsAfterFailure && event.type === 'failed') lingering = setTimeout(kill, failedEndsMs, run)
-            if (run.state === 'stopping' && run.agent === 'claude' && !WINDOWS && !run.checking) {
-              saving.add(run)
-              run.work.abort()
-              dispatch(run, { type: 'closed' })
-            }
+        if (goesOnAfter(event) || took(event)) continue
+        if (event.type === 'started') {
+          if (run.ask && !isTheCopy(event.sessionId)) {
+            differs = NOT_COPIED
+            return kill(run)
           }
-          if (outcome?.type === 'done' && !run.overdue) clearTimeout(run.checkTimer)
-          if (outcome?.type === 'done' && !questionOf(outcome.text) && run.agent === 'claude' && !run.ask && run.state === 'running') run.early ??= uploadEarly(run)
-        }
-        else {
-          if (event.type === 'started') {
-            if (run.ask && !isTheCopy(event.sessionId)) {
-              differs = NOT_COPIED
-              return kill(run)
-            }
-            run.sessionId = event.sessionId
-            if (run.ask) {
-              talkCopies.use(run.agent, run.sessionId)
-              snapshot()
-            }
+          run.sessionId = event.sessionId
+          if (run.messages.size) save(run, true)
+          if (run.ask) {
+            talkCopies.use(run.agent, run.sessionId)
+            snapshot()
           }
-          if (event.type === 'started' && before?.told) continue
-          const shown = watchCheck(run, named(event))
-          if (shown) emit(run, shown)
         }
+        if (event.type === 'started' && (before?.told || isNamed)) continue
+        isNamed ||= run.opens && event.type === 'started'
+        const shown = watchCheck(run, named(event))
+        if (shown) emit(run, shown)
       }
       if (ended) signInEnded()
     })
@@ -985,14 +1192,36 @@ export function createRunner({
       }
       told = told.slice(told.lastIndexOf('\n') + 1).slice(0, 2000)
     })
-    const said = promptOf(promptWith(again ? goesOn.prompt : run.prompt + copyNote(run.seen), found, run.tools?.search))
-    const hand = () => { if (!differs && !cut && run.state === 'running') child.stdin.end(said) }
+    const said = promptOf(promptWith(again ? goesOn.prompt : reach.request ?? run.prompt + copyNote(run.seen), found, run.tools?.search))
+    const give = () => run.input ? run.input.first(said) : child.stdin.end(said)
+    const hand = () => { if (!differs && !cut && run.state === 'running') give() }
     if (account.doubts()) void account.certain().then(hand)
-    else child.stdin.end(said)
+    else give()
     run.near?.gone.addEventListener('abort', () => { if (run.state === 'running' && ending.outcome?.type !== 'done') kill(run) })
-    void launched.closed.then(async ({ code, error, left }) => {
+    void launched.closed.then(async ({ code, signal, error, left }) => {
+      if (signal && AGENTS[run.agent].signalDiagnostic && !ending.outcome) {
+        stderr = AGENTS[run.agent].signalDiagnostic(stderr)
+        code ??= signal
+      }
       clearTimeout(lingering)
       clearInterval(listening)
+      if (run.ask && !left && talkCopies.has(run.agent, run.sessionId)) {
+        talkCopies.use(run.agent, run.sessionId)
+        snapshot()
+      }
+      if (halfway && !ending.outcome && !differs) took(halfway)
+      run.input?.close()
+      if (run.input?.preparing && !left && !differs && !run.work.signal.aborted && run.state === 'running' && !lifetime.signal.aborted) {
+        run.opens = false
+        run.input = null
+        run.toSay.clear()
+        for (const [id, message] of run.messages) if (message.state === 'taken') tellMessage(run, id, 'late')
+        await drop()
+        if (run.state === 'running') return goOn(run, { fallback: true })
+        run.work.abort()
+        return dispatch(run, { type: 'closed' })
+      }
+      if (run.opens) await learnRead(run)
       if (!differs && !cut && run.state === 'running' && account.doubts()) await nameAgain()
       const request = cut && !run.chat && run.state === 'running' ? goesOn.requestIs({ home: reach.env?.GROK_HOME, last, said, resumed: !!sessionId, ...cut }) : 'missing'
       if (request === 'unclear') differs = goesOn.unclear
@@ -1042,7 +1271,7 @@ export function createRunner({
         if (shutOut && !run.chat && !run.closed && parse.shutOut()) run.unwritten = shutOut
         return dispatch(run, { type: 'finished' })
       }
-      const last = stderr.trim().split('\n').at(-1)
+      const last = run.input?.problem ?? stderr.trim().split('\n').at(-1)
       const raw = parse.trouble?.() ?? (saidAtLast && !outcome && last ? last : null)
       if (raw && limit === undefined) log(`run ${run.id}: ${name} ended with an error: ${errorLine(raw, { secrets, home: home.home })}`)
       const shown = !outcome && raw && saidAtLast(raw, !!source)
@@ -1142,16 +1371,16 @@ export function createRunner({
     return dispatch(run, { type: 'ended', event: { type: 'done', text: run.checkReply || checkWords(run).unchecked, files: [run.draft.fileId], unchecked: true, ...run.spent } })
   }
 
-  const sendFile = (run, file, draft) => api.artifact(run.id, run.leaseToken, file.path, file.bytes ?? file.full ?? file, file.sha, AbortSignal.any([run.work.signal, lifetime.signal]), draft)
+  const sendFile = (run, file, draft, signal) => api.artifact(run.id, run.leaseToken, file.path, file.bytes ?? file.full ?? file, file.sha, AbortSignal.any([run.work.signal, lifetime.signal, ...(signal ? [signal] : [])]), draft)
 
-  const sendResult = (run, { path, sha }) => withResult(run.cwd, path, file => sendFile(run, { ...file, path, sha }))
+  const sendResult = (run, { path, sha }, signal) => withResult(run.cwd, path, file => sendFile(run, { ...file, path, sha }, false, signal))
 
   async function uploadEarly(run) {
     const sent = new Map()
     try {
       const { changed } = await changedFiles(run.cwd, known(run.folder), hashes(run.folder), run.closed ? COPY_FOLDER : null)
       await inOrder(changed, transfers, async file => {
-        const { fileId, sha256 } = await sendResult(run, file)
+        const { fileId, sha256 } = await run.files?.before(file.path, file.sha) ?? await sendResult(run, file)
         sent.set(file.path, { sha: sha256 ?? file.sha, fileId })
       }, run.work.signal)
     } catch (error) {
@@ -1186,8 +1415,8 @@ export function createRunner({
       state.folders[run.folder].stat = cache
       let reused = 0
       const files = await inOrder(changed, transfers, async file => {
-        const first = early?.get(file.path)
-        if (first?.sha === file.sha) {
+        const first = early?.get(file.path)?.sha === file.sha ? early.get(file.path) : await run.files?.before(file.path, file.sha)
+        if (first) {
           reused++
           run.sent[file.path] = file.sha
           return first.fileId
@@ -1213,10 +1442,31 @@ export function createRunner({
     }
   }
 
+  function openDoor(run) {
+    const given = givenTools(run)
+    if (given?.key) hide([given.key])
+    if (given?.key) run.toolsKeys = [...run.toolsKeys ?? [], given.key]
+    if (!given?.path) return null
+    if (!run.job && !run.ask && !run.chat) run.files ??= filesFirst({
+      cwd: run.cwd, skip: run.closed ? COPY_FOLDER : null, known: () => known(run.folder), cache: () => hashes(run.folder), log: line => log(`run ${run.id}: ${line}`),
+      send: (file, signal) => sendResult(run, file, signal).catch(error => {
+        if ((error instanceof Revoked || error instanceof LeaseLost) && run.state === 'running') handleError(run, error)
+        throw error
+      }),
+    })
+    const door = toolsDoor({ ask: (body, options) => api.tools(given, body, options), folder: home.sources, files: run.files && { prepared: run.files.prepared, isOpen: () => run.state === 'running' } })
+    hide([door.secret])
+    run.toolsKeys.push(door.secret)
+    run.door = door
+    run.work.signal.addEventListener('abort', door.close, { once: true })
+    return door
+  }
+
   function kill(run) {
+    run.door?.close()
     if (run.job) return run.work.abort()
     run.asking?.abort()
-    run.stop?.()
+    run.stop?.(run.input?.leave())
   }
 
   async function killOrphan(pid, command) {
@@ -1239,7 +1489,7 @@ export function createRunner({
   function adopt() {
     const saved = Object.values(state.runs ?? {}).filter(r => UNSETTLED.has(r.state))
     for (const s of saved) {
-      const run = { ...s, pending: s.pending ?? [], sent: {}, work: new AbortController(), acked: 0, confirmed: true }
+      const run = { ...s, pending: s.pending ?? [], ...(s.messages && { messages: new Map(s.messages) }), sent: {}, work: new AbortController(), acked: 0, confirmed: true }
       run.unordered = run.pending.some(({ seq }, i, events) => !Number.isSafeInteger(seq) || seq <= (i ? events[i - 1].seq : 0))
       run.seq = Math.max(run.seq ?? 0, run.pending.at(-1)?.seq ?? 0)
       runs.set(run.id, run)
@@ -1269,6 +1519,7 @@ export function createRunner({
         continue
       }
       await killOrphan(run.pid, run.command)
+      await learnRead(run)
       log(`run ${run.id}: it was working when the runner stopped, so it is reported as failed (runner_restarted).`)
       dispatch(run, { type: 'restarted' })
     }
@@ -1391,9 +1642,14 @@ export function createRunner({
     await forgetOld(home.work, [...runs.keys()], { olderThanMs: keepWorkMs, log })
   }
 
+  async function tidyLeft() {
+    for (const { path } of home.readRepos()) await tidyUnfinished(path).catch(error => log(`couldn’t tidy the unfinished code in ${path}: ${error.message}`))
+  }
+
   let toldOfTalks = false
   async function tidyTalks() {
     if (lifetime.signal.aborted) return
+    void deleteOldCopies().catch(error => log(`Couldn't delete old copies with Codex (${error.code ?? error.name}). Legan tries again later.`))
     try {
       await clearLeft()
       await removeUnused({ busy: () => [...runs.values(), ...saving].flatMap(run => [run.sessionId, run.resumeSessionId]) })
@@ -1401,6 +1657,35 @@ export function createRunner({
     } catch (error) {
       if (!toldOfTalks) log(`Couldn't remove the unused conversations with Grok Build (${error.code ?? error.name}). Legan tries again later.`)
       toldOfTalks = true
+    }
+  }
+
+  const triedToDelete = new Set()
+  let deleting = false
+
+  async function deleteOldCopies() {
+    if (deleting) return
+    deleting = true
+    try {
+      for (const { id, at } of talkCopies.old()) {
+        if (lifetime.signal.aborted) return
+        if (triedToDelete.has(id) || [...runs.values(), ...saving].some(run => talksOf(run).includes(id))) continue
+        const changed = await codexChanged(id).catch(error => {
+          triedToDelete.add(id)
+          log(`Couldn't look at an old copy with Codex (${error.code ?? error.name}). Legan keeps it.`)
+          return null
+        })
+        const due = dueFor({ at, changed, now: clock() })
+        if (due === 'keep') continue
+        if (due === 'delete') {
+          triedToDelete.add(id)
+          if ((await quiet(commands.codex, ['delete', '--force', id], home.tasks, DELETE_MS, lifetime.signal)).failed) continue
+        }
+        talkCopies.forget('codex', id)
+        snapshot()
+      }
+    } finally {
+      deleting = false
     }
   }
 
@@ -1448,12 +1733,12 @@ export function createRunner({
   function facts(more) {
     hideKeys()
     const sources = reportSources(home, { managed })
-    const shown = agents?.filter(agent => isKnown(agent) && agent.version).map(({ windowsSandbox: _windows, noSandbox: _closed, ownProvider: _own, held: _held, unsure: _unsure, ...agent }) => ({ ...agent, ...(!agent.problem && notChecked(agent) && { problem: 'unchecked' }), ...(forks({ ...agent, noSandbox: _closed }) && { forks: true }) }))
+    const shown = agents?.filter(agent => isKnown(agent) && agent.version).map(({ windowsSandbox: _windows, noSandbox: _closed, ownProvider: _own, held: _held, unsure: _unsure, ...agent }) => ({ ...agent, ...(!agent.problem && notChecked(agent) && { problem: 'unchecked' }), ...(forks({ ...agent, noSandbox: _closed }) && { forks: true }), ...(takesMessages({ ...agent, noSandbox: _closed }) && { takesMessages: true, ...(AGENTS[agent.id].open.messagesStay && { messagesStay: true }) }) }))
     const agentsHeld = namesHeld() ? agents?.filter(agent => !isKnown(agent)).map(({ id }) => id) : []
     return pollReport({ agents: shown, ...(agentsHeld?.length && { agentsHeld }), accounts: accounts.report(isKnown), ...(sources?.length && !sourcesOpen ? { sourcesHeld: true } : { sources: sources?.filter(isKnown) }), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), proxy: host.reported(), hub: { ...hub.facts(), ...visit?.uses() }, ...(gitHub && { github: gitHub }), closes: true, ...more }, secrets, unnamed(log))
   }
 
-  const newest = () => JSON.stringify([facts(), accounts.left()])
+  const newest = () => JSON.stringify([facts(), accounts.left(), stays.latest()])
 
   let looking = null
 
@@ -1488,11 +1773,14 @@ export function createRunner({
 
   function watchForWake() {
     let last = clock()
+    silence.look()
     setInterval(() => {
+      silence.look()
       const passed = clock() - last
       last += passed
       if (passed < wakeCheckMs + wokeAfterMs) return
       log('This computer was asleep. Polling again.')
+      stays.again()
       woke.abort()
       for (const run of runs.values()) beat(run)
     }, wakeCheckMs).unref()
@@ -1510,10 +1798,12 @@ export function createRunner({
     else if (command?.type === 'look') void lookNow({ answer: true })
     else if (command?.type === 'check') around.check(command).catch(error => log(`Couldn't tell Legan about the check of an address: ${error.message}`))
     else if (command?.type === 'connect') connections.check(command).catch(error => log(`Couldn't check a connection: ${error.message}`))
+    else if (command?.type === 'hub_request') hubRequests.take(command).catch(error => log(`hub: couldn’t do what was asked in Legan: ${error.message}`)).finally(() => stays.refresh())
     else if (command?.type === 'stop') {
       const run = runs.get(command.runId)
       if (run) heardStop(run)
-    } else log(`Ignored a command the runner doesn't know: ${command?.type}`)
+    } else if (command?.type === 'say' || command?.type === 'unsay') heardMessage(command)
+    else log(`Ignored a command the runner doesn't know: ${command?.type}`)
   }
 
   function giveUp({ id, leaseToken }) {
@@ -1527,6 +1817,17 @@ export function createRunner({
       clearInterval(run.beat)
       runs.delete(id)
     }
+  }
+
+  async function setComputerMode(mode) {
+    if ((mode !== 'shared' && mode !== 'personal') || computerMode === mode) return
+    computerMode = mode
+    const active = [...new Set([...runs.values(), ...jobs, ...saving])]
+    for (const run of active) if (UNSETTLED.has(run.state)) heardStop(run)
+    await Promise.allSettled(active.flatMap(run => [run.working, run.over, run.starting]))
+    if (mode === 'personal') await clearSharedHomes(home)
+    state.sharedComputer = mode === 'shared'
+    snapshot()
   }
 
   async function loop() {
@@ -1549,8 +1850,9 @@ export function createRunner({
         const passed = notTaken()
         const left = accounts.left().filter(isKnown).map(({ at, ...said }) => ({ ...said, agoMs: Math.max(0, clock() - at) }))
         const near = around.report()
-        const checking = [...(near.checking ?? []), ...connections.checking()]
-        const report = facts({ left, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...near, running, stopping, ...(seeing && answering && { looking: true }), version, ...(checking.length && { checking }), ...(passed && { notTaken: passed }) })
+        const checking = [...(near.checking ?? []), ...connections.checking(), ...hubRequests.working()]
+        sender.number++
+        const report = facts({ sender, left, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...near, ...stays.report(), ...silence.report(), running, stopping, ...(seeing && answering && { looking: true }), version, sharedLinux: process.platform === 'linux', ...(state.sharedComputer && { sharedComputer: true }), ...(checking.length && { checking }), ...(passed && { notTaken: passed }) })
         asked = hub.asking(report)
         told = report.agents
         named = { held: !!report.agentsHeld, later: !!report.agentsHeld || !!report.agents?.some(({ id }) => !KNOWN_EVERYWHERE.includes(id)) }
@@ -1570,9 +1872,15 @@ export function createRunner({
       } finally {
         polling = null
       }
+      if (answer?.replaced) {
+        sender = newSender()
+        continue
+      }
+      silence.answered()
       wellSince ??= steady()
       if (attempt > 0) log(`Polling ${api.origin} again.`)
       attempt = 0
+      await setComputerMode(answer?.computerMode)
       for (const command of Array.isArray(answer?.commands) ? answer.commands : []) {
         try {
           obey(command, told)
@@ -1601,6 +1909,7 @@ export function createRunner({
       openCodex(commands.codex)
       lifetime.signal.addEventListener('abort', () => home.unlock(), { once: true })
       adopt()
+      hubRequests.resume().catch(error => log(`hub: couldn’t finish what was asked in Legan: ${error.message}`))
       const began = clock()
       const first = probeNow()
       if (agents) probing = first.finally(() => { probing = null })
@@ -1611,6 +1920,9 @@ export function createRunner({
       const tidy = () => tidyWork().catch(error => log(`Couldn't tidy the build folders: ${error.message}`))
       void tidy()
       setInterval(() => void tidy(), probeEveryMs).unref()
+      const tidyCode = () => tidyLeft().catch(error => log(`Couldn't tidy the unfinished code: ${error.message}`))
+      void tidyCode()
+      setInterval(() => void tidyCode(), DAY_MS).unref()
       try { repos = savedRepos(home) } catch (error) { log(`Couldn't read the repositories on this computer: ${error.message}`) }
       const saved = agents
       const learnVersions = async () => {
@@ -1627,6 +1939,8 @@ export function createRunner({
       firstLook().catch(() => {})
       await Promise.race([Promise.all([learned, learnVersions(), hub.start()]), pause(blocked === undefined ? FIRST_FACTS_MS : FACTS_MS)])
       await recover()
+      void sweepLeft()
+      setInterval(() => void sweepLeft(), sweepLeftMs).unref()
       void tidyTalks()
       setInterval(() => void tidyTalks(), probeEveryMs).unref()
       await forgetSources(home.sources, endAgent, log).catch(error => log(`Couldn't look for folders of ended runs (${error.code ?? error.name}).`))
@@ -1640,8 +1954,8 @@ export function createRunner({
       stop('closed')
       for (const run of runs.values()) { sendRest(run); save(run); clearInterval(run.beat); kill(run); if (run.state === 'preparing') run.work.abort() }
       if (saveTimer) saveAll()
-      await Promise.all([...[...runs.values(), ...jobs, ...saving].flatMap(r => [r.over, r.working, r.starting]), ...copies.values(), host.close(), closeCodex(commands.codex, codexEndsMs)])
-      await Promise.all(copies.values())
+      await Promise.all([...[...runs.values(), ...jobs, ...saving].flatMap(r => [r.over, r.working, r.starting]), ...copies.values(), host.close(), closeCodex(commands.codex, codexEndsMs), within(leftEnded(commands.codex), codexEndsMs)])
+      await Promise.all([...copies.values(), ...leftovers.working()])
       if (saveTimer) saveAll()
       journals.closeAll()
       clearOwnRuns()

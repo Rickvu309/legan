@@ -555,15 +555,18 @@ test('a conversation on a computer whose sign-in the person turned off goes thro
 
 const modelAt = (kind: AiKind, over: Partial<RuleAsk>) => { const found = decide(ask(kind, over), facts(address())); return 'model' in found && found.model }
 
-test('a chat may use another model than the address’s own only when it is picked with the address', () => {
+test('a chat uses another model than the address’s own only when the person chose it', () => {
   assert.equal(modelAt('chat', { pick: { source: 'asrc_1/1', model: 'opus' } }), 'opus')
   const unnamed: SourceSetting = { agent: 'claude', source: 'asrc_1/1', model: null }
-  assert.equal(modelAt('chat', { setting: unnamed, pick: { agent: 'claude', model: 'opus' } }), 'big-model')
+  assert.equal(modelAt('chat', { setting: unnamed, pick: { agent: 'claude', model: 'opus' } }), 'opus')
+  assert.equal(modelAt('chat', { setting: unnamed, pick: { agent: 'claude', model: 'opus', usualModel: true } }), 'big-model')
 })
 
-test('a build on an address uses its own model, by a pick or by the setting', () => {
+test('a build on an address uses its own model, takes another one that is picked with the address, and is refused when only the model is chosen', () => {
   const asked = { source: 'asrc_1/1', model: 'opus' }
-  assert.deepEqual([modelAt('build', { pick: asked }), modelAt('build', { setting: { agent: 'claude', ...asked } })], ['big-model', 'big-model'])
+  assert.deepEqual([modelAt('build', { pick: { ...asked, usualModel: true } }), modelAt('build', { setting: { agent: 'claude', ...asked } })], ['big-model', 'big-model'])
+  assert.equal(modelAt('build', { pick: asked }), 'opus')
+  assert.deepEqual(told(decide(ask('build', { setting: { agent: 'claude', source: 'asrc_1/1', model: null }, pick: { agent: 'claude', model: 'opus' } }), facts(address()))), { refused: 'cannot_start', waits: { state: 'no_model', computer: 'Laptop', name: 'My gateway', model: 'Opus' } })
 })
 
 const TEST_REFUSED = { refused: 'only_its_own_account', waits: null }
@@ -619,4 +622,20 @@ test('the computer that has the code of the earlier build only decides between c
   assert.deepEqual(goes(all({ desktop: 'offline' })), ['laptop', 'your_default'])
   assert.deepEqual(goes({ ...all(), home: null }, 'gone'), ['studio', 'has_repository'])
   assert.deepEqual(goes({ ...all({ studio: 'offline' }), home: null }, 'gone'), ['laptop', 'has_repository'])
+})
+
+test('work that any computer may take gets only ready computers of the same person with the same account', () => {
+  const theirs = place({ own: 'agac_theirs/1', machine: 'theirs', machineName: 'Theirs', owner: 'acct_other' })
+  const asleep = place({ own: 'agac_studio/1', machine: 'studio', machineName: 'Studio', state: 'offline' })
+  const elsewhere = place({ own: 'agac_loft/1', machine: 'loft', machineName: 'Loft', source: 'claude/mark/other' })
+  const all = { ...facts(place(), place(onDesktop), theirs, asleep, elsewhere), computers: [...computers, computer('theirs', 'Theirs', { owner: 'acct_other' }), computer('studio', 'Studio'), computer('loft', 'Loft')] }
+  const given = (over: Partial<RuleAsk>, at = all) => {
+    const decision = decide(ask('chat', { pick: { source: CLAUDE }, spread: true, ...over }), at)
+    assert.ok(!('refused' in decision))
+    return decision.anyOf
+  }
+  assert.deepEqual(given({}), { first: 'laptop', all: ['laptop', 'desktop'] })
+  assert.equal(given({}, { ...all, home: null })?.first, null)
+  assert.equal(given({}, { ...all, home: 'theirs' })?.first, null)
+  for (const over of [{ spread: false }, { pick: { source: CLAUDE, machine: 'laptop' } }, { repository: REPO }, { kind: 'message' }, { earlier: { source: CLAUDE, agent: 'claude', model: null, machine: 'laptop' } }, { earlier: { source: CLAUDE, agent: 'claude', model: null, machine: null } }] satisfies Partial<RuleAsk>[]) assert.equal(given(over), undefined, JSON.stringify(over))
 })

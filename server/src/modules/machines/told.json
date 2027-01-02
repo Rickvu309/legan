@@ -11,16 +11,20 @@
   "poll.ts pollBody": {
     "page": "your-computer/what-runs-where",
     "says": {
+      "sender": "a random mark for this start of the runner",
       "agents": "Which agents are installed",
       "agentsHeld": "Which agents are installed",
       "looked": "when the runner last checked them",
       "running": "which jobs are running",
       "stopping": "which of them it was told to stop",
+      "silence": "Why Legan didn't hear from it",
       "looking": "whether it is checking the computer again right now",
       "version": "The runner's version",
       "notTaken": "a newer version that did not start, did not keep running there or needs a newer Node.js",
       "repos": "You add a repository with `legan repo add`",
       "commands": "whether the computer can run commands in a sandbox",
+      "sharedLinux": "Whether the computer runs Linux",
+      "sharedComputer": "whether the runner last worked in shared mode",
       "closes": "whether the runner can do a job that may only read",
       "accounts": "The details of your accounts",
       "left": "about the limits of your Claude or ChatGPT plan",
@@ -30,7 +34,15 @@
       "sources": "An AI address of your own is saved",
       "sourcesHeld": "Only that there is one",
       "network": "Whether Tailscale works on the computer",
+      "staysOn": "Whether the computer can stay on all day",
       "checking": "that it is still running"
+    }
+  },
+  "poll.ts silenceSchema": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "why": "the computer was asleep, it was restarted or switched off, the runner wasn't running, or it couldn't reach Legan",
+      "agoMs": "how long ago the runner started or last heard from Legan"
     }
   },
   "network.ts networkSchema": {
@@ -42,6 +54,23 @@
       "mark": "a scrambled mark of your Tailscale network",
       "sharing": "whether it shares its accounts",
       "addresses": "whether it is on that computer or on another of your devices"
+    }
+  },
+  "stays-on.ts staysOnSchema": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "sleep": "whether it sleeps when nobody uses it",
+      "restart": "whether a hub on it would start again after a restart",
+      "power": "whether it runs on mains power",
+      "battery": "whether it has a battery"
+    }
+  },
+  "stays-on.ts lineSchema": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "state": "yes, no or not known",
+      "why": "one word for the reason",
+      "fix": "one word for what would change it"
     }
   },
   "addresses.ts answerBody": {
@@ -66,6 +95,29 @@
       "grant": "the one-time permission Legan gave for the code",
       "address": "the address the request came from",
       "session": "a random id for the transfer"
+    }
+  },
+  "hub-requests.ts startBody": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "request": "What you asked for"
+    }
+  },
+  "hub-requests.ts answerBody": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "request": "What you asked for",
+      "done": "whether it worked",
+      "failed": "one of a fixed list of reasons"
+    }
+  },
+  "tailscale-sign-in.ts signInBody": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "request": "What you asked for",
+      "step": "how far the sign-in is",
+      "reason": "one of a fixed list of reasons",
+      "link": "the link to Tailscale's own sign-in page"
     }
   },
   "connections.ts startBody": {
@@ -100,7 +152,9 @@
       "problem": "whether each is signed in and ready",
       "settings": "whether your Claude Code settings are too open for documents and chats",
       "models": "their versions and models",
-      "forks": "whether it can answer a question from a copy of a chat"
+      "forks": "whether it can answer a question from a copy of a chat",
+      "takesMessages": "whether it can take a message while it works",
+      "messagesStay": "whether a message stays with the agent once handed over"
     }
   },
   "poll.ts repoSchema": {
@@ -159,7 +213,8 @@
       "window": "the name of each limit",
       "used": "how much of it is used",
       "resetsAt": "when it resets",
-      "agoMs": "when the tool said so"
+      "agoMs": "when the tool said so",
+      "reached": "whether the tool said that the limit is reached"
     }
   },
   "accounts.ts accountSchema": {
@@ -184,6 +239,7 @@
       "version": "its version of Legan",
       "accounts": "The name and the form of each account",
       "callers": "For each computer that joined through Legan",
+      "allowed": "names of devices that you allowed with a command",
       "guests": "For each teammate"
     }
   },
@@ -259,12 +315,27 @@
       "refused": "whether it joined or why not"
     }
   },
+  "hubs.ts movedBody": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "join": "or changes over to another hub"
+    }
+  },
   "hub-usage.ts usageBody": {
     "page": "your-computer/hub",
     "says": {
       "ledger": "The token counts of each day",
       "names": "with the names of those computers and accounts",
-      "days": "The token counts of each day"
+      "days": "The token counts of each day",
+      "hours": "The tokens and the number of requests of each quarter of an hour of today and yesterday"
+    }
+  },
+  "hub-hours.ts quarter": {
+    "page": "your-computer/hub",
+    "says": {
+      "at": "each quarter of an hour of today and yesterday",
+      "tokens": "The tokens and the number of requests",
+      "requests": "The tokens and the number of requests"
     }
   },
   "hub-usage.ts total": {
@@ -320,6 +391,15 @@
       "kind": "by model and kind of work"
     }
   },
+  "../runs/work.ts resolution": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "versions": "all three versions of each conflicted file",
+      "target": "the target branch",
+      "sides": "which side was kept",
+      "empty": "whether any changes remain"
+    }
+  },
   "../runs/work.ts evidence": {
     "page": "your-computer/what-runs-where",
     "says": {
@@ -328,6 +408,8 @@
       "head": "the branch and its commits",
       "branch": "the branch and its commits",
       "files": "the list of changed files",
+      "resolution": "all three versions of each conflicted file",
+      "conflicts": "the names of files that had conflicts",
       "patch": "the changes themselves",
       "patchTruncated": "if something was hidden or cut",
       "redacted": "if something was hidden or cut",
@@ -534,17 +616,99 @@
       "checks": "each check with its command, result and log"
     }
   },
+  "../runs/work.ts failingName": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "name": "the names and addresses of checks that failed",
+      "url": "the names and addresses of checks that failed"
+    }
+  },
+  "../runs/work.ts countedChecks": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "state": "whether they passed, failed or are still waiting",
+      "passed": "how many passed",
+      "failed": "how many failed",
+      "waiting": "how many are still waiting",
+      "failing": "the names and addresses of checks that failed"
+    }
+  },
+  "../runs/work.ts quietChecks": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "state": "whether there are none, whether they couldn't be read"
+    }
+  },
   "../runs/work.ts pullRequest": {
     "page": "your-computer/what-runs-where",
     "says": {
       "url": "The pull request's address",
-      "number": "number, title, branch",
-      "title": "number, title, branch",
-      "branch": "number, title, branch",
+      "number": "number, title, source and target branches",
+      "title": "number, title, source and target branches",
+      "branch": "number, title, source and target branches",
+      "target": "source and target branches",
+      "otherBranch": "whether the target differs from the default branch",
+      "unasked": "any reviewers Legan couldn't ask",
+      "unconfirmed": "review requests it couldn't confirm",
+      "targetChanged": "whether the range of commits could have changed",
       "head": "newest commit and state",
       "state": "newest commit and state",
       "seenAt": "when the runner looked",
-      "lost": "newest commit and state"
+      "lost": "newest commit and state",
+      "draft": "whether it is a draft",
+      "merge": "whether it conflicts with the target branch",
+      "review": "what reviewers decided",
+      "checks": "how the checks stand",
+      "pushed": "the commit that was pushed"
+    }
+  },
+  "../runs/work.ts feedbackComment": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "id": "each comment",
+      "kind": "the kind of comment",
+      "author": "who wrote it",
+      "bot": "whether they are a bot",
+      "role": "whether GitHub calls them an owner, a member or a collaborator",
+      "path": "the file and line",
+      "line": "the file and line",
+      "outdated": "the line is outdated",
+      "state": "what that reviewer decided",
+      "text": "its text",
+      "cut": "whether it was cut",
+      "url": "its address",
+      "at": "when it was written"
+    }
+  },
+  "../runs/work.ts feedbackCheck": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "name": "its name and address",
+      "url": "its name and address",
+      "step": "the failed step",
+      "log": "the end of its log or the lines around the last error",
+      "why": "why a check has no log",
+      "cut": "whether it was cut"
+    }
+  },
+  "../runs/work.ts feedbackMore": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "comments": "how many were left out",
+      "checks": "how many were left out"
+    }
+  },
+  "../runs/work.ts pullFeedback": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "headUnverified": "whether the computer could confirm that commit again",
+      "number": "The pull request's number",
+      "head": "its newest commit",
+      "readAt": "when the computer read it",
+      "comments": "Each comment it kept",
+      "checks": "Each failed check",
+      "more": "how many were left out",
+      "unread": "If comments or checks could not be read"
     }
   },
   "../runs/work.ts planItem": {
@@ -580,6 +744,7 @@
       "testPlan": "saves them before the first one runs",
       "code": "whether the build started from that code",
       "testResult": "Then for each command its exit code",
+      "message": "Which message it was, by its id",
       "done": "the final answer",
       "failed": "what went wrong",
       "stopped": "The work ends",
@@ -606,6 +771,46 @@
     "says": {
       "path": "each file that a suggested blueprint names",
       "mark": "whether it is in that commit, new or not found"
+    }
+  },
+  "../runs/work.ts issueChoice": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "number": "issue number",
+      "title": "its title",
+      "cut": "whether text was removed or shortened"
+    }
+  },
+  "../runs/work.ts issueWords": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "author": "who wrote it",
+      "text": "the text",
+      "cut": "whether text was removed or shortened"
+    }
+  },
+  "../runs/work.ts issueList": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "choices": "up to 15 matches",
+      "omitted": "how many were left out"
+    }
+  },
+  "../runs/work.ts githubIssue": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "text": "the text",
+      "repository": "the repository",
+      "url": "its link",
+      "readAt": "when it was read",
+      "comments": "up to eight comments",
+      "omitted": "how many were left out"
+    }
+  },
+  "../runs/work.ts issueDetail": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "issue": "the chosen issue"
     }
   }
 }

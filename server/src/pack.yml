@@ -5,6 +5,7 @@ dependencies:
   - server/src/modules/identity
   - server/src/modules/identity#testing
   - server/src/modules/workspace
+  - server/src/modules/workspace#testing
   - server/src/modules/grants
   - server/src/modules/files
   - server/src/modules/machines
@@ -15,6 +16,7 @@ dependencies:
   - server/src/modules/documents
   - server/src/modules/factory
   - server/src/modules/subagents
+  - server/src/modules/subagents#testing
   - server/src/modules/needs
   - server/src/modules/bot
   - server/src/modules/mcp

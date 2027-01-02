@@ -31,6 +31,11 @@ function startingText(value: unknown, { day = false, short = false, now = new Da
   return day ? dayPart(at, now) : `${dayPart(at, now)}, ${clock(at)}`
 }
 
+export function untilText(value: string, now: Date = new Date()): string {
+  const at = new Date(value)
+  return startOf(at) === startOf(now) ? clock(at) : whenText(value, { mid: true, now }).replace(/, (?=\d{1,2}:\d\d )/, ' at ')
+}
+
 export function whenSort(value: unknown): number {
   const text = value == null ? '' : String(value)
   if (ISO.test(text)) return Date.parse(text) || 0

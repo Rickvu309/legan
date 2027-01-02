@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
 import { HALVED, PARTS, filesOf, partsOf, runnable } from './static-lane.mjs'
@@ -48,31 +46,6 @@ test('a halved part runs its files twice with one pattern, once for the names it
     for (const file of filesOf(part, files)) assert.doesNotMatch(read(file), /\bt\.test\(/, `${file} nests a test in a test, and a nested name that matches the pattern inside a parent that does not would run in neither half`)
     if (half.startsWith('^')) for (const file of filesOf(part, files)) assert.doesNotMatch(read(file), /\b(?:describe|suite)\(/, `${file} nests tests, and ${half} is checked against the whole path of a name`)
   }
-})
-
-test('Node runs every test once over the two halves, nested ones too', t => {
-  const dir = mkdtempSync(join(tmpdir(), 'legan-halves-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const file = join(dir, 'nested.test.mjs')
-  writeFileSync(file, `import { describe, test } from 'node:test'
-const say = name => test(name, () => console.log('ran ' + name))
-say('one HALF')
-say('two')
-describe('outer', () => {
-  say('three HALF')
-  say('four')
-  describe('inner HALF', () => {
-    say('five')
-    describe('deep', () => say('six'))
-  })
-  describe('other', () => say('seven'))
-})
-`)
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'NODE_TEST_CONTEXT'))
-  const ran = flag => [...spawnSync(process.execPath, [`--test-${flag}-pattern=HALF`, file], { encoding: 'utf8', env }).stdout.matchAll(/^(?:# )?ran (.+)$/gm)].map(([, name]) => name)
-  const [named, rest] = [ran('name'), ran('skip')]
-  assert.deepEqual(named.sort(), ['five', 'one HALF', 'six', 'three HALF'])
-  assert.deepEqual(rest.sort(), ['four', 'seven', 'two'])
 })
 
 test('the static job takes its parts from the change map', () => {

@@ -1,4 +1,4 @@
-import { Fragment, use, type ComponentProps } from 'react'
+import { Fragment, use, type ComponentProps, type ReactNode } from 'react'
 import type { AgentId, Computer as ComputerRecord, ThisComputer } from '../../../../shared/index.ts'
 import { useAccounts } from '../../lib/accounts/accounts.ts'
 import { useStore } from '../../lib/store.ts'
@@ -16,6 +16,7 @@ import { pickDefault } from '../../lib/defaultAgent/pickDefault.ts'
 import { givenAgents, givenDefaults } from './givenAgents.ts'
 import { Readable } from './readable.tsx'
 import { recentText } from '../../lib/when.ts'
+import { detailsMine, isShared } from './sharingFacts.ts'
 import './computer.css'
 import { savedComputer } from './workRoutes.ts'
 
@@ -26,7 +27,7 @@ export const fieldPick: Pick<ComponentProps<typeof Select>, 'variant' | 'align'>
 export function ComputerRows() {
   const list = useStore(s => s.computers) ?? NONE
   const { one, jobs } = use(ComputersPlace)
-  return list.map(computer => (
+  return list.filter(computer => detailsMine(computer) && !isShared(computer)).map(computer => (
     <Fragment key={computer.id}>
       <Readable computer={computer} instead={<UnreadableRow computer={computer} />}><SeenRow computer={computer} to={one(computer.id)} /></Readable>
       {jobs?.(computer.id)}
@@ -114,10 +115,10 @@ export function Computers() {
   const computer = useStore(s => s.computer)
   const builds = useStore(factoryOn)
   const chosen = savedComputer(computer, list)
-  const { sub, add, ready } = use(ComputersPlace)
+  const { sub, add, ready, router } = use(ComputersPlace)
   const none = list.length === 0
   return (
-    <Page title="Computers" docs="connectComputer" sub={sub?.list ?? `Legan does your work on these computers, with ${anyAgent()}.`} actions={!(none && ready) && <Button kind={add ?? 'secondary'} icon="plus" onClick={() => openAddComputer()}>Add computer</Button>}>
+    <Page title="Computers" docs="connectComputer" sub={sub?.list ?? `Legan does your work on these computers, with ${anyAgent()}.`} actions={!(none && ready) && !router && <Button kind={add ?? 'secondary'} icon="plus" onClick={() => openAddComputer()}>Add computer</Button>}>
       {none ? !ready && (
         <SettingsSection className="s-section">
           <ComputerList empty="No computers yet" />
@@ -135,10 +136,22 @@ export function Computers() {
       )}
       {ready?.(null)}
       {!(none && ready) && <Defaults off={none} list={list} />}
-      <Permissions builds={builds} />
+      {router ? <InRouter to={router(null)} /> : <Permissions builds={builds} />}
     </Page>
   )
 }
+
+export const InRouter = ({ to, name, children }: { to: string; name?: string | undefined; children?: ReactNode }) => (
+  <SettingsSection className="s-section">
+    <SettingsCard flush>
+      {children}
+      <SettingsRow data-part="router" to={to} icon={<Icon name="computer" size={16} />} label={name ? `${name} in Router` : 'Computers in Router'}
+        description={name ? 'Pause it, remove it, and manage its accounts and permissions.' : 'Add, pause and remove computers, and manage their accounts and permissions.'}>
+        <Go />
+      </SettingsRow>
+    </SettingsCard>
+  </SettingsSection>
+)
 
 export function ModelsAndPermissions() {
   const list = useStore(s => s.computers) ?? NONE

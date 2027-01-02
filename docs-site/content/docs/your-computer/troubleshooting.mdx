@@ -4,7 +4,7 @@ description: Fix a computer that shows offline, work that does not start, a run 
 icon: alertCircle
 ---
 
-Most problems show up in **Settings**, **Router** or on the issue itself, in Legan's own words. Find the message you see below. If none fits, the runner's log on your computer says what happened: `.legan/runner.log` in your home folder.
+Most problems show up in **Settings**, **Computers** or on the issue itself, in Legan's own words. Find the message you see below. If none fits, the runner's log on your computer says what happened: `.legan/runner.log` in your home folder.
 
 ## Quick check
 
@@ -24,7 +24,7 @@ Most problems show up in **Settings**, **Router** or on the issue itself, in Leg
 1. Wake the computer and log in to your user account. The runner starts by itself when you log in.
 2. Check that the computer is online. In a hotel or an office, open a browser on it and sign in to the network if it asks. The runner then reconnects by itself and continues its work.
 3. If it still shows **Offline**, start the runner again on that computer with `~/.legan/bin/legan restart` on macOS and Linux, or `%USERPROFILE%\.legan\bin\legan.cmd restart` on Windows.
-4. If that does not help, install Legan again without connecting it again: `curl -fsSL https://legan.app/install.sh | bash` on macOS and Linux, or `irm https://legan.app/install.ps1 | iex` in PowerShell on Windows. The computer stays connected and keeps its settings. This stops any Legan work that still runs there. If the terminal says that the command is missing its connection code, or that this computer was disconnected, copy a command from **Settings**, **Router**, **Add computer** and run that one. It then connects as a new computer, and some of its settings start over. If the page of the new computer asks **Is this the same computer?**, select **Yes, same computer** and your choices move over.
+4. If that does not help, install Legan again without connecting it again: `curl -fsSL https://legan.app/install.sh | bash` on macOS and Linux, or `irm https://legan.app/install.ps1 | iex` in PowerShell on Windows. The computer stays connected and keeps its settings. This stops any Legan work that still runs there. If the terminal says that the command is missing its connection code, or that this computer was disconnected, copy a command from **Settings**, **Computers**, **Add computer** and run that one. It then connects as a new computer, and some of its settings start over. If the page of the new computer asks **Is this the same computer?**, select **Yes, same computer** and your choices move over.
 
 If you chose Legan's folder yourself on macOS or Linux, use the `bin` folder in that folder for step 3. Before step 4, run `export LEGAN_HOME="/path/to/that/folder"` with that folder in the same terminal.
 
@@ -100,7 +100,7 @@ Common causes:
 - **is not installed on this computer**: install the agent, or switch the **Default agent**.
 - **Another run is still working in this session's folder**: wait for it to finish, then run again.
 - **Couldn't get the input files** or **Couldn't send the result files**: the files kept failing on their way, although the computer could reach Legan. Check whether something on its network blocks files, then run again.
-- **Stopped at your plan's limit**: the work says when the limit resets, but not for Grok Build, which gives no time. Select **Try again** after that, or select **Send to another account** and pick one of your other accounts. Legan never moves the work by itself.
+- **Stopped at your plan's limit**: the work says when the limit resets, but not for Grok Build, which gives no time. Select **Try again** after that, or select **Send to another account** and pick one of your other accounts. Legan doesn't move work that has stopped. For new work, you can set [an order of accounts](/your-computer/claude-code-and-codex#when-an-account-reaches-its-limit).
 - Another error from the agent itself: fix it in the agent, then run again.
 </Accordion>
 

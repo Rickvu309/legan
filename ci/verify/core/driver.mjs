@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { randomBytes } from 'node:crypto'
+import { askEveryPair, everyAgent } from '../factory/talk-pairs.mjs'
 import { createFilm } from './film.mjs'
 import { createLook } from './look.mjs'
 import { BOX, drawScript, layout, measureScript, notesOf, REMOVE, SCENE, svgOf, widthOfFrom, widthsFor } from './annotate.mjs'
@@ -520,7 +521,14 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
         }
         return { picked: `process ${now.pids}, server ${now.server}` }
       }
+      case 'delete-chat': {
+        const id = new URL(await page.js('location.href')).pathname.split('/work/')[1]
+        if (!id) throw new Error('delete-chat needs the page of a chat')
+        await write({ op: 'delete', collection: 'agentSessions', id })
+        return { picked: id }
+      }
       case 'agent-finish': return ask('/agent/finish', {})
+      case 'agent-reads': return ask('/agent/reads', {})
       case 'go': await page.go(`${site}/${slug()}${step.route === '/' ? '' : step.route}`); return
       case 'reload': await page.cdp.send('Page.reload'); await page.quiet(15_000); return
       case 'width': await page.resize(step.px); await page.quiet(); return { width: step.px }
@@ -584,6 +592,7 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
       }
       case 'upload': await page.setFiles(step.files.map(f => resolve(f)), step.label ? `input[type=file][aria-label=${JSON.stringify(step.label)}]` : undefined); await page.quiet(); return
       case 'see': await waitFor(async () => (await page.text()).includes(step.text), `"${step.text}" on the page`); return
+      case 'see-within': await waitFor(async () => (await page.text()).includes(step.text), `"${step.text}" on the page within ${step.seconds} seconds`, step.seconds * 1000); return
       case 'see-later': {
         const shows = async () => (await page.text()).includes(step.text)
         for (let looks = 1; looks < 7; looks++) {
@@ -661,6 +670,20 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
         return { picked: 'the server answered 404' }
       }
       case 'invitations-open': return ask('/invitations')
+      case 'silence-over': return ask('/silence-over', {})
+      case 'subagents-on': return ask('/subagents')
+      case 'grok-on': return ask('/grok', {})
+      case 'messages-now-on': return ask('/messages-now')
+      case 'shared-on': return ask('/shared', {})
+      case 'every-pair-talks': {
+        const pairs = await askEveryPair(client(site, await page.session(site), { 'x-legan-agents': everyAgent().join(',') }))
+        return { picked: `${pairs.length} pairs: ${pairs.join(', ')}` }
+      }
+      case 'woken': {
+        let times = null
+        await waitFor(async () => (times = await ask('/team-times')).isDone, 'the next turn of the chat with sub-agents', Math.max(timeout, 120_000)).catch(error => { throw new Error(`${error.message}; ${times ? `${times.starts.length} sub-agents started` : 'nothing started'}`, { cause: error }) })
+        return { ...times, picked: `sub-agents started ${times.starts.join(', ')} ms after the call; the next turn started ${times.wakes} ms after the last one ended` }
+      }
       case 'wait-run': {
         if (!runsSeen) throw new Error('wait run settled needs a page of the site opened earlier in this drive, to know which runs were there before')
         const since = runsSeen === baseline ? 'since the drive began' : 'since the last wait run settled'
@@ -754,6 +777,11 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
         if (logs.length) throw new Error(`the provider's key is in ${logs.join(', ')}`)
         if ((await page.text()).includes(key)) throw new Error("the provider's key is on the page")
         return { picked: `${withKey} requests had the key; no log and not this page` }
+      }
+      case 'agents-working': {
+        let now = null
+        await waitFor(async () => (now = await ask('/agents-working')).here === step.here && now.there === step.there, 'the agents', Math.max(timeout, 30_000)).catch(() => { throw new Error(`${now.here} agents work here and ${now.there} there, not ${step.here} and ${step.there}`) })
+        return
       }
       case 'jobs-started':
       case 'agents-ran': {

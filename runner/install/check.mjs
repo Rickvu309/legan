@@ -693,7 +693,7 @@ async function main() {
       group = 'sources'
       await step('the real Claude Code and the real Codex ask only the source they were given, with the source’s own key', async () => {
         await installPrograms()
-        const check = spawnSync(process.execPath, ['--test', ...['source', 'codex-source'].map(name => join(import.meta.dirname, `../test/${name}.test.mjs`))], { encoding: 'utf8', env: { ...process.env, LEGAN_REAL_CLAUDE: join(work, 'tools/node_modules/.bin/claude'), LEGAN_REAL_CODEX: join(work, 'tools/node_modules/.bin/codex') } })
+        const check = spawnSync(process.execPath, ['--test', ...['source', 'codex-source', 'claude-tools'].map(name => join(import.meta.dirname, `../test/${name}.test.mjs`))], { encoding: 'utf8', env: { ...process.env, LEGAN_REAL_CLAUDE: join(work, 'tools/node_modules/.bin/claude'), LEGAN_REAL_CODEX: join(work, 'tools/node_modules/.bin/codex') } })
         console.log(check.status === 0 ? check.stdout.split('\n').filter(line => line.startsWith('Tested with ')).join('\n') : check.stdout + check.stderr)
         assert.equal(check.status, 0, 'a real program asked somebody else, or sent another key')
       })
@@ -757,7 +757,7 @@ async function main() {
       })
       const inSandbox = inTurn([
         ...(groups.includes('sources') ? ['tests-sandbox', ...(process.platform === 'linux' ? ['grok-wall', 'grok-program', 'grok-stop'] : [])] : []),
-        ...(groups.includes('build') ? ['linked-sandbox'] : []),
+        ...(groups.includes('build') ? ['linked-sandbox', ...(process.platform === 'linux' ? ['shared'] : [])] : []),
       ], (args, timeout) => spawnSync(process.execPath, ['--test', '--test-reporter=tap', ...args], { encoding: 'utf8', timeout, killSignal: 'SIGKILL' }))
       await step('the commands of a test run stay inside their own copy', async () => {
         console.log(`Tested with the sandbox on, the commands of a test run: ${inSandbox('tests-sandbox')}`)
@@ -771,6 +771,9 @@ async function main() {
       group = 'build'
       await step("a build works when Legan's folder is reached through a link", async () => {
         console.log(`Tested with the sandbox on, a build through a link: ${inSandbox('linked-sandbox')}`)
+      })
+      if (process.platform === 'linux') await step('builds on a shared computer keep their own files', async () => {
+        console.log(`Tested with the sandbox on, builds on a shared computer: ${inSandbox('shared')}`)
       })
     }
 

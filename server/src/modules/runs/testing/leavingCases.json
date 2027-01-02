@@ -1,0 +1,14 @@
+[
+  {"name":"both computers of the account have the chosen model","lists":[["gpt-6-luna"],["gpt-6-luna"]],"chosen":true,"usual":"gpt-6-astra","to":"account","gives":"gpt-6-luna"},
+  {"name":"only the first computer has the chosen model","lists":[["gpt-6-luna"],["gpt-6-astra"]],"chosen":true,"usual":"gpt-6-astra","to":"account","gives":"gpt-6-luna"},
+  {"name":"only the second computer has the chosen model","lists":[["gpt-6-astra"],["gpt-6-luna"]],"chosen":true,"usual":"gpt-6-astra","to":"account","gives":"gpt-6-luna"},
+  {"name":"only the second computer has the chosen model, and no default is saved","lists":[["gpt-6-astra"],["gpt-6-luna"]],"chosen":true,"to":"account","gives":"gpt-6-luna"},
+  {"name":"only the second computer has the chosen model, and it is off","lists":[["gpt-6-astra"],["gpt-6-luna"]],"chosen":true,"usual":"gpt-6-astra","to":"account","gives":"gpt-6-luna","off":true},
+  {"name":"no computer of the account has the chosen model","lists":[["gpt-6-astra"],["gpt-6-astra"]],"chosen":true,"usual":"gpt-6-astra","to":"account","gives":"gpt-6-astra"},
+  {"name":"the model was a default, and both computers have the default of now","lists":[["gpt-6-luna","gpt-6-astra"],["gpt-6-astra"]],"chosen":false,"usual":"gpt-6-astra","to":"account","gives":"gpt-6-astra"},
+  {"name":"the model was a default, and only the second computer has it","lists":[["gpt-6-astra"],["gpt-6-luna"]],"chosen":false,"usual":"gpt-6-luna","to":"account","gives":null},
+  {"name":"the model was a default, and only the first computer has it","lists":[["gpt-6-luna"],["gpt-6-astra"]],"chosen":false,"usual":"gpt-6-luna","to":"account","gives":null},
+  {"name":"an own address with another model","lists":[["gpt-6-luna"],["gpt-6-luna"]],"chosen":true,"usual":"gpt-6-astra","to":"address","gives":"big-model"},
+  {"name":"an own address whose model Legan does not know","lists":[["gpt-6-luna"],["gpt-6-luna"]],"chosen":true,"usual":"gpt-6-astra","to":"plain address","gives":"gpt-6-luna"},
+  {"name":"an own address whose model Legan does not know, after a default","lists":[["gpt-6-luna"],["gpt-6-luna"]],"chosen":false,"usual":"gpt-6-astra","to":"plain address","gives":null}
+]

@@ -73,9 +73,11 @@ export function codexAddress([read, rules] = [], env = process.env) {
 
 const COMPANY = process.platform === 'win32' ? join(process.env.ProgramData || 'C:\\ProgramData', 'OpenAI', 'Codex') : '/etc/codex'
 
-export function settingsStamp({ company = COMPANY, own = process.env.CODEX_HOME || join(homedir(), '.codex') } = {}) {
-  const files = [...['config.toml', 'managed_config.toml'].map(name => join(own, name)), ...['config.toml', 'managed_config.toml', 'requirements.toml'].map(name => join(company, name)), ...profilesOf('com.openai.codex')]
-  return files.map(file => {
+export const settingsFiles = ({ company = COMPANY, own = process.env.CODEX_HOME || join(homedir(), '.codex') } = {}) =>
+  [...['config.toml', 'managed_config.toml'].map(name => join(own, name)), ...['config.toml', 'managed_config.toml', 'requirements.toml'].map(name => join(company, name)), ...profilesOf('com.openai.codex')]
+
+export function settingsStamp(places) {
+  return settingsFiles(places).map(file => {
     try {
       const { mtimeMs, size } = statSync(file)
       return `${mtimeMs}/${size}`

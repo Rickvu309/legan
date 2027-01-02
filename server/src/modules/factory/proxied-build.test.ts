@@ -31,10 +31,12 @@ const who = path.join(__dirname, 'signed-in.json')
 if (process.argv.includes('auth')) { const status = fs.readFileSync(who, 'utf8'); console.log(status); process.exit(JSON.parse(status).loggedIn ? 0 : 1) }
 let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', () => {
+  const isFirst = prompt.includes('HALFWAY') && !fs.existsSync('src/half.js')
+  if (isFirst) fs.writeFileSync('src/half.js', 'export const half = 1\\n')
   fs.writeFileSync(path.join(__dirname, 'pid'), String(process.pid))
   const out = m => console.log(JSON.stringify(m))
   out({ type: 'system', subtype: 'init', session_id: 'b5a0c2d4-0000-4000-8000-000000000001', model: 'haiku' })
-  if (prompt.includes('[wait]')) return setInterval(() => {}, 1000)
+  if (isFirst || prompt.includes('[wait]')) return setInterval(() => {}, 1000)
   if (prompt.startsWith('[plan]')) return out({ type: 'result', subtype: 'success', is_error: false, result: '\`\`\`legan\\n' + prompt.slice(6) + '\\n\`\`\`', total_cost_usd: 0.001 })
   fs.writeFileSync('src/sum.js', 'export const sum = (a, b) => a + b\\n')
   for (const [, from, to] of prompt.matchAll(/^\\[move\\] (.+) -> (.+)$/gm)) fs.renameSync(from, to)
@@ -308,9 +310,8 @@ test('a computer without Claude Code tries the checks on the newest commit of th
   assert.deepEqual(kept.checks.map(({ command, status, exitCode }) => [command, status, exitCode]), [['grep "a + b" src/sum.js', 'failed', 1]])
 })
 
-async function linkedAgain(t: TestContext) {
-  const s = await setup(t, { online: true })
-  const { accountId, headers } = s.owner
+async function ordered(s: Awaited<ReturnType<typeof setup>>, text = 'Add the two numbers.') {
+  const { headers } = s.owner
   const post = async <T>(path: string, payload: object): Promise<T> => {
     const response = await s.app.request(`/api/${path}`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(payload) })
     assert.equal(response.status, 200, `${path} ${await response.clone().text()}`)
@@ -318,7 +319,7 @@ async function linkedAgain(t: TestContext) {
   }
   const project = 'sums'
   await post('sync/mutations', { mutations: [{ mutationId: 'project', collection: 'projects', id: project, op: 'put', data: { id: project, name: 'Sums' } }] })
-  const spec = { project, title: 'Fix the sum', body: [{ id: 'b1', type: 'p', text: 'Add the two numbers.' }] }
+  const spec = { project, title: 'Fix the sum', body: [{ id: 'b1', type: 'p', text }] }
   const criteria = [{ id: 'c1', text: 'One plus two equals three.' }]
   const { requirement } = await post<{ requirement: Requirement }>('factory/requirements', { ...spec, requestId: 'r1', criteria })
   const { blueprint } = await post<{ blueprint: Blueprint }>('factory/blueprints', { ...spec, requestId: 'b1', requirements: [requirement.id] })
@@ -326,6 +327,13 @@ async function linkedAgain(t: TestContext) {
   const { workOrder } = await post<{ workOrder: WorkOrder }>('factory/work-orders', { ...spec, requestId: 'w1', blueprint: blueprint.id, criteria, outOfScope: 'Other operations.', repository: KEY })
   const path = `factory/work-orders/${workOrder.id}`
   await post(`${path}/ready`, { requestId: 'ready' })
+  return { post, order: workOrder.id, path }
+}
+
+async function linkedAgain(t: TestContext) {
+  const s = await setup(t, { online: true })
+  const { accountId } = s.owner
+  const { post, path } = await ordered(s)
   const machine = s.id('laptop')
   const [account] = await s.computers.signIns(s.platform.db, accountId, s.id('mac'))
   assert.ok(account)
@@ -356,6 +364,69 @@ async function linkedAgain(t: TestContext) {
   t.diagnostic(`The new entry reports the repository and both Git refs still hold ${head}.`)
   return { s, post, read, attempt, branch, head, env }
 }
+
+test('a build that works moves to another computer, and the agent there goes on from the files the first one had written', POSIX, async t => {
+  const s = await setup(t)
+  const { accountId } = s.owner
+  const env = { HOME: s.mac.root }
+  writeFileSync(join(s.mac.root, '.gitconfig'), readFileSync(join(s.laptop.root, '.gitconfig')))
+  const own = join(s.mac.root, 'app')
+  git(s.mac.root, env, 'clone', '-q', REMOTE, own)
+  await s.mac.cli('repo', 'add', own, '--check', 'grep "a + b" src/sum.js')
+  await until(async () => (await s.get('mac'))?.repos?.length, 'the mac to report its repository', s.output)
+  const { post, order, path } = await ordered(s, 'Add the two numbers. HALFWAY')
+  const [account] = await s.computers.signIns(s.platform.db, accountId, s.id('mac'))
+  assert.ok(account)
+  const pick = { source: `${account.id}/${account.version}`, model: 'haiku' }
+  const read = async (n: number) => {
+    await s.platform.outbox.drain()
+    return (await s.records.get(accountId, 'workAttempts', `${order}:${n}`))?.data
+  }
+  await post(`${path}/attempts`, { requestId: 'build', pick: { ...pick, machine: s.id('mac') } })
+  const pid = await s.agentStarted()
+  await until(async () => (await read(1))?.state === 'running', 'the first attempt to run', s.output)
+  await post(`factory/attempts/${order}:1/move`, { requestId: 'move', pick: { ...pick, machine: s.id('laptop') } })
+  await s.agentGone(pid)
+  const built = await until(async () => {
+    const one = await read(2)
+    return one && ['done', 'failed', 'stopped'].includes(one.state) && one
+  }, 'the second attempt', s.output, 60_000)
+  const { unfinished } = (await read(1))!
+  assert.equal(unfinished && 'files' in unfinished ? unfinished.files : null, 1, JSON.stringify(unfinished))
+  assert.equal(built.state, 'done', built.error ?? s.output())
+  assert.deepEqual([built.target.machine, built.builtOn?.unfinished, (await read(1))?.moving?.state], [s.id('laptop'), true, 'moved'])
+  assert.deepEqual(built.evidence?.files.map(({ path: file }) => file), ['src/half.js', 'src/sum.js'])
+  assert.deepEqual(built.evidence?.checks.map(({ status }) => status), ['passed'])
+  assert.equal(git(s.folder, { HOME: s.laptop.root }, 'show', `${built.evidence?.branch}:src/half.js`), 'export const half = 1')
+})
+
+test('a stopped build that used an account on another computer keeps its files, and “Go on” starts from them', POSIX, async t => {
+  const s = await setup(t)
+  const { accountId } = s.owner
+  const { post, order, path } = await ordered(s, 'Add the two numbers. HALFWAY')
+  const [account] = await s.computers.signIns(s.platform.db, accountId, s.id('mac'))
+  assert.ok(account)
+  const pick = { source: `${account.id}/${account.version}`, model: 'haiku', machine: s.id('laptop') }
+  const read = async (n: number) => {
+    await s.platform.outbox.drain()
+    return (await s.records.get(accountId, 'workAttempts', `${order}:${n}`))?.data
+  }
+  const { attempt } = await post<{ attempt: WorkAttempt }>(`${path}/attempts`, { requestId: 'build', pick })
+  const pid = await s.agentStarted()
+  await until(async () => (await read(1))?.state === 'running', 'the first attempt to run', s.output)
+  await s.runner.stop(accountId, attempt.run as RunView['id'])
+  await until(async () => (await read(1))?.state === 'stopped', 'the page to say that it stopped', s.output, 5_000)
+  await s.agentGone(pid)
+  const left = await until(async () => (await read(1))?.unfinished, 'the files to come back', s.output)
+  assert.equal('files' in left ? left.files : null, 1, JSON.stringify(left))
+  await post(`${path}/attempts`, { requestId: 'go-on', pick, from: 'unfinished' })
+  const built = await until(async () => {
+    const one = await read(2)
+    return one && ['done', 'failed', 'stopped'].includes(one.state) && one
+  }, 'the second attempt', s.output, 60_000)
+  assert.equal(built.state, 'done', built.error ?? s.output())
+  assert.deepEqual([built.builtOn?.unfinished, built.evidence?.files.map(({ path: file }) => file)], [true, ['src/half.js', 'src/sum.js']])
+})
 
 test('online checks use the built commit after the same computer is linked again', POSIX, async t => {
   const { s, post, read, attempt, head } = await linkedAgain(t)
@@ -416,4 +487,21 @@ test('a plan or a result that Legan can not take ends the test at once with a re
   assert.deepEqual(await tested(event => (event.plan ? { ...event, plan: event.plan.slice(1) } : event)), { state: 'failed', reason: 'report_unreadable', says, plan: null, ran: null, files: [false, false], quick: true }, s.output())
   assert.deepEqual(await tested(event => (event.result ? { ...event, result: { ...event.result, command: 'true' } } : event)), { state: 'failed', reason: 'report_unreadable', says, plan: 2, ran: 0, files: [true, false], quick: true }, s.output())
   assert.deepEqual(await tested(), { state: 'done', reason: null, says: null, plan: 2, ran: 2, files: [true, true], quick: true }, s.output())
+})
+
+test('a GitHub read from the real runner keeps emoji, Persian and examples of markup through the server', POSIX, async t => {
+  const s = await setup(t)
+  const body = '👨‍👩‍👧‍👦 می‌روم ❤️ `<!--example-->` and <!-- unfinished'
+  const issue = { kind: 'Issue', number: 7, state: 'OPEN', url: `https://${KEY}/issues/7`, title: body, body, author: { login: 'dev' }, comments: { totalCount: 1, nodes: [{ body }] } }
+  const data = { repository: { nameWithOwner: 'acme/app', hasIssuesEnabled: true, issueOrPullRequest: issue } }
+  program(s.laptop.env.LEGAN_GH, `if (process.argv[3] !== 'graphql') process.exit(1)
+console.log(${JSON.stringify(JSON.stringify({ data }))})`)
+  const account = s.owner.accountId
+  const run = await s.runner.start(account, { startedBy: account, sessionId: 'issue', requestId: 'read', message: 'Read GitHub issues', machineId: s.id('laptop'), work: { action: 'issues', repository: KEY, order: null, key: null, attempt: null, query: 7 } })
+  const ended = await s.ended(run)
+  assert.equal(ended.state, 'done', ended.error ?? s.output())
+  const result = (await s.runner.issueRead(account, account, run.id))?.result
+  assert.ok(result && 'issue' in result)
+  const kept = result.issue
+  assert.deepEqual([kept.title, kept.text, kept.comments[0]?.text], [body, body, body])
 })

@@ -5,7 +5,8 @@ import { connect } from 'node:net'
 import { CHECKS, changeRemote, checkoutState, git, pullRequests } from './bench.mjs'
 import { setMode } from './state.mjs'
 import { requestId, sleep, until } from './world.mjs'
-import { FEEDBACK, LIST, fakeSecrets } from './work.mjs'
+import { FEEDBACK, HALF as HALF_PATH, LIST, fakeSecrets } from './work.mjs'
+import { sharedBuilds } from './shared-builds.mjs'
 
 const branches = w => git(w.bench.checkout, 'for-each-ref', '--format=%(refname:short) %(objectname)', 'refs/heads').split('\n')
 const statuses = attempt => attempt.evidence.checks.map(check => check.status)
@@ -21,6 +22,18 @@ async function built(w, steps, name = 'build') {
   const { status, code, message } = await w.press(order, target)
   assert.equal(status, 200, `${code} ${message}`)
   return { target, order, attempt: await w.ended(order) }
+}
+
+const ending = attempt => ({ ...attempt, unfinished: undefined })
+const keptCode = (w, order, n) => until(async () => (await w.attempt(order, n)).unfinished?.commit, 'its unfinished code to be kept', 60_000)
+
+const dropKept = w => {
+  const kept = git(w.bench.checkout, 'for-each-ref', '--format=%(refname)', 'refs/legan-unfinished/').split('\n').filter(Boolean)
+  assert.ok(kept.length, 'the computer holds unfinished code')
+  for (const ref of kept) git(w.bench.checkout, 'update-ref', '-d', ref)
+  git(w.bench.checkout, 'worktree', 'prune')
+  git(w.bench.checkout, 'reflog', 'expire', '--expire=now', '--all')
+  git(w.bench.checkout, 'prune', '--expire=now')
 }
 
 async function agentStarted(w, name, ms = 20_000) {
@@ -69,6 +82,7 @@ const FAILED_DELIVERIES = {
 }
 
 export const SCENARIOS = {
+  'shared-computer': { what: 'two starters build on one shared computer, and the second delivers their build', checks: [], run: sharedBuilds },
   'review-then-second-attempt': {
     what: 'asking for changes sends the feedback to a second attempt, and accepting that one leaves the first and its review as they were',
     async run(w) {
@@ -455,8 +469,8 @@ export const SCENARIOS = {
       await w.press(order, target)
       const third = await w.ended(order, 3)
       assert.equal(third.state, 'done', third.error)
-      assert.deepEqual(await w.attempt(order, 1), attempt)
-      assert.deepEqual(await w.attempt(order, 2), second)
+      assert.deepEqual(ending(await w.attempt(order, 1)), ending(attempt))
+      assert.deepEqual(ending(await w.attempt(order, 2)), ending(second))
       assert.deepEqual(await w.events(attempt.run), kept)
       assert.equal(new Set([attempt.run, second.run, third.run]).size, 3)
       assert.equal(await w.stage(order), 'review')
@@ -473,6 +487,58 @@ export const SCENARIOS = {
       assert.equal(done.state, 'done', done.error)
       assert.equal(await w.attempt(order, 2), null)
       assert.match(w.agentCalls('build').at(-1).prompt, /No, leave it out/)
+    },
+  },
+  'question-keeps-code': {
+    what: 'what the agent wrote before its question is in the folder after the answer, and its prompt says so',
+    async run(w) {
+      const { order, attempt } = await built(w, 'askhalf,half')
+      assert.equal(attempt.state, 'waiting_input')
+      await keptCode(w, order, 1)
+      await w.must('POST', `/runs/${attempt.run}/answer`, { requestId: requestId(), text: 'No, leave it out.' })
+      const done = await w.reached(order, 1, ['done', 'failed'], 60_000)
+      assert.equal(done.state, 'done', done.error)
+      assert.equal(done.resumed, undefined)
+      assert.ok(done.evidence.files.some(file => file.path === HALF_PATH), 'the file from before the question is part of the result')
+      assert.match(w.agentCalls('build').at(-1).prompt, /already holds what you had changed by then[^]*No, leave it out/)
+    },
+  },
+  'question-code-gone': {
+    what: 'when the computer no longer has the code from before the question, the build starts again without it, once, and says so',
+    async run(w) {
+      const { order, attempt } = await built(w, 'askhalf,good')
+      await keptCode(w, order, 1)
+      dropKept(w)
+      await w.must('POST', `/runs/${attempt.run}/answer`, { requestId: requestId(), text: 'No, leave it out.' })
+      const done = await w.reached(order, 1, ['done', 'failed'], 60_000)
+      assert.equal(done.state, 'done', done.error)
+      assert.deepEqual(done.resumed, { why: 'commit_gone' })
+      assert.ok(!done.evidence.files.some(file => file.path === HALF_PATH))
+      assert.equal(w.agentCalls('build').length, 2, 'the agent starts once for the question and once for the answer')
+      assert.match(w.agentCalls('build').at(-1).prompt, /Nothing you changed then was kept/)
+    },
+  },
+  'question-on-pull-request': {
+    what: 'a build that updates a pull request goes on from its code after an answer, on top of the pull request',
+    async run(w) {
+      const { target, order } = await accepted(w, 'good,askhalf,half')
+      await w.deliver(order)
+      assert.equal((await w.delivered(order)).state, 'delivered')
+      const { review: after } = await w.attempt(order)
+      const asked = await w.review(order, 1, { decision: 'changes_requested', after, note: 'Write a note about the threshold.' })
+      assert.equal(asked.status, 200, asked.message)
+      const pressed = await w.press(order, target)
+      assert.equal(pressed.status, 200, pressed.message)
+      const question = await w.ended(order, 2)
+      assert.equal(question.state, 'waiting_input', question.error)
+      await keptCode(w, order, 2)
+      await w.must('POST', `/runs/${question.run}/answer`, { requestId: requestId(), text: 'No, leave it out.' })
+      const done = await w.reached(order, 2, ['done', 'failed'], 60_000)
+      assert.equal(done.state, 'done', done.error)
+      assert.deepEqual([done.onto, done.resumed], [question.onto, undefined])
+      assert.ok(done.onto.number)
+      assert.ok(git(w.bench.checkout, 'ls-tree', '-r', '--name-only', done.evidence.head).split('\n').includes(HALF_PATH), 'the file from before the question is part of the result')
+      assert.match(w.agentCalls('build').at(-1).prompt, /already holds what you had changed by then/)
     },
   },
   'press-twice': {
@@ -506,10 +572,11 @@ export const SCENARIOS = {
       const stopped = await w.ended(order)
       assert.equal(stopped.state, 'stopped')
       await until(() => !alive(call.pid), 'the agent process to end', 10_000)
+      await keptCode(w, order, 1)
       assert.equal(branches(w).length, 1, 'a stopped attempt leaves no branch')
       assert.equal((await w.press(order, target)).status, 200)
       assert.equal((await w.ended(order, 2)).state, 'done')
-      assert.deepEqual(await w.attempt(order, 1), stopped)
+      assert.deepEqual(ending(await w.attempt(order, 1)), ending(stopped))
     },
   },
   'stop-during-check': {
@@ -540,7 +607,9 @@ export const SCENARIOS = {
         const attempt = await w.ended(order)
         assert.ok(['done', 'stopped'].includes(attempt.state), `${wait} ms ${attempt.state} ${attempt.reason}: ${attempt.error}`)
         await sleep(1500)
-        assert.deepEqual(await w.attempt(order), attempt, 'the ending does not change later')
+        const later = await w.attempt(order)
+        assert.deepEqual(ending(later), ending(attempt), 'the ending does not change later')
+        if (attempt.state === 'done') assert.equal(later.unfinished, undefined, 'finished work keeps no unfinished code')
         const ends = (await w.events(run)).filter(event => ['done', 'failed', 'stopped'].includes(event.type))
         assert.equal(ends.length, 1, `endings: ${ends.map(event => event.type).join(', ')}`)
         assert.equal(await w.stage(order), attempt.state === 'done' ? 'review' : 'failed')
@@ -651,11 +720,34 @@ export const SCENARIOS = {
       assert.equal(await w.stage(order), 'accepted')
     },
   },
+  'factory-access-ends': {
+    what: 'a member’s running build stops when their Factory grant ends and leaves GitHub untouched',
+    async run(w) {
+      const order = await w.order('stall')
+      await w.write([{ collection: 'projects', id: await w.project(), op: 'patch', data: { team: null } }])
+      const member = await w.member()
+      const target = await w.connect('build', { who: member.api })
+      const pressed = await w.press(order, target, requestId(), member.api)
+      assert.equal(pressed.status, 200, pressed.message)
+      const call = await agentStarted(w, 'build')
+      const remote = () => git(w.bench.remote, 'for-each-ref', '--format=%(refname)', 'refs/heads')
+      const before = remote()
+      await w.must('PATCH', `/members/${member.account}`, { factory: false })
+      const stopped = await w.ended(order)
+      assert.deepEqual([stopped.state, stopped.reason], ['stopped', 'factory_access_lost'])
+      assert.match(stopped.error, /can’t use Factory in this project any more/)
+      await until(() => !alive(call.pid), 'the member’s agent to end', 10_000)
+      assert.equal(remote(), before)
+      assert.equal(pulls(w).length, 0)
+      await until(async () => (await w.read('workOrders', order))?.stage === 'failed', 'the order to show that the attempt has stopped')
+      return stopped.error
+    },
+  },
   'not-on-the-list': {
     what: 'a person whose workspace may not build writes the whole plan, and is refused at Build',
     async run(w) {
       const other = await w.stranger({ builder: false })
-      assert.deepEqual((await w.ask('GET', '/factory', undefined, other.api)).data, { enabled: true, mayEnable: true, mayBuild: false, mayTest: false })
+      assert.deepEqual((await w.ask('GET', '/factory', undefined, other.api)).data, { enabled: true, mayUse: true, mayEnable: true, mayBuild: false, mayTest: false })
       const answer = await other.order({ machine: 'none', account: 'none' })
       assert.deepEqual([answer.status, answer.code, answer.message], [403, 'build_not_open', 'Building isn’t open for your account yet.'])
       assert.equal((await w.ask('GET', '/factory')).data.mayBuild, true)

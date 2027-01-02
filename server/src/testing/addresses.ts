@@ -6,8 +6,9 @@ import { modules } from '../modules.ts'
 import { bot, type BotHandle } from '../modules/bot/index.ts'
 import { channels, type ChannelsHandle } from '../modules/channels/index.ts'
 import { testSignIn } from '../modules/identity/index.ts'
-import { setPollHold } from '../modules/machines/index.ts'
+import { machines, setPollHold, type MachinesHandle } from '../modules/machines/index.ts'
 import { runs, type RunsHandle } from '../modules/runs/index.ts'
+import { subagents, type SubagentsHandle } from '../modules/subagents/index.ts'
 import { workspace, type WorkspaceHandle } from '../modules/workspace/index.ts'
 import type { Env, Module } from '../platform/index.ts'
 import { NO_MIGRATIONS, testApp, type TestPlatformOptions } from '../platform/testing/index.ts'
@@ -69,12 +70,12 @@ const ULID = /\b[a-z]+_[0-9A-HJKMNP-TV-Z]{26}\b/g
 export const way = (route: string, ask: Way['ask']): Way => ({ route, ask })
 
 export async function twoAccounts(options: TestPlatformOptions = {}, served: readonly Module[] = modules) {
-  const opened: { runs?: RunsHandle; bot?: BotHandle; channels?: ChannelsHandle; records?: WorkspaceHandle; direct?: Hono<Env> } = {}
+  const opened: { runs?: RunsHandle; computers?: MachinesHandle; bot?: BotHandle; channels?: ChannelsHandle; records?: WorkspaceHandle; subagents?: SubagentsHandle; direct?: Hono<Env> } = {}
   const probe: Module = {
     name: 'probe',
     migrations: NO_MIGRATIONS,
     start(_platform, use) {
-      Object.assign(opened, { runs: use(runs), bot: use(bot), channels: use(channels), records: use(workspace) })
+      Object.assign(opened, { runs: use(runs), computers: use(machines), bot: use(bot), channels: use(channels), records: use(workspace), subagents: use(subagents) })
       return { direct: app => void (opened.direct = app) }
     },
   }
@@ -83,8 +84,8 @@ export async function twoAccounts(options: TestPlatformOptions = {}, served: rea
   })
   after(() => platform.close())
   setPollHold(platform, 0)
-  const { runs: work, bot: talk, channels: mail, records, direct } = opened
-  assert.ok(work && talk && mail && records && direct)
+  const { runs: work, computers, bot: talk, channels: mail, records, subagents: parts, direct } = opened
+  assert.ok(work && computers && talk && mail && records && parts && direct)
 
   let asked = 0
   const fresh = () => `ask-${++asked}`
@@ -130,7 +131,7 @@ export async function twoAccounts(options: TestPlatformOptions = {}, served: rea
     return { name, accountId, headers, ids, heard, ask, ok, all, put, patch, at }
   }
 
-  return { app, direct, platform, runs: work, bot: talk, channels: mail, records, fresh, send, person, first: await person('first'), second: await person('second') }
+  return { app, direct, platform, runs: work, computers, bot: talk, channels: mail, records, subagents: parts, fresh, send, person, first: await person('first'), second: await person('second') }
 }
 
 export type Two = Awaited<ReturnType<typeof twoAccounts>>

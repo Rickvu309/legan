@@ -13,8 +13,18 @@ const hub = (more: Partial<Hub> = {}): Hub => ({ id: 'desktop', machine: 'deskto
 const inUse = (more: Partial<HubUse> = {}): HubUse => ({ id: 'laptop', machine: 'laptop', mark: 'guest_1', name: 'Mira', state: 'answers', limited: null, forms: [{ form: 'anthropic', kind: 'key' }], ...more })
 const ofMira = (more: Partial<HubUse> = {}) => hubPlaces([], [inUse(more)], COMPUTERS)[0]!
 
+const OPENAI: HubAccount = { ...KEY, id: 'o', label: 'OpenAI key', form: 'responses' }
+const claudes = (...at: Parameters<typeof hubPlaces>) => hubPlaces(...at).filter(({ agent }) => agent === 'claude')
+
+test('a hub has a place for each agent that can go through it, and each says only what its own accounts give', () => {
+  const said = (...accounts: HubAccount[]) => hubPlaces([hub({ accounts })], [], COMPUTERS).map(({ source, agent, serves, cost }) => [source, agent, serves, cost])
+  assert.deepEqual(said(LOCAL, OPENAI), [['claude/hub/desktop', 'claude', true, null], ['codex/hub/desktop', 'codex', true, 'Charged per use']])
+  assert.deepEqual(said(KEY, { ...OPENAI, on: false }), [['claude/hub/desktop', 'claude', true, 'Charged per use'], ['codex/hub/desktop', 'codex', false, null]])
+  assert.deepEqual(hubPlaces([], [inUse({ forms: [{ form: 'responses', kind: 'key' }, { form: 'chat', kind: 'local' }] })], COMPUTERS).map(({ source, serves, cost }) => [source, serves, cost]), [['claude/hub/guest_1', false, null], ['codex/hub/guest_1', true, 'Its owner pays']])
+})
+
 test('a hub is saved under the key the server gives it, and a sign-in is never taken for one', () => {
-  assert.deepEqual(hubPlaces([hub()], [inUse({ machine: 'studio' })], COMPUTERS).map(({ source }) => source), ['claude/hub/desktop', 'claude/hub/guest_1'])
+  assert.deepEqual(claudes([hub()], [inUse({ machine: 'studio' })], COMPUTERS).map(({ source }) => source), ['claude/hub/desktop', 'claude/hub/guest_1'])
   assert.deepEqual(['claude/hub/mach_1', 'claude/mark/one', 'claude/hub/', 'agac_1/3', null].map(source => isHubSource(source)), [true, false, false, false, false])
   assert.deepEqual(['claude/hub/guest_1', 'claude/hub/mach_1', null].map(source => isHubSource(source, 'guest')), [true, false, false])
 })
@@ -54,7 +64,7 @@ test('a hub of another person is named after them, and its owner pays', () => {
 })
 
 test('who can use a hub follows what each side said last', () => {
-  const users = (...at: Parameters<typeof hubPlaces>) => hubPlaces(...at).map(({ source, users }) => [source, ...users])
+  const users = (...at: Parameters<typeof hubPlaces>) => claudes(...at).map(({ source, users }) => [source, ...users])
   assert.deepEqual(users([hub()], [], COMPUTERS), [['claude/hub/desktop', 'laptop']])
   assert.deepEqual(users([hub({ callers: [joined({ refusal: { by: 'hub', reason: 'tagged' } })] })], [], COMPUTERS), [['claude/hub/desktop']])
   assert.deepEqual(users([], [inUse({ state: 'silent' })], COMPUTERS), [['claude/hub/guest_1', 'laptop']])

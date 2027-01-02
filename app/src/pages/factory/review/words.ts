@@ -151,12 +151,6 @@ export const plainText = (markdown: string): string => markdown
   .replaceAll('\r\n', '\n').split('\n').map(line => line.replace(/^#{1,6} +/, '').replace(/^( {0,8})[*+] +/, '$1- ')).join('\n')
   .replaceAll(/\*\*|`/g, '').replace(/\n{2,}/g, '\n').trim()
 
-export const tookText = (startedAt: string, endedAt: string | null): string | null => {
-  const ms = endedAt ? Date.parse(endedAt) - Date.parse(startedAt) : NaN
-  if (!(ms >= 0)) return null
-  return ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000).toLocaleString('en-US')} min`
-}
-
 export const builtBy = (agent: AgentId): string => said(`Built by ${AGENTS[agent].label}`).replace('by another agent', 'by an agent')
 
 export const REMOVE_KEY = 'These changes contain what looks like a key. Remove it, and read it from the environment instead.'

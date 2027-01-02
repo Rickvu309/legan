@@ -6,6 +6,7 @@ import { reviewLimitOf } from './line.ts'
 import { setup, withFactory } from './testing/bench.ts'
 import { pullRequest } from './testing/deliveries.ts'
 import { orderIn, setupPresses } from './testing/presses.ts'
+import { factoryMember } from './testing/twoPeople.ts'
 
 type Bench = Awaited<ReturnType<typeof setupPresses>>
 
@@ -489,6 +490,15 @@ test('a new press takes over an order in line with its own pick, and leaves the 
   assert.deepEqual([(await s.orderOf(taken)).data.attempts, (await s.orderOf(left)).data.attempts], [1, 1])
 })
 
+test('a build of a press that waits keeps whether the person picked its account', async () => {
+  const s = await setupPresses()
+  const [picked, shown] = [await s.add([s.id]), await s.add([s.id])]
+  await s.pressAll([picked], { pick: { ...s.pick, pickedAccount: true } })
+  await s.pressAll([shown])
+  const waiting = (await s.pressRows()).flatMap(row => row.waiting as { order: string; pick: { source: string; pickedAccount?: true } }[])
+  assert.deepEqual(waiting.map(one => [one.order, one.pick.pickedAccount]).toSorted(), [[picked, true], [shown, undefined]].toSorted())
+})
+
 test('a press without a pick keeps what the rule chose then, also when another source becomes the first choice', async () => {
   const s = await setupPresses()
   const id = await s.add([s.id])
@@ -894,4 +904,66 @@ test('a repeated press starts one build, in a conversation of its own', async ()
   assert.deepEqual(jobs.map(job => [job.id, orderIn(job)]), [[attempt.run, id]])
   assert.equal((await s.runs.get(s.person.accountId, chat.id))?.requestId, requestId)
   assert.equal((await s.post('/runs', { sessionId: 'notes', requestId: requestId + '/build', message: 'Notes' })).status, 400)
+})
+
+test('the Owner’s existing Factory work goes on outside the private team', async () => {
+  const s = await setupPresses()
+  const { accountId } = s.person
+  const member = await factoryMember(s)
+  const team = (mutationId: string, members: string[]) => s.sync(s.person, {
+    mutationId, collection: 'teams', id: 'studio', op: 'patch', data: { access: 'private', members },
+  })
+  assert.equal((await team('private', [accountId, member]))?.status, 'applied')
+  assert.equal((await s.limit(8))?.status, 'applied')
+  const compared = await s.review(2)
+  const pull = await s.open()
+  const waiting = await s.add([s.id])
+  assert.deepEqual((await s.pressAll([waiting])).body.press.waiting, [waiting])
+  const moving = await s.add()
+  const laptop = await s.computer(s.person, 'Laptop')
+  assert.equal((await s.post(`/factory/work-orders/${moving}/attempts`, { pick: s.pick, anyway: true })).status, 200)
+  const run = (await s.desk.claim([], { proxy: { address: '100.64.0.9:47810', name: null } })).find(one => orderIn(one) === moving)
+  assert.ok(run)
+  assert.equal(await s.desk.report(run, [{ seq: 1, type: 'started' }]), 200)
+  const move = await s.post(`/factory/attempts/${moving}:1/move`, { pick: { source: `${laptop.account}/1`, machine: laptop.machineId, model: 'haiku' } })
+  assert.equal(move.status, 200, JSON.stringify(move.body))
+  assert.equal((await team('member-only', [member]))?.status, 'applied')
+  assert.equal((await s.post(`/factory/deliveries/${pull}/refresh`)).status, 404)
+
+  assert.equal(await s.desk.report(run, [{ seq: 2, type: 'stopped' }]), 200)
+  const finished = await s.request(`/api/runner/runs/${run.id}/unfinished`, {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${s.desk.token}` }, body: JSON.stringify({ leaseToken: run.leaseToken, why: 'nothing' }),
+  })
+  assert.equal(finished.status, 200)
+  await s.platform.outbox.drain()
+  const next = (await laptop.claim()).find(one => orderIn(one) === moving)
+
+  s.platform.clock.advance(31 * 60_000)
+  const first = await s.desk.claim()
+  await s.askGitHub()
+  const jobs = [...first, ...await s.desk.claim()]
+  const comparison = jobs.find(({ work }) => work?.action === 'compare')?.work
+
+  const [changed] = await s.records.mutate(accountId, 'server:factory', [{ mutationId: 'factory:unblocked', collection: 'workOrders', id: waiting, op: 'patch', data: { blockedBy: [] } }])
+  assert.equal(changed?.status, 'applied')
+  await s.minuteLater()
+  await s.look()
+
+  const pressed = (await s.records.get(accountId, 'workOrders', waiting))?.data
+  assert.deepEqual({
+    moveStarted: next?.work?.attempt === 2,
+    pullChecked: jobs.some(({ work }) => work?.action === 'deliver' && work.order === s.id && work.quiet && work.pullRequest === 7),
+    buildsCompared: comparison?.action === 'compare' && compared.every(id => comparison.results.some(result => result.order === id)),
+    pressStarted: pressed?.attempts === 1,
+  }, { moveStarted: true, pullChecked: true, buildsCompared: true, pressStarted: true }, JSON.stringify(pressed?.line))
+})
+
+test('merging outside the default branch keeps dependent work waiting', async () => {
+  const s = await setupPresses()
+  const id = await s.add([s.id])
+  await s.pressAll([id])
+  await s.deliverAs('release', { state: 'merged', target: 'release', otherBranch: true })
+  await s.look()
+  assert.deepEqual([await s.stage(id), await s.why(id)], ['ready', { kind: 'not_merged', order: s.id, target: 'release' }])
+  assert.match(messageOf(await start(s, id)) ?? '', /merged into release/)
 })

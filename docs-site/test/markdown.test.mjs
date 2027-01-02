@@ -35,9 +35,9 @@ test('keys, tabs and accordions keep their text', () => {
 })
 
 test('screenshots become an image with an origin and vanish without one', () => {
-  const source = '<Screenshot story="pages--settings-members" alt="The Members settings page" />'
+  const source = '<Screenshot story="pages--settings-labels" alt="The Labels settings page" />'
   assert.equal(mdxToMarkdown(source), '')
-  assert.equal(mdxToMarkdown(source, { origin }), '![The Members settings page](https://docs.legan.app/shots/pages--settings-members-light.webp)\n')
+  assert.equal(mdxToMarkdown(source, { origin }), '![The Labels settings page](https://docs.legan.app/shots/pages--settings-labels-light.webp)\n')
 })
 
 test('code fences keep the language and drop the meta', () => {

@@ -1,3 +1,4 @@
+import { FACTORY_ACCESS_WORDS } from '../../../lib/presentation.ts'
 import type { Computer, FitsWait, OrderFits, WorkAttempt, WorkFits, WorkOrder } from '../../../../../shared/index.ts'
 import { howItUpdates } from '../../../lib/updates/updates.ts'
 import { mergedSince, mergedWords, type Facts } from './mergedSince.ts'
@@ -7,8 +8,10 @@ type Place = Pick<Computer, 'status' | 'pausedAt'> & Partial<Pick<Computer, 'not
 type Wait = FitsWait | 'not_by_itself'
 
 const WAIT: Record<Wait, (machine: string, computer: Place) => string> = {
+  factory_access_lost: () => FACTORY_ACCESS_WORDS,
   runner_outdated: (machine, computer) => `Legan on ${machine} is too old to compare again. ${howItUpdates('compares', computer ?? null)}`,
   machine_revoked: machine => `Legan can’t compare again, because ${machine} was removed.`,
+  shared_compare: () => 'A shared computer doesn’t compare results.',
   too_many: () => 'Legan compares only the 20 newest open results again.',
   branch_moved: () => 'Its pull request has newer commits, so Legan can’t compare it again.',
   not_fetched: machine => `${machine} couldn’t get the newest commits of that branch. Legan will try again.`,

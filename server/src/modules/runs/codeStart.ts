@@ -1,9 +1,12 @@
 import { z } from 'zod'
-import type { WorkCodeStart, WorkSpec } from '../../../../shared/index.ts'
+import type { WorkCode, WorkCodeStart, WorkSpec } from '../../../../shared/index.ts'
 import type { AccountId, MachineId, RunId, Tx } from '../../platform/index.ts'
 import type { AgentSpec } from './work.ts'
 
 const FROM = [0, 2, 220]
+const UNFINISHED_FROM = [0, 2, 227]
+
+export const NOT_HERE = { reason: 'unfinished_not_here', error: 'The unfinished code didn’t come, so this build didn’t start.' }
 
 export type CodeAsk = { run: RunId; owner: AccountId; person: AccountId; caller: MachineId; holder: MachineId; repository: string; commit: string }
 
@@ -15,11 +18,14 @@ const started = z.object({ how: z.enum(['commit', 'summary']), from: z.enum(['he
 
 const codeOf = (work: WorkSpec | null) => (work?.action === 'build' ? work.code : undefined)
 
-const startsFromCode = (version: string | null): boolean => {
+const atLeast = (version: string | null, from: readonly number[]): boolean => {
   const have = /^(\d+)\.(\d+)\.(\d+)$/.exec(version ?? '')?.slice(1).map(Number)
-  const at = have ? FROM.findIndex((part, i) => part !== have[i]) : 0
-  return !!have && (at < 0 || (have[at] ?? 0) > (FROM[at] ?? 0))
+  const at = have ? from.findIndex((part, i) => part !== have[i]) : 0
+  return !!have && (at < 0 || (have[at] ?? 0) > (from[at] ?? 0))
 }
+
+const takes = ({ other, unfinished }: WorkCode, version: string | null): boolean =>
+  unfinished ? atLeast(version, UNFINISHED_FROM) : !other || atLeast(version, FROM)
 
 export function withCode(work: AgentSpec, prompt: string | null): AgentSpec {
   if (work.action !== 'build' || !work.code) return work
@@ -29,8 +35,12 @@ export function withCode(work: AgentSpec, prompt: string | null): AgentSpec {
 
 export const usesEarlier = (work: WorkSpec | null): boolean => work?.action === 'build' && !!(work.from || work.code)
 
-export const startAtClaim = (work: WorkSpec | null, version: string | null): WorkCodeStart | null =>
-  codeOf(work)?.other && !startsFromCode(version) ? { how: 'summary', why: 'runner_outdated_here' } : null
+export const takesUnfinished = (version: string | null): boolean => atLeast(version, UNFINISHED_FROM)
+
+export const startAtClaim = (work: WorkSpec | null, version: string | null): WorkCodeStart | null => {
+  const code = codeOf(work)
+  return code && !takes(code, version) ? { how: 'summary', why: 'runner_outdated_here' } : null
+}
 
 export function startedFrom(work: WorkSpec | null, event: Record<string, unknown>): WorkCodeStart | null {
   const found = codeOf(work) ? started.safeParse(event) : null
@@ -38,6 +48,9 @@ export function startedFrom(work: WorkSpec | null, event: Record<string, unknown
   const { how, from, why } = found.data
   return how === 'commit' ? { how, from: from ?? 'here' } : { how, why: why ?? 'unknown' }
 }
+
+export const lacksUnfinished = ({ work, code_start }: { work: WorkSpec | null; code_start: WorkCodeStart | null }): boolean =>
+  (!!codeOf(work)?.unfinished && code_start?.how === 'summary') || (work?.action === 'build' && !!work.onto?.resolve && !!work.resumed && !work.code && !work.from)
 
 export const countedCode = ({ from, why }: WorkCodeStart) => ({ from: from ?? 'none', ...(why && { reason: why }) })
 

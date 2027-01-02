@@ -101,6 +101,11 @@ test('jobs follow the one rule unless ROUTER says off, and a misspelt value is r
   assert.throws(() => loadConfig({ ...base, ROUTER: 'Off' }), /ROUTER/)
 })
 
+test('messages into work that goes on are off until MESSAGES_NOW says on, and a misspelt value is refused', () => {
+  assert.deepEqual([{}, { MESSAGES_NOW: 'off' }, { MESSAGES_NOW: 'on' }].map(env => loadConfig({ ...base, ...env }).messagesNow), [false, false, true])
+  for (const wrong of ['yes', 'On', '']) assert.throws(() => loadConfig({ ...base, MESSAGES_NOW: wrong }), /MESSAGES_NOW/)
+})
+
 const ownSources = (env: Record<string, string>) => loadConfig({ ...base, ...env }).ownSourcesFor
 
 test('nobody uses an AI address with a key until OWN_SOURCES says so, its list holds workspace ids, and a misspelt value is refused', () => {
@@ -257,5 +262,18 @@ test('invitations open for listed workspaces or all and stay closed by default',
   assert.equal(invitationsFor(' all '), 'all')
   for (const wrong of ['*', 'ALL', 'private-value', `all,${one}`]) {
     assert.throws(() => invitationsFor(wrong), (error: Error) => error.message.includes('INVITES_OPEN_FOR') && !error.message.includes(wrong))
+  }
+})
+
+const factoryMembersFor = (value?: string) => loadConfig({ ...base, FACTORY_MEMBERS_FOR: value }).factoryMembersFor
+
+test('the software factory for members opens for listed workspaces or all and stays closed by default', () => {
+  const one = 'acct_' + '0'.repeat(26)
+  const two = 'acct_' + '1'.repeat(26)
+  for (const empty of [undefined, '', ' ', ',']) assert.deepEqual(factoryMembersFor(empty), new Set())
+  assert.deepEqual(factoryMembersFor(` ${one}, ${two},${one}`), new Set([one, two]))
+  assert.equal(factoryMembersFor(' all '), 'all')
+  for (const wrong of ['*', 'ALL', 'private-value', `all,${one}`]) {
+    assert.throws(() => factoryMembersFor(wrong), (error: Error) => error.message.includes('FACTORY_MEMBERS_FOR') && !error.message.includes(wrong))
   }
 })

@@ -33,6 +33,7 @@ test('a stop that is handled late leaves the sub-agents of a later request alone
   const [later, again] = [await s.started(next.id), await s.started(next.id, { to: taken.session })]
   await s.drain()
   assert.deepEqual(await states(s, [early, later, again]), ['stopping', 'queued', 'queued'])
+  assert.deepEqual(await stoppedBy(s), { [early.run]: 'with_main', [taken.run]: 'with_main', [later.run]: null, [again.run]: null })
 })
 
 test('after the main chat ended its turn, stopAll stops the sub-agents that go on', async () => {
@@ -103,7 +104,7 @@ test('a deleted chat of one sub-agent stops and forgets that one', async () => {
 
 const stoppedBy = async (s: Bench) => Object.fromEntries((await s.platform.db.query<{ run: string; by: string | null }>('select run_id as run, stopped_by as by from subagents_starts')).rows.map(row => [row.run, row.by]))
 
-test('it is written down who stopped a sub-agent, on its newest start, and with the main chat also for one that had ended', async () => {
+test('older servers see the wake block on every start through the stopped turn', async () => {
   const s = await bench()
   const main = await s.main()
   const chat = await session(s, main.id)
@@ -117,8 +118,10 @@ test('it is written down who stopped a sub-agent, on its newest start, and with 
   assert.equal(await s.subagents.stop(s.me, s.me, chat, ended.session, 'person'), false)
   assert.deepEqual(await stoppedBy(s), { [ended.run]: null, [next.run]: null, [person.run]: 'person', [agent.run]: 'main_agent' })
   await s.done(main)
-  await s.subagents.stopAll(s.me, s.me, chat)
-  assert.deepEqual(await stoppedBy(s), { [ended.run]: null, [next.run]: 'with_main', [person.run]: 'with_main', [agent.run]: 'with_main' })
+  assert.equal(await s.subagents.stopAll(s.me, s.me, chat), 0)
+  const { rows } = await s.platform.db.query<{ stop_actor: string | null }>('select stop_actor from subagents_starts order by n')
+  assert.deepEqual(rows.map(row => row.stop_actor), [null, 'person', 'main_agent', null])
+  assert.deepEqual(await stoppedBy(s), { [ended.run]: 'with_main', [next.run]: 'with_main', [person.run]: 'with_main', [agent.run]: 'with_main' })
 })
 
 test('stopAll leaves the sub-agents of another person alone', async () => {
@@ -137,15 +140,14 @@ test('a main run that starts while stopAll waits for the chat is stopped too', a
   const sub = await s.started(main.id)
   await s.done(main)
   let stopping: Promise<number> | undefined
-  let woken: { id: string } | undefined
-  await s.platform.db.tx(async tx => {
-    await tx.query("select pg_advisory_xact_lock(hashtextextended('subagents:' || $1 || ':' || $2, 0))", [s.me, 'talk'])
-    stopping = s.subagents.stopAll(s.me, s.me, 'talk')
-    await untilWaiting(s.platform, 1)
-    woken = await s.runs.start(s.me, { sessionId: 'talk', requestId: 'wake', message: 'Go on', startedBy: s.me })
+  const woken = await s.runs.start(s.me, { sessionId: 'talk', requestId: 'wake', message: 'Go on', startedBy: s.me }, {
+    also: async () => {
+      stopping = s.subagents.stopAll(s.me, s.me, 'talk')
+      await untilWaiting(s.platform, 1)
+    },
   })
   assert.equal(await stopping, 1)
-  assert.deepEqual(await states(s, [sub, { run: woken!.id }]), ['stopped', 'stopped'])
+  assert.deepEqual(await states(s, [sub, { run: woken.id }]), ['stopped', 'stopped'])
 })
 
 test('the sub-agents of every earlier request stop with a later one, whatever the clock of the server said', async () => {
@@ -207,4 +209,17 @@ test('stopAll stops the sub-agents of a chat that waits for an answer, and its q
   await s.report(main, [{ type: 'question', text: 'Which one?' }])
   assert.equal(await s.subagents.stopAll(s.me, s.me, await session(s, main.id)), 1)
   assert.deepEqual(await states(s, [sub, { run: main.id }]), ['stopped', 'waiting_input'])
+})
+
+for (const how of ['Stop', 'Stop all']) test(`${how} leaves another person’s earlier start in the same chat unmarked`, async () => {
+  const s = await bench()
+  const main = await s.main()
+  const first = await s.started(main.id)
+  await s.done(await s.works(first.run))
+  const next = await s.started(main.id, { to: first.session })
+  await s.platform.db.query('update subagents_starts set started_by = $1 where run_id = $2', [newId('acct'), first.run])
+  if (how === 'Stop') await s.runs.stop(s.me, main.id as RunId)
+  else assert.equal(await s.subagents.stopAll(s.me, s.me, await session(s, main.id)), 1)
+  await s.drain()
+  assert.deepEqual(await stoppedBy(s), { [first.run]: null, [next.run]: 'with_main' })
 })

@@ -37,7 +37,7 @@ async function twoComputers(t, { change = { 'first.js': 'first\n' }, ...options 
   const code = { attempt: 1, commit: head, branch: BRANCH, computer: 'Laptop', other: true }
   const second = (withCode = WITH, without = WITHOUT, work = {}) => b.order(without, { attempt: 2, code: { ...code, prompt: withCode }, ...work })
   const events = (task, type) => b.backend.events(task.id).filter(event => event.type === type)
-  return { ...b, laptop, head, sends, host, turned, second, events, asked: step => b.backend.grants.asked.filter(one => one.step === step) }
+  return { ...b, laptop, head, code, sends, host, turned, second, events, asked: step => b.backend.grants.asked.filter(one => one.step === step) }
 }
 
 test('a second build on another computer goes on from the files of the first one', UNIX, async t => {
@@ -78,7 +78,7 @@ test('when the first computer has its proxy off or no longer has the commit, the
   const gone = b.second()
   const done = await b.last(gone, SLOW_BUILD)
   assert.deepEqual([done.type, done.evidence?.files.map(({ path }) => path)], ['done', ['again.js']], JSON.stringify(done))
-  assert.deepEqual(b.events(gone, 'code').map(({ how, why }) => [how, why]), [['summary', 'commit_missing']])
+  assert.deepEqual(b.events(gone, 'code').map(({ how, why }) => [how, why]), [['summary', 'commit_gone']])
   b.backend.grants.refuse.code = ['proxy_off', 'The proxy is off on Laptop.']
   const off = b.second(WITH, WITHOUT, { attempt: 3 })
   assert.equal((await b.last(off)).type, 'done')
@@ -150,7 +150,7 @@ test('a commit that is gone from the computer that made it is got again, or the 
   b.backend.grants.refuse.code = ['commit_missing', 'Gone.']
   const gone = b.order(WITH, { attempt: 2, ...own })
   const done = await b.last(gone, SLOW_BUILD)
-  assert.deepEqual([done.type, done.evidence?.files.map(({ path }) => path), b.events(gone, 'code').map(({ how, why }) => [how, why])], ['done', ['again.js'], [['summary', 'commit_missing']]], JSON.stringify(done))
+  assert.deepEqual([done.type, done.evidence?.files.map(({ path }) => path), b.events(gone, 'code').map(({ how, why }) => [how, why])], ['done', ['again.js'], [['summary', 'commit_gone']]], JSON.stringify(done))
   delete b.backend.grants.refuse.code
   assert.deepEqual((await b.last(b.order(WITH, { attempt: 3, ...own }))).evidence?.files.map(({ path }) => path), ['first.js', 'second.js'])
 })
@@ -170,6 +170,21 @@ test('when this computer can’t keep the code, the reason is about this compute
     putBack(b)
     assert.deepEqual([b.events(task, 'code').map(({ how, why }) => [how, why]), done.type, done.evidence?.files.map(({ path }) => path)], [[['summary', 'code_not_kept']], 'done', ['again.js']], JSON.stringify(done))
   })
+})
+
+test('unfinished code of another computer comes the same way, gets no branch, and goes when the build has finished', UNIX, async t => {
+  const b = await twoComputers(t)
+  run(b.laptop, 'checkout', '-q', 'main')
+  run(b.laptop, 'branch', '-qD', BRANCH)
+  run(b.laptop, 'update-ref', 'refs/legan-unfinished/wo-1-attempt-1-abcdef', b.head)
+  const names = () => run(b.folder, 'for-each-ref', '--format=%(refname)', 'refs/heads/legan', 'refs/legan', 'refs/legan-unfinished')
+  const half = b.second("done('LEGAN_QUESTION: Which one?')", WITHOUT, { code: { ...b.code, unfinished: true, prompt: "done('LEGAN_QUESTION: Which one?')" } })
+  assert.equal((await b.last(half, SLOW_BUILD)).type, 'question')
+  assert.equal(names(), 'refs/legan-unfinished/wo-1-attempt-1-abcdef')
+  const task = b.second(WITH, WITHOUT, { attempt: 3, code: { ...b.code, unfinished: true, prompt: WITH } })
+  const done = await b.last(task, SLOW_BUILD)
+  assert.deepEqual([done.type, done.evidence?.files.map(({ path }) => path), b.events(task, 'code')[0].from], ['done', ['first.js', 'second.js'], 'here'], JSON.stringify(done))
+  assert.doesNotMatch(names(), /unfinished/)
 })
 
 test('a stop ends the build at once while Legan doesn’t answer the question for the code', UNIX, async t => {

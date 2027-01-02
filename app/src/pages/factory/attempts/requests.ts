@@ -12,7 +12,9 @@ export function createRequests(newId: () => string): Requests {
       const requestId = ids.get(subject) ?? newId()
       ids.set(subject, requestId)
       try {
-        return await call(requestId)
+        const response = await call(requestId)
+        if (subject.startsWith('move:')) ids.delete(subject)
+        return response
       } finally {
         sending.delete(subject)
       }
