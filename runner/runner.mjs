@@ -88,6 +88,7 @@ export const KNOWN_EVERYWHERE = ['claude', 'codex']
 const UNNAMED_MS = [1, 5, 30, 60].map(minutes => minutes * 60 * 1000)
 const MOST_AT_ONCE = 3
 const CUT_OFF = new Set(['fail', 'stop', 'closed', 'leaseLost', 'revoked', 'restarted'])
+const LEAVES_WITHIN_MS = [50, 100, 200, 400, 800, 1600, 1600]
 const CHAT_OVER = new Set(['settling', 'ended', 'lost'])
 const ASKS = ['fork', 'again']
 const ONLY_ANSWERS = { closed: true, chat: false, web: false, read: null, tools: null, streams: [] }
@@ -530,7 +531,24 @@ export function createRunner({
     if (run.hub && !goesThroughHub(run.agent)) return dispatch(run, { type: 'fail', error: `Legan can’t use ${AGENTS[run.agent].name} through a hub yet. Choose Claude Code or Codex, then start it again.`, reason: 'source_unsupported' })
     const waiting = [...saving].filter(r => (!run.ask && !r.ask && r.folder === run.folder) || (run.resumeSessionId && talksOf(r).includes(run.resumeSessionId)))
     if (waiting.length) run.after = Promise.all([run.after, ...waiting.map(r => r.over)])
-    const busy = [...runs.values()].some(r => r !== run && inTheWay(run, r) && UNSETTLED.has(r.state) && r.state !== 'settling')
+    if (run.job && inFolder(run).length) void untilLeft(run).then(() => begin(run))
+    else begin(run)
+  }
+
+  const inFolder = run => [...runs.values()].filter(r => r !== run && inTheWay(run, r) && UNSETTLED.has(r.state) && r.state !== 'settling')
+
+  async function untilLeft(run) {
+    for (const ms of LEAVES_WITHIN_MS) {
+      const others = inFolder(run)
+      if (!others.length || run.state !== 'claimed' || lifetime.signal.aborted) return
+      for (const other of others) beat(other)
+      await pause(ms)
+    }
+  }
+
+  function begin(run) {
+    if (run.state !== 'claimed' || lifetime.signal.aborted) return
+    const busy = inFolder(run).length > 0
     if (busy && run.ask) return dispatch(run, { type: 'fail', error: 'This conversation is still at work, so it can’t answer another question yet.', reason: 'folder_busy' })
     if (busy) return dispatch(run, { type: 'fail', error: 'Another run is still working in this session’s folder.', reason: 'folder_busy' })
     if (probing && needsAgentHere(run)) void Promise.race([probing, pause(probeWaitMs)]).then(() => { probing = null; return prepare(run) })

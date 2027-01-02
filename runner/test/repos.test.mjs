@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -94,6 +94,77 @@ test('adding a repository again keeps every option that was left out, and says w
   await repo('remove', 'Store')
   await repo('add', folder)
   assert.deepEqual(home.readRepos().map(({ name, checks, tools: opened }) => ({ name, checks, opened })), [{ name: 'app', checks: [], opened: undefined }], 'removing it first starts over')
+})
+
+const scripts = list => JSON.stringify({ scripts: list, devDependencies: { eslint: '1.0.0' } })
+
+test('adding a repository with no options takes the install command from its lockfile and the checks from its scripts, and runs none of them', UNIX, async t => {
+  const { dir, home, repo } = place(t)
+  const trace = join(dir, 'ran')
+  const { folder } = repository(dir, 'app', { 'package.json': scripts({ build: `touch ${trace}`, typecheck: 'tsc', lint: 'eslint .', test: 'node --test', dev: 'vite' }), 'package-lock.json': '{}' })
+  const { code, text } = await repo('add', folder)
+  assert.equal(code, 0, text)
+  const [saved] = home.readRepos()
+  assert.deepEqual([saved.install, saved.checks.map(({ command, online }) => [command, online])], ['npm ci', [['npm test', false], ['npm run lint', false], ['npm run typecheck', false], ['npm run build', false]]])
+  assert.match(text, /with the internet: npm ci\n[\s\S]*npm run build\n[\s\S]*Legan found these in package-lock\.json and package\.json, and ran none of them\. To change them, add the repository again with --install "<command>" or --check "<command>"\./)
+  assert.equal(existsSync(trace), false)
+})
+
+test('each package manager has its own install command and runs its own scripts', UNIX, async t => {
+  for (const [files, install, checks] of [
+    [{ 'pnpm-lock.yaml': '' }, 'pnpm install --frozen-lockfile', ['pnpm test', 'pnpm run lint']],
+    [{ 'yarn.lock': '' }, 'yarn install --frozen-lockfile', ['yarn test', 'yarn run lint']],
+    [{ 'yarn.lock': '', '.yarnrc.yml': '' }, 'yarn install --immutable', ['yarn test', 'yarn run lint']],
+    [{ 'bun.lock': '' }, 'bun install --frozen-lockfile', ['bun run test', 'bun run lint']],
+    [{ 'bun.lockb': '' }, 'bun install --frozen-lockfile', ['bun run test', 'bun run lint']],
+    [{ 'npm-shrinkwrap.json': '{}' }, 'npm ci', ['npm test', 'npm run lint']],
+  ]) {
+    const { dir, home, repo } = place(t)
+    const { folder } = repository(dir, 'app', { 'package.json': scripts({ test: 'x', lint: 'y' }), ...files })
+    assert.equal((await repo('add', folder)).code, 0)
+    const [saved] = home.readRepos()
+    assert.deepEqual([saved.install, saved.checks.map(({ command }) => command)], [install, checks], Object.keys(files).join())
+  }
+})
+
+test('a repository without packages, or in a language Legan does not know, gets no command', UNIX, async t => {
+  for (const files of [{ 'index.html': '<h1>Hi</h1>' }, { 'go.mod': 'module app' }, { 'package.json': '{ not json' }, { 'package.json': JSON.stringify({ scripts: { test: 'echo "Error: no test specified" && exit 1', start: 'x' } }) }]) {
+    const { dir, home, repo } = place(t)
+    const { folder } = repository(dir, 'app', files)
+    const { code, text } = await repo('add', folder)
+    assert.equal(code, 0, text)
+    const [saved] = home.readRepos()
+    assert.deepEqual([saved.install, saved.checks], [undefined, []], Object.keys(files).join())
+    assert.match(text, /It has no checks yet/)
+    assert.doesNotMatch(text, /Legan found/)
+  }
+})
+
+test('packages with no lockfile get no install command, and Legan says so', UNIX, async t => {
+  const { dir, home, repo } = place(t)
+  const { folder } = repository(dir, 'app', { 'package.json': scripts({ test: 'x' }) })
+  const { text } = await repo('add', folder)
+  assert.equal(home.readRepos()[0].install, undefined)
+  assert.match(text, /package\.json names packages but there is no lockfile, so Legan installs nothing\. Give the command with --install "<command>"\./)
+})
+
+test('what the owner gives wins over what Legan finds, and what is saved stays', UNIX, async t => {
+  const { dir, home, repo } = place(t)
+  const { folder } = repository(dir, 'app', { 'package.json': scripts({ test: 'x', lint: 'y' }), 'package-lock.json': '{}' })
+  const saved = () => { const [{ install, checks }] = home.readRepos(); return [install, checks.map(({ command }) => command)] }
+  await repo('add', folder, '--install', 'make deps', '--check', 'make test')
+  assert.deepEqual(saved(), ['make deps', ['make test']])
+  await repo('add', folder)
+  assert.deepEqual(saved(), ['make deps', ['make test']])
+  await repo('add', folder, '--install', '')
+  await repo('add', folder)
+  assert.deepEqual(saved(), [undefined, ['make test']], 'an install command that was taken off stays off')
+  await repo('remove', 'app')
+  assert.match((await repo('add', folder, '--check', 'make test')).text, /Legan found the install command in package-lock\.json/)
+  assert.deepEqual(saved(), ['npm ci', ['make test']])
+  await repo('remove', 'app')
+  await repo('add', folder, '--install', '')
+  assert.deepEqual(saved(), [undefined, ['npm test', 'npm run lint']])
 })
 
 test('only a repository outside GitHub is told that Legan can’t open its pull requests', UNIX, async t => {

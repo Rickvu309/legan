@@ -2,12 +2,12 @@ import type { AgentAccount, AgentId, AiSource, Computer, HubBecause, PullRequest
 import { accountsOf, isAddress } from '../../../lib/accounts/accounts.ts'
 import { AGENTS, AGENT_IDS, anyAgent, can, firstAble, isSharedComputer, knowsAgent, mayPick, modelsOf, modelShortName, recordAgents, said } from '../../../lib/agent/computer.ts'
 import { capital, hubStandsIn, isHubSource, throughHub, type HubPlace } from '../../../lib/hubs/hubs.ts'
-import { addRepository, leganCommand } from '../../../lib/agent/fixes.ts'
+import { addingNote, addRepository, leganCommand } from '../../../lib/agent/fixes.ts'
 import { costLine } from '../../../lib/order/orderWords.ts'
 import { NOT_YET, notYet } from '../../../lib/notYet/notYet.ts'
 import { howItUpdates } from '../../../lib/updates/updates.ts'
 import { whenText } from '../../../lib/when.ts'
-import { CLEAN_COPY, repositoryName } from '../kit/repository.ts'
+import { repositoryName } from '../kit/repository.ts'
 
 type ComputerReason = 'windows' | 'machine_offline' | 'machine_paused' | 'machine_revoked' | 'runner_outdated' | 'repo_missing' | 'repo_unclean' | 'repo_unsupported' | 'repo_problem' | 'sandbox_unavailable' | 'computer_folder'
 
@@ -86,7 +86,14 @@ const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: st
   machine_offline: n => ({ says: `${n.computer} ${n.seen ? `has been offline since ${whenText(n.seen, { mid: true })}` : 'is offline'}.`, short: n.seen ? `Offline since ${whenText(n.seen, { mid: true })}.` : 'Offline.', fix: wake(n.computer, CHOOSE.computer) }),
   machine_paused: n => ({ says: `${n.computer} is paused, so it takes no new work.`, short: 'Paused, so it takes no new work.', fix: { text: 'Resume it in Settings.', action: { does: 'open_computers', label: 'Open computer', at: 'take' } } }),
   machine_revoked: n => ({ says: `${n.computer} was removed from Legan.`, short: 'Removed from Legan.', fix: { text: 'Choose another computer.', action: CHOOSE.computer } }),
-  repo_missing: n => ({ says: `${n.computer} doesn’t have ${n.repository} added.`, short: `Doesn’t have ${n.repository} added.`, fix: { text: `Legan can’t add it from here. On ${n.computer}, run this in the repository’s folder, with your own commands. ${CLEAN_COPY}`, command: addRepository(n) } }),
+  repo_missing: n => {
+    const named = n.repository !== NAMELESS.repository
+    return {
+      says: named ? `${n.computer} doesn’t have ${n.repository} added.` : `${n.computer} has no repository added.`,
+      short: named ? `Doesn’t have ${n.repository} added.` : 'No repository added.',
+      fix: { text: `Legan can’t add ${named ? 'it' : 'one'} from here. On ${n.computer}, run this in ${named ? 'the' : 'your'} repository’s folder. ${addingNote(n.runnerVersion)}`, command: addRepository(n) },
+    }
+  },
   repo_unclean: n => ({ says: `${n.repository} on ${n.computer} has changes that aren’t committed.`, short: `${n.repository} has changes that aren’t committed.`, fix: { text: `Commit them on ${n.computer}, then build again.` } }),
   repo_unsupported: n => ({ says: `${n.repository} on ${n.computer} isn’t a repository Legan can build.`, short: `${n.repository} isn’t a repository Legan can build.`, fix: { text: n.detail ?? `Run this on ${n.computer} to see why.`, ...(!n.detail && { command: leganCommand('repo list') }) } }),
   repo_problem: n => ({ says: `${n.repository} on ${n.computer} can’t be used. ${n.detail ?? ''}`.trim(), short: `${n.repository} can’t be used. ${n.detail ?? ''}`.trim(), fix: { text: `Fix it on ${n.computer}, then run this in the repository’s folder.`, command: leganCommand('repo add .') } }),
@@ -141,11 +148,13 @@ const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: st
 
 export const TARGET_REASONS = Object.keys(WORDS) as readonly TargetReason[]
 
-const NAMELESS: TargetNames = { computer: 'The computer you chose', accountComputer: 'The account’s computer', agent: firstAble('builds'), repository: 'The repository', hub: 'the hub' }
+const NAMELESS: TargetNames = { computer: 'the computer you chose', accountComputer: 'the account’s computer', agent: firstAble('builds'), repository: 'the repository', hub: 'the hub' }
+
+const started = (text: string): string => said(text.replace(/(^|[.!?] )the (?=computer you chose|account’s computer|repository)/g, '$1The '))
 
 export const explain = (reason: TargetReason, names: Partial<TargetNames> = {}): Blocked => {
   const { says, short = says, fix } = WORDS[reason]({ ...NAMELESS, ...names })
-  return { reason, says: said(says), short: said(short), fix: { ...fix, text: said(fix.text) } }
+  return { reason, says: started(says), short: started(short), fix: { ...fix, text: started(fix.text) } }
 }
 
 const ON_COMPUTER: Partial<Record<WorkBlock['reason'], TargetReason>> = { machine_unsupported: 'windows' }
@@ -188,7 +197,7 @@ export function computerOptions({ computers, answer, resolving }: Facts, reposit
   return usableFirst(computers.map(computer => {
     const found = answer?.computers.find(c => c.id === computer.id)
     const shared = sharedLine(computer, answer)
-    const names = { computer: computer.name, repository: repository ? repositoryName(repository) : 'The repository', os: computer.os, update: computer, runnerVersion: computer.runnerVersion, seen: computer.lastSeenAt }
+    const names = { computer: computer.name, ...(repository && { repository: repositoryName(repository) }), os: computer.os, update: computer, runnerVersion: computer.runnerVersion, seen: computer.lastSeenAt }
     if (resolving && found?.resolveBlock && !found.block) {
       const blocked = explainBlock(found.resolveBlock, names)
       return { computer, blocked: { ...blocked, says: `Update Legan on ${computer.name} to resolve conflicts.`, short: 'Update Legan to resolve conflicts.' }, warning: null, shared }
@@ -267,6 +276,7 @@ const costsMoney = ({ agent, method, address }: AgentAccount): boolean => !!addr
 
 function priceOf({ account, through, address, costs }: AccountOption, computer: Computer, { hubBecause: because }: Choice): string | null {
   if (address) return costs ? `${address.name} can cost money for each use.` : null
+  if (!through && costs && account.address?.custom) return `${AGENTS[account.agent].label} uses a custom address, ${account.address.host}. It can cost money for each use.`
   if (!through) return costs ? costLine(`${AGENTS[account.agent].label}, ${account.label}`) : null
   return because ? hubStandsIn({ because, agent: account.agent, computer: computer.name }, through) : through.cost && through.price
 }

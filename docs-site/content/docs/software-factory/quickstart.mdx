@@ -38,10 +38,10 @@ In the sidebar, select **Settings**, then **Computers**, then **Add computer**. 
 In Terminal, go to the repository's folder and run this:
 
 ```bash
-~/.legan/bin/legan repo add . --install "npm ci" --check "npm test"
+~/.legan/bin/legan repo add .
 ```
 
-It answers with "Legan may now build work in" and the name of your repository. This changes nothing in the repository. Legan gets the repository's address, its main branch and these two commands, not your files.
+It answers with "Legan may now build work in" and the name of your repository. Then it shows the commands it found in your lockfile and `package.json`, and runs none of them. [Choose your own](/software-factory/get-a-computer-ready#add-a-repository) if they aren't the ones you want. This changes nothing in the repository. Legan gets the repository's address, its main branch and those commands, not your files.
 
 In part two, a build gets the newest commits of your default branch and adds a branch of its own there. Your files and the branch you are on stay as they are.
 </Step>

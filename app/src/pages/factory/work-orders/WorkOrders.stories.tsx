@@ -293,12 +293,12 @@ export const Composer: Story = {
 }
 export const ComposerNoRepository: Story = {
   ...page(LIST, { setup: () => { startOver(); update({ computers: [] }) } }),
-  name: 'With no repository, the menu copies a command that installs the packages first',
+  name: 'With no repository, the menu copies the one command that adds any repository',
   play: async ({ canvasElement }) => {
     await userEvent.click((await within(canvasElement).findAllByRole('button', { name: 'New work order' }))[0]!)
     const dialog = within(await screen.findByRole('dialog', { name: 'New work order' }))
     await userEvent.click(dialog.getByRole('button', { name: 'Repository' }))
-    const copy = await screen.findByRole('menuitem', { name: /repo add \. --online-check "npm ci" --check "npm test"/ })
+    const copy = await screen.findByRole('menuitem', { name: /repo add \.$/ })
     await expect(copy).toHaveTextContent('Copy the command')
   },
 }

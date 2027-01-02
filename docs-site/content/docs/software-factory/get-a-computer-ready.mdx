@@ -16,15 +16,28 @@ The commands on this page start with `~/.legan/bin/legan`, which is where the ru
 
 ## Add a repository
 
-Run this in the repository's folder, with the commands that install your packages and run your tests:
+Run this in the repository's folder:
+
+```bash
+~/.legan/bin/legan repo add .
+```
+
+Legan answers with the repository, the branch it builds from, and the commands it will run. Builds start from the newest commit of the remote's default branch. Your own files and the branch you are on are never changed.
+
+When you give no commands, Legan takes them from the files you have committed. It prints what it found and runs none of it while adding.
+
+| Command | Where Legan finds it |
+| --- | --- |
+| Install | Your lockfile, for npm, pnpm, Yarn or Bun |
+| Checks | The `test`, `lint`, `typecheck` and `build` scripts in `package.json`, in that order |
+
+A repository without packages gets no command, and neither does one in a language Legan doesn't know. Give your own, which always win over what Legan finds:
 
 ```bash
 ~/.legan/bin/legan repo add . --install "npm ci" --check "npm test"
 ```
 
-Legan answers with the repository, the branch it builds from, and the checks it will run. Builds start from the newest commit of the remote's default branch. Your own files and the branch you are on are never changed.
-
-A build works in a clean copy, without the packages you installed. That's why `--install` comes first. Leave it out if your tests need no packages.
+A build works in a clean copy, without the packages you installed. That's why the install command runs first.
 
 A **check** is a command Legan runs after every build. You can add up to ten, and they run in the order you give them:
 
@@ -32,7 +45,7 @@ A **check** is a command Legan runs after every build. You can add up to ten, an
 ~/.legan/bin/legan repo add . --install "npm ci" --check "npm run lint" --check "npm test"
 ```
 
-To change the checks, add the repository again with the full list. If you give no check at all, they stay as they were.
+To change the checks, add the repository again with the full list. If you give no check at all, they stay as they were. A repository that has no checks yet gets the ones Legan finds.
 
 | Command | What it does |
 | --- | --- |

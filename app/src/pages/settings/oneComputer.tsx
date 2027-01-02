@@ -7,7 +7,7 @@ import { navigate } from '../../lib/router.ts'
 import { recentText } from '../../lib/when.ts'
 import { api, remote } from '../../lib/remote/index.ts'
 import { AGENTS, AGENT_IDS, can, setComputer } from '../../lib/agent/computer.ts'
-import { addRepository, leganCommand, sandboxRepair, sandboxSteps } from '../../lib/agent/fixes.ts'
+import { addingNote, addRepository, leganCommand, sandboxRepair, sandboxSteps } from '../../lib/agent/fixes.ts'
 import { Badge, Button, CodeBlock, EmptyState, Icon, ModelLogo, Select, SettingsCard, SettingsRow, SettingsSection, Toggle, toast } from '../../design-system/index.ts'
 import { Page, confirmDialog } from './kit.tsx'
 import { useDates } from './dates.ts'
@@ -242,7 +242,7 @@ function Repositories({ computer }: DetailProps) {
         </> : <>
             {(all ? repos : repos.slice(0, SHOWN_REPOS)).map(repo => <RepositoryRow key={repo.key} repo={repo} />)}
             {hidden > 0 && <SettingsRow size="sm" className="pc-more" aria-expanded={all} label={all ? 'Show fewer repositories' : `Show ${hidden} more ${hidden === 1 ? 'repository' : 'repositories'}`} onClick={() => setAll(!all)} />}
-            <Terminal code={addRepository(computer)}>{repos.length ? 'Add another' : 'Add your first repository'}. Run this in its folder on {computer.name}, with your own commands. A build starts from a clean copy, so npm ci installs the packages first:</Terminal>
+            <Terminal code={addRepository(computer)}>{repos.length ? 'Add another' : 'Add your first repository'}. Run this in its folder on {computer.name}. {addingNote(computer.runnerVersion)}</Terminal>
           </>}
       </SettingsCard>
     </DetailSection>

@@ -73,6 +73,24 @@ test('what the server refuses is refused here, in the person’s words, with the
   assert.equal(says(block('timed_out', 'computer'))[1], 'The server’s words.')
 })
 
+test('a sentence with no name for a computer or repository still reads as a sentence', () => {
+  assert.equal(explain('repo_missing', { computer: 'verify-lumen' }).says, 'verify-lumen has no repository added.')
+  assert.equal(explain('repo_missing', { computer: 'verify-lumen' }).fix.text.startsWith('Legan can’t add one from here. On verify-lumen, run this in your repository’s folder.'), true)
+  for (const reason of TARGET_REASONS) {
+    const { says, short, fix } = explain(reason, { agent: reason === 'agent_cant_build' ? 'grok' : 'claude', count: 2 })
+    assert.doesNotMatch([says, short, fix.text].join(' | '), /[a-z,’] The (computer|account|repository)\b/, reason)
+  }
+})
+
+test('a computer whose Legan finds the commands itself gets the short command and hears what is found, and an older one gets them spelled out', () => {
+  const fix = (runnerVersion: string | null) => explain('repo_missing', { computer: 'Studio Mac', repository: 'acme/app', runnerVersion }).fix
+  assert.deepEqual([fix('0.2.283').command, fix('0.3.0').command], ['~/.legan/bin/legan repo add .', '~/.legan/bin/legan repo add .'])
+  assert.equal(fix('0.3.0').text, 'Legan can’t add it from here. On Studio Mac, run this in the repository’s folder. Legan takes the install command from your lockfile and the checks from package.json, where there are any. To choose your own, add --install or --check.')
+  assert.equal(fix('0.2.282').command, '~/.legan/bin/legan repo add . --install "npm ci" --check "npm test"')
+  assert.equal(fix(null).command, '~/.legan/bin/legan repo add . --online-check "npm ci" --check "npm test"')
+  assert.match(fix('0.2.282').text, /Put your own commands in it\. A build starts from a clean copy, so npm ci installs the packages first\.$/)
+})
+
 test('every command can be pasted as it is, and a sandbox that can’t start leads to the computer’s own page', () => {
   const names = { computer: 'Studio Mac', accountComputer: 'Workstation', repository: 'acme/app' }
   const fix = (reason: WorkBlock['reason'], about: WorkBlock['about'], os?: string) => explainBlock(block(reason, about).block, { ...names, os }).fix
@@ -271,7 +289,7 @@ test('before a build the page names an account that costs money and says so, als
   const costs = 'Claude Code, API key costs money for each use.'
   assert.deepEqual(['api_key', 'api_key_helper', 'third_party', 'unread'].map(method => says(method)), [costs, costs, costs, costs])
   assert.deepEqual([says('claude.ai'), says('oauth_token')], [null, null])
-  assert.equal(says('claude.ai', { label: 'm•••@e•••.com', address: { host: 'ai.example.net', custom: true } }), 'Claude Code, m•••@e•••.com costs money for each use.')
+  assert.equal(says('oauth_token', { label: 'Custom address', address: { host: 'ai.example.net', custom: true } }), 'Claude Code uses a custom address, ai.example.net. It can cost money for each use.')
   const local = { ...GATEWAY, kind: 'local' as const }
   assert.equal(readTarget(withAddress(FINE, null, { addresses: [local] }), REPO, choose('studio', 'asrc_one')).price, null)
 })
