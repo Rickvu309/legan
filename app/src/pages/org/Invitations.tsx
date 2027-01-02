@@ -211,8 +211,8 @@ const InvitationRow = memo(function InvitationRow({ item, detail, factory }: { i
     <InvitationActions item={item} detail />
   </Stack>
   return <div className="invitation-row" role="group" aria-label={`${item.address}, ${item.role}${factory && item.factory ? ' with Factory' : ''}`}>
-    <a href={hrefTo('/invitation/' + encodeURIComponent(item.id))} className="mem-who" aria-label={item.address}>
-      <Avatar person={{ name: item.address, initials: item.address.charAt(0).toUpperCase() }} size={24} />
+    <a href={hrefTo('/invitation/' + encodeURIComponent(item.id))} className="mem-who">
+      <Inline as="span" aria-hidden="true"><Avatar person={{ name: item.address, initials: item.address.charAt(0).toUpperCase() }} size={24} /></Inline>
       <Text tone="heading">{item.address}</Text>
     </a>
     <Text tone="muted">{item.role}</Text>

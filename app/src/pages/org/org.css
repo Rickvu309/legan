@@ -8,7 +8,7 @@
 .ocol { container: org-detail / inline-size; width: min(720px, 100% - var(--space-8)); margin: 0 auto; padding-block: 54px var(--space-10); overflow-wrap: anywhere; }
 .ocol > div { flex-wrap: wrap; row-gap: var(--space-2); }
 .oview-detail .panel-tools .chip { min-height: var(--control-md); max-width: 100%; height: auto; white-space: normal; padding-block: var(--space-1); overflow-wrap: anywhere; }
-.ocol h1 { font-size: var(--text-2xl); font-weight: var(--weight-medium); line-height: 29px; color: var(--heading); letter-spacing: -.01em; }
+.ocol h1:not(.type-title) { font-size: var(--text-2xl); font-weight: var(--weight-medium); line-height: 29px; color: var(--heading); letter-spacing: -.01em; }
 .ocol .sub { font-size: var(--text-sm); font-weight: var(--weight-regular); color: var(--muted); margin-top: 15px; line-height: 16px; }
 .ocard { background: var(--raised); border-radius: 7px; box-shadow: inset 0 0 0 1px var(--hairline); }
 .olabel { font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--heading); display: block; margin-bottom: 8px; }

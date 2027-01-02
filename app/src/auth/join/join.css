@@ -1,5 +1,5 @@
 .join-form, .join-account { overflow-wrap: anywhere; text-align: center; }
-.join-form h1 { text-wrap: balance; line-height: var(--leading-normal); }
+.join-form h1 { text-wrap: balance; }
 .join-form p { text-wrap: pretty; }
 .join-form :is(.setlist-row, .fld-msg) { text-align: start; }
 .join-form .fld-msg:empty { display: none; }

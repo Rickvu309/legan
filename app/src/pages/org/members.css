@@ -42,11 +42,8 @@
 .invitation-results:empty { display: none; }
 .invitation-results > * + * { margin-block-start: var(--space-4); }
 .invitation-detail { max-width: 32rem; margin-inline: auto; }
-.invitation-detail h1, .operson h1 { text-wrap: balance; line-height: var(--leading-normal); }
+.invitation-detail h1, .operson h1 { text-wrap: balance; }
 .invitation-detail .setlist-control { flex-shrink: 1; overflow-wrap: anywhere; }
-@container org-detail (max-width: 400px) {
-  .invitation-detail h1 { font-size: var(--text-lg); }
-}
 @container people (min-width: 681px) and (max-width: 840px) {
   .mem-table, .invitation-list, .mem-seats { --member-inset: var(--space-2); }
   .mem-table, .invitation-list { --member-teams: calc(var(--space-8) * 2); --member-factory: calc(var(--space-10) * 2); }
