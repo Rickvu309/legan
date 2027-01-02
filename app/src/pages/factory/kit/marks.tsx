@@ -3,7 +3,8 @@ import { useStore } from '../../../lib/store.ts'
 import type { WorkOrder, RunState, WorkOrderStage } from '../../../../../shared/index.ts'
 import { Icon, StatusIcon, WorkSessionMark, WorkSpinner } from '../../../design-system/index.ts'
 import type { SpecState } from './spec.ts'
-import { heldLabel, factsOf, STAGE_GROUPS, type StageFacts } from './stages.ts'
+import { STARTING, startingIn, startsNow } from '../attempts/starting.ts'
+import { liveLabel, factsOf, STAGE_GROUPS, type StageFacts } from './stages.ts'
 import '../work-orders/orders-icons.ts'
 import './kit.css'
 
@@ -61,5 +62,6 @@ export const SpecMark = ({ state, frozen }: { state: SpecMarkState; frozen?: Rea
 export function useOrderWords() {
   const workAttempts = useStore(s => s.workAttempts)
   const agentRuns = useStore(s => s.agentRuns)
-  return useCallback((order: WorkOrder, fallback: string) => heldLabel(order, { workAttempts, agentRuns }) ?? fallback, [workAttempts, agentRuns])
+  const starting = useStore(startingIn)
+  return useCallback((order: WorkOrder, fallback: string) => liveLabel(order, { workAttempts, agentRuns }) ?? ((order.stage === 'queued' || order.stage === 'running') && startsNow(starting, order.latestAttempt) ? STARTING : fallback), [workAttempts, agentRuns, starting])
 }

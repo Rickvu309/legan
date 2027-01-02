@@ -64,6 +64,19 @@ export const UnknownState: Story = {
 
 export const Worst: Story = { ...story(worst), name: 'Worst case' }
 
+const failedBefore = () => showReview({ attempts: [attempt(1, { evidence: textOnly({ checks: PASSED.map((check, i) => i ? check : { ...check, status: 'failed' as const, exitCode: 1, before: 'failed' as const }) }) })] })
+
+export const FailedBeforeToo: Story = {
+  ...story(failedBefore),
+  name: 'A check that failed before the build too is not counted as this build’s failure',
+  play: async ({ canvasElement }) => {
+    const { decision } = await parts(canvasElement)
+    const count = decision.getByRole('button', { name: /1 check failed before this build too$/ })
+    await expect(count).toBeVisible()
+    await expect(decision.queryByRole('button', { name: /Checks: 1 failed/ })).toBeNull()
+  },
+}
+
 const LINES = [
   'Clients now get one email three days before an invoice is due.',
   '',

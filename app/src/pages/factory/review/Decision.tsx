@@ -11,7 +11,7 @@ import { reviewPath } from './paths.ts'
 import { UNFINISHED, type ReviewState } from './useReview.ts'
 import { checksOf } from '../gaps.ts'
 import { verdictsOf } from './draft.ts'
-import { barShort, gapWords, plural, sentBack, verdictShort } from './words.ts'
+import { barShort, failedBefore, gapWords, plural, sentBack, verdictShort } from './words.ts'
 import { whenText } from '../kit/clock.ts'
 
 const Problem = ({ text }: { text: string | null }) => <p className="fac-rv-problem" role="alert">{text}</p>
@@ -134,14 +134,16 @@ function Decided({ review, leave }: { review: ReviewState; leave: () => void }) 
 function Measured({ review, showChecks }: { review: ReviewState; showChecks: () => void }) {
   const { attempt, openGaps } = review
   const checks = checksOf(attempt)
-  const { issues, weak, other } = barShort(openGaps)
-  const failed = checks.some(({ status }) => status === 'failed' || status === 'timed_out')
-  const tone = failed ? 'fac-rv-open' : issues ? 'fac-rv-hinted' : undefined
+  const { issues, weak, other, old } = barShort(openGaps, checks)
+  const failed = checks.some(check => (check.status === 'failed' || check.status === 'timed_out') && !failedBefore(check))
+  const tone = failed ? 'fac-rv-open' : issues || old ? 'fac-rv-hinted' : undefined
+  const passed = checks.filter(check => check.status === 'passed').length
+  const said = issues ? [issues, old] : old ? [passed && `${plural(passed, 'check', 'checks')} passed`, old] : [`${plural(checks.length, 'check', 'checks')} passed on ${attempt.target.machineName}`]
   return (
     <>
       <Button kind="ghost" size="sm" className="fac-rv-measured" onClick={showChecks}>
-        <Icon name={failed ? 'xCircle' : issues ? 'alert' : 'check'} className={tone ?? 'fac-rv-pass'} />
-        <span className={tone}>{issues || `${plural(checks.length, 'check', 'checks')} passed on ${attempt.target.machineName}`}</span>
+        <Icon name={failed ? 'xCircle' : issues || old ? 'alert' : 'check'} className={tone ?? 'fac-rv-pass'} />
+        <span className={tone}>{said.filter(Boolean).join('. ')}</span>
       </Button>
       {weak && <p className="fac-rv-hinted">{weak}</p>}
       {other && <p className="fac-rv-open">{other}</p>}

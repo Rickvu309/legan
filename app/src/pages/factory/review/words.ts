@@ -120,9 +120,13 @@ const AT_THE_BAR: Record<ReviewGap['kind'], 'issues' | 'weak' | 'other' | null> 
   check: 'issues', check_doubt: 'issues', checks: 'issues', evidence: 'issues', weak_tests: 'weak', changes: 'other', unseen: 'other', unread_tests: 'other', redacted: 'other', criterion: null,
 }
 
-export function barShort(gaps: readonly ReviewGap[]): { issues: string; weak: string; other: string } {
-  const of = (at: 'issues' | 'weak' | 'other') => evidenceShort(gaps.filter(({ kind }) => AT_THE_BAR[kind] === at))
-  return { issues: of('issues'), weak: of('weak'), other: of('other') }
+export const failedBefore = ({ status, before }: Pick<WorkCheck, 'status' | 'before'>): boolean => before === 'failed' && (status === 'failed' || status === 'timed_out')
+
+export function barShort(gaps: readonly ReviewGap[], checks: readonly WorkCheck[] = []): { issues: string; weak: string; other: string; old: string } {
+  const old = checks.filter(failedBefore)
+  const news = gaps.filter(gap => gap.kind !== 'check' || !old.some(check => check.name === gap.name && check.status === gap.status))
+  const of = (at: 'issues' | 'weak' | 'other') => evidenceShort(news.filter(({ kind }) => AT_THE_BAR[kind] === at))
+  return { issues: of('issues'), weak: of('weak'), other: of('other'), old: old.length ? `${plural(old.length, 'check', 'checks')} failed before this build too` : '' }
 }
 
 export const verdictShort = (criteria: readonly Criterion[], verdicts: Readonly<Record<string, Verdict>>): string => {

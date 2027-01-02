@@ -20,7 +20,8 @@ import { AGENTS, computersOf } from '../../lib/agent/computer.ts'
 import { modelRan } from './runModel.ts'
 import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopRun, stopWork, tryAgain } from './sessions.ts'
 import { runFacts, useWaiting, type Waiting as WaitsFor } from '../../lib/waiting/waiting.ts'
-import { checkingOn, computerList, runMachineNames, runLine, waitingForComputer, withConfirmation } from './waiting.ts'
+import { checkingOn, computerList, doing, runMachineNames, runLine, waitingForComputer, withConfirmation } from './waiting.ts'
+import { STEADY_MS, useSteady } from '../../lib/useSteady.ts'
 import type { Line } from './waiting.ts'
 import { limitTitle, resetLine } from './planLimit.ts'
 import { readLine } from './readWords.ts'
@@ -180,9 +181,10 @@ export function SessionPlan({ plan }: { plan: PlanItem[] | null | undefined }) {
 const PLAN_STATUS: Partial<Record<string, ComponentProps<typeof StatusIcon>['status']>> = { pending: 'todo', inProgress: 'in-progress', completed: 'done', canceled: 'canceled' }
 
 const ENDED: ReadonlySet<string> = new Set(['response', 'error', 'elicitation'])
-export function SessionActivities({ session: stored, stated = false, skipFirstPrompt = false, hideEnding = false, showRequest = false, onChoose = null, openDocument = null, onOpenDocument = id => navigate('/document/' + id), onReply = null, replyBox = null }: {
+export function SessionActivities({ session: stored, stated = false, follow = false, skipFirstPrompt = false, hideEnding = false, showRequest = false, onChoose = null, openDocument = null, onOpenDocument = id => navigate('/document/' + id), onReply = null, replyBox = null }: {
   session: Session
   stated?: boolean
+  follow?: boolean
   skipFirstPrompt?: boolean
   hideEnding?: boolean
   showRequest?: boolean
@@ -341,7 +343,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
             {!run
               ? activities[0]!.reply !== 'failed' && <RunWork items={[]} live reply={activities[0]!.reply} />
               : running
-              ? <RunWork items={work} run={(run === last && said.run) || run} live stated={stated} fresh={fresh} waiting={said.waiting} checking={run === last ? said.checking : null} after={after} draft={draft?.run === run.id ? draft : null} documents={sessionDocumentIds(session)} elsewhere={elsewhere} move={run === last && moveOf(session, run)} refused={refused} />
+              ? <RunWork items={work} run={(run === last && said.run) || run} live stated={stated} follow={follow} fresh={fresh} waiting={said.waiting} checking={run === last ? said.checking : null} after={after} draft={draft?.run === run.id ? draft : null} documents={sessionDocumentIds(session)} elsewhere={elsewhere} move={run === last && moveOf(session, run)} refused={refused} />
               : (
                 <RunWork run={run} after={after} fold={work.length > 0 && piecesOf(work, run).map(({ message, steps, seconds, isFirst, isLast }) => (
                   <Fragment key={message ? keyOf(message) : 'first'}>
@@ -662,11 +664,12 @@ const Tools = memo(function Tools({ items, run, flat, className }: { items: read
   return records ? <QuietSteps steps={steps} className={className} /> : <ToolsFold steps={steps} flat={flat} className={className} />
 }, sameProps)
 
-const RunWork = memo(function RunWork({ items = [], run = null, live = false, stated = false, fresh = () => '', waiting = null, checking = null, reply = null, fold = null, after = [], draft = null, documents = [], elsewhere = null, move = null, refused = null }: {
+const RunWork = memo(function RunWork({ items = [], run = null, live = false, stated = false, follow = false, fresh = () => '', waiting = null, checking = null, reply = null, fold = null, after = [], draft = null, documents = [], elsewhere = null, move = null, refused = null }: {
   items?: Shown[]
   run?: Run | null
   live?: boolean
   stated?: boolean
+  follow?: boolean
   fresh?: (key: string) => string
   waiting?: WaitsFor | null
   checking?: string | null
@@ -691,8 +694,11 @@ const RunWork = memo(function RunWork({ items = [], run = null, live = false, st
   }
   const writing = active.at(-1)
   const now = writing?.action
-  const line: Line | null = reply ? { text: REPLY_STATUS[reply]! } : live && !waiting ? runLine(run!, now, checking) : null
-  const shown = stated && line?.state ? null : line
+  const latest = items.at(-1)
+  const told = follow ? now ?? (latest?.type === 'action' && !latest.action!.folded ? latest.action : undefined) : now
+  const said: Line | null = reply ? { text: REPLY_STATUS[reply]! } : live && !waiting ? runLine(run!, follow && told ? doing(told) : told, checking) : null
+  const line = useSteady(said, said ? `${said.text} ${said.detail ?? ''}` : '', follow && said ? STEADY_MS : 0)
+  const shown = stated && !follow && line?.state ? null : line
   const isDraft = !!draft && writing?.id === draft.step
   const count = now && line?.moving && WRITES.has(now.tool) ? line.detail : null
   return (
@@ -1038,11 +1044,11 @@ export function SessionState({ session: stored }: { session: Session }) {
   return <span className={'ses-state' + (state === 'active' ? ' shimmer' : '')} data-state={state}>{DOING[state]}{state === 'active' && <ShimmerSheen text={DOING[state]} />}</span>
 }
 
-export function SessionBody({ session, skipFirstPrompt = false, hideEnding = false, onReply = () => focusReply(session.id) }: { session: Session; skipFirstPrompt?: boolean; hideEnding?: boolean; onReply?: () => void }) {
+export function SessionBody({ session, skipFirstPrompt = false, hideEnding = false, follow = false, onReply = () => focusReply(session.id) }: { session: Session; skipFirstPrompt?: boolean; hideEnding?: boolean; follow?: boolean; onReply?: () => void }) {
   return (
     <div className="ses-body" data-session={session.id}>
       <SessionPlan plan={session.plan} />
-      <SessionActivities session={session} stated skipFirstPrompt={skipFirstPrompt} hideEnding={hideEnding} onReply={onReply} />
+      <SessionActivities session={session} stated follow={follow} skipFirstPrompt={skipFirstPrompt} hideEnding={hideEnding} onReply={onReply} />
       <SessionFiles session={session} />
     </div>
   )
