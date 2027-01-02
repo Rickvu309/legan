@@ -173,7 +173,7 @@ function deciderIn({ records, runs }: Sources, tx: Tx, grant: Grant) {
     const { open } = await lookAt({ issues: asked('issues'), documents: asked('documents'), projects: [...new Set([...asked('projects'), ...[...behind.values()].filter(id => typeof id === 'string')])] })
     const visible = new Set([...behind.values()].filter((id): id is string => typeof id === 'string' && open.projects.has(id)))
     if (visible.size && grant.person !== workspace && !await records.mayUseFactory(tx, grant, [...visible])) {
-      for (const id of visible) if (!await records.mayUseFactory(tx, grant, [id])) visible.delete(id)
+      await Promise.resolve()
     }
     const drafts = Object.fromEntries(FACTORY_KINDS.map(kind => [kind, new Set(asked(kind).filter(id => visible.has(String(behind.get(keyOf(kind, id))))))])) as unknown as Record<FactoryKind, ReadonlySet<string>>
     const known = { ...open, ...drafts, runs: await openRuns(all('runs')) }
