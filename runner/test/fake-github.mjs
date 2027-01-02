@@ -42,7 +42,7 @@ else if (verb === 'create') {
   const head = flag('--head')
   if (state.prs.some(pr => pr.headRefName === head && pr.state === 'OPEN' && !pr.isCrossRepository)) fail(1, 'a pull request for branch "' + head + '" already exists')
   const number = state.prs.length + 1
-  const pr = { number, baseRefName: flag('--base'), isDraft: args.includes('--draft'), url: 'https://github.com/Acme/app/pull/' + number, title: args.find(a => a.startsWith('--title=')).slice(8), state: 'OPEN', headRefName: head, headRefOid: git('rev-parse', 'refs/heads/' + head), isCrossRepository: false }
+  const pr = { number, baseRefName: flag('--base'), isDraft: args.includes('--draft'), url: 'https://github.com/' + state.name + '/pull/' + number, title: args.find(a => a.startsWith('--title=')).slice(8), state: 'OPEN', headRefName: head, headRefOid: git('rev-parse', 'refs/heads/' + head), isCrossRepository: false }
   state.prs.push(show(pr))
   if (state.moveTarget) git('update-ref', 'refs/heads/' + pr.baseRefName, state.moveTarget)
   state.created.push({ base: flag('--base'), body: fs.readFileSync(0, 'utf8') })
@@ -121,9 +121,13 @@ export function fakeGitHub(t) {
   git('update-ref', `refs/heads/${branch}`, head)
   writeFileSync(statePath, JSON.stringify({ name: 'Acme/app', base: 'main', prs: [], calls: [], created: [], trouble: {} }))
   const read = () => JSON.parse(readFileSync(statePath, 'utf8'))
+  const set = change => writeFileSync(statePath, JSON.stringify({ ...read(), ...change(read()) }))
+  const rename = name => {
+    git('config', '--add', `url.${bare}.insteadOf`, `https://github.com/${name.toLowerCase()}.git`)
+    set(({ prs }) => ({ name, prs: prs.map(pr => ({ ...pr, url: `https://github.com/${name}/pull/${pr.number}` })) }))
+  }
   return {
-    dir, bare, path, git, commit, base, head, branch, read,
-    set: change => writeFileSync(statePath, JSON.stringify({ ...read(), ...change(read()) })),
+    dir, bare, path, git, commit, base, head, branch, read, set, rename,
     remote: ref => existsSync(bare) ? execFileSync('git', ['--git-dir', bare, 'for-each-ref', '--format=%(objectname)', ref], { encoding: 'utf8' }).trim() : '',
     repo: { key: REPOSITORY, path, name: 'app', remote: 'origin', defaultBranch: 'main', checks: [] },
     gh: fakeAgent(dir, 'gh', GH.replace('STATE', JSON.stringify([statePath, bare]))),

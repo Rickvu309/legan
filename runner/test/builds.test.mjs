@@ -471,6 +471,24 @@ for (const [what, options] of [['the install command', { install: LINGERS }], ['
   })
 }
 
+test('a build handed out before the runner heard that the one before it is over waits for it, and only a folder that stays busy refuses it', UNIX, async t => {
+  const b = await builder(t)
+  const wait = 'setInterval(() => {}, 1000)'
+  const first = b.order(wait)
+  await eventually(() => b.lines.some(line => line.includes(`run ${first.id}: preparing → running`)), 'the first agent')
+  const second = b.order(FIX)
+  await eventually(() => b.lines.some(line => line.includes(`run ${second.id}: claimed`)), 'the second build')
+  b.backend.loseLease(first.id)
+  const done = await b.last(second)
+  assert.deepEqual([done.type, done.evidence?.files.map(({ path }) => path)], ['done', ['src/sum.js']], JSON.stringify(done))
+
+  const third = b.order(wait)
+  await eventually(() => b.lines.some(line => line.includes(`run ${third.id}: preparing → running`)), 'the third agent')
+  const refused = await b.last(b.order(FIX))
+  assert.deepEqual([refused.type, refused.reason], ['failed', 'folder_busy'])
+  b.backend.loseLease(third.id)
+})
+
 test('a log that can not be written still ends the check, and the build says so', UNIX, async t => {
   const b = await builder(t, { checks: ['mkdir ../out/check-1.log && exit 3', 'exit 0'] })
   const { type, evidence } = await b.last(b.order(FIX))

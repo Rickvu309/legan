@@ -350,11 +350,59 @@ test('work for another repository, host, commit or branch is refused before anyt
   for (const branch of ['main', 'legan/../main', 'legan/x:refs/heads/main', '+legan/x', 'legan/x.lock']) await refused(hub, 'commit_missing', { branch })
   hub.set(() => ({ base: hub.branch }))
   await refused(hub, 'push_refused')
-  hub.set(() => ({ base: 'main', name: 'Acme/renamed' }))
-  assert.match(await refused(hub, 'repo_missing'), /is now Acme\/renamed/)
+  hub.set(() => ({ base: 'main' }))
   hub.git('config', 'remote.origin.pushurl', 'https://github.com/someone/else.git')
   assert.match(await refused(hub, 'repo_missing'), /another repository/)
   untouched(hub)
+})
+
+test('after a rename on GitHub, a delivered pull request is still checked and keeps the address the work order knows', only, async t => {
+  const hub = fakeGitHub(t)
+  await send(hub)
+  hub.rename('Acme/renamed')
+  for (const address of [`https://${hub.repo.key}.git`, 'https://github.com/acme/renamed.git']) {
+    hub.git('remote', 'set-url', 'origin', address)
+    const event = await send(hub, { pullRequest: 1 })
+    assert.equal(event.type, 'done', `${address}: ${event.error}`)
+    assert.equal(event.pullRequest.url, 'https://github.com/acme/app/pull/1')
+    assert.equal(event.pullRequest.state, 'open')
+    assert.equal(event.pullRequest.lost, undefined)
+  }
+})
+
+test('after a rename on GitHub, accepted work is delivered whether the git remote has the old address or the new one', only, async t => {
+  for (const address of ['https://github.com/acme/app.git', 'git@github.com:Acme/renamed.git', 'https://github.com/acme/renamed.git']) {
+    const hub = fakeGitHub(t)
+    hub.rename('Acme/renamed')
+    hub.git('config', '--add', `url.${hub.bare}.insteadOf`, 'git@github.com:Acme/renamed.git')
+    hub.git('remote', 'set-url', 'origin', address)
+    const event = await send(hub, {}, { commands: { gh: hub.gh } })
+    assert.equal(event.type, 'done', `${address}: ${event.error}`)
+    assert.equal(event.pullRequest.url, 'https://github.com/acme/app/pull/1')
+    assert.equal(hub.remote(`refs/heads/${hub.branch}`), hub.head)
+    assert.equal((await send(hub)).pullRequest.number, 1)
+    assert.equal(hub.read().created.length, 1)
+    const asked = hub.read().calls.filter(call => call[0] === 'pr' && ['create', 'list'].includes(call[1]))
+    assert.deepEqual([...new Set(asked.map(call => call[call.indexOf('-R') + 1]))], ['github.com/Acme/renamed'])
+  }
+})
+
+test('after a rename, reviewers are asked for under the new name', only, async t => {
+  const hub = fakeGitHub(t)
+  hub.rename('Acme/renamed')
+  const event = await send(hub, { options: { reviewers: ['sue'] } })
+  assert.equal(event.type, 'done', event.error)
+  assert.deepEqual(hub.read().calls.filter(call => call[0] === 'api' && call[1].endsWith('/requested_reviewers')).map(call => call[1]), ['repos/Acme/renamed/pulls/1/requested_reviewers'])
+})
+
+test('a git remote that is neither the repository nor the name GitHub gives it now is left alone', only, async t => {
+  for (const [now, address] of [['Acme/renamed', 'https://github.com/someone/else.git'], ['Acme/app', 'https://github.com/acme/renamed.git']]) {
+    const hub = fakeGitHub(t)
+    hub.rename(now)
+    hub.git('remote', 'set-url', 'origin', address)
+    assert.match(await refused(hub, 'repo_missing'), /now points at another repository, so nothing was pushed\. Point origin back at acme\/app/)
+    assert.equal(hub.read().created.length, 0)
+  }
 })
 
 test('a push GitHub refuses says why, and the reason keeps no secret', only, async t => {

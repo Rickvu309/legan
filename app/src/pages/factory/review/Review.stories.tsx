@@ -147,7 +147,7 @@ export const NoChecks: Story = {
     const { c } = await parts(canvasElement)
     const checks = within(c.getByRole('region', { name: 'Tests and checks' }))
     await expect(checks.getByText('No check ran in this build.')).toBeVisible()
-    await expect(checks.getByText(/^Add a check on Studio Mac, with your own commands\. The next build there runs it\./)).toBeVisible()
+    await expect(checks.getByText(/^Add a check on Studio Mac\. The next build there runs it\. Legan takes the install command from your lockfile/)).toBeVisible()
   },
 }
 

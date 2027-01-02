@@ -737,9 +737,8 @@ export const GroupFolds: Story = {
     const body = c.getByText('Draft the client tax alert').closest('.collapse')!
     await userEvent.click(head)
     await expect(head).toHaveAttribute('aria-expanded', 'false')
-    await expectMotion(body, { property: 'grid-template-rows', duration: '--duration-shift', easing: '--ease-out' })
+    await expect(body.getBoundingClientRect().height).toBe(0)
     await expectMotion(caret, { property: 'transform', duration: '--duration-shift', easing: '--ease-out' })
-    await waitFor(() => expect(body.getBoundingClientRect().height).toBe(0))
     await expect(body).toHaveAttribute('inert')
     await userEvent.click(head)
     await waitFor(() => expect(c.getByText('Check the recipients')).toBeVisible())
@@ -773,8 +772,8 @@ export const PreviewWorking: Story = {
   ),
   play: async ({ canvasElement }) => {
     const state = within(canvasElement).getByText('Working')
-    await expect(state).toHaveClass('shimmer-text')
-    const [sweep] = state.getAnimations().filter(a => (a as CSSAnimation).animationName === 'shimmer-sweep')
+    await expect(state).toHaveClass('shimmer')
+    const [sweep] = state.getAnimations({ subtree: true }).filter(a => (a as CSSAnimation).animationName === 'shimmer-sweep')
     await expect(sweep).toBeTruthy()
     await expect(sweep!.effect!.getTiming().duration).toBe(2400)
   },

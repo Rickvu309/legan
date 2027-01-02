@@ -38,13 +38,13 @@ export function NeedsYou({ project, rows, nameOf }: NeedsYouProps) {
             <ul ref={firstStop} onKeyDown={stepThrough}>
               {rows.map(row => (
                 <li key={row.id}>
-                  <a href={hrefTo(row.to)} onClick={list.close}>
+                  <a className="press-row" href={hrefTo(row.to)} onClick={list.close}>
                     <span>{row.title}</span>
                     <small>{[nameOf(row.module), row.key, row.step].filter(Boolean).join(' / ')}</small>
                   </a>
                 </li>
               ))}
-              <li className="fac-queue-all"><a href={hrefTo(modulePath(project))} onClick={event => {
+              <li className="fac-queue-all"><a className="press-row" href={hrefTo(modulePath(project))} onClick={event => {
                 if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
                 event.preventDefault()
                 list.close()

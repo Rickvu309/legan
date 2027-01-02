@@ -1,6 +1,7 @@
 import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, type AriaAttributes, type ComponentPropsWithoutRef, type ForwardedRef, type KeyboardEventHandler } from 'react'
 import { composing } from '../../../hooks/composing.ts'
 import './Input.css'
+import { afterRemeasure } from '../../../hooks/useBoxWidth.ts'
 
 export type InputSize = 'sm' | 'md' | 'lg'
 
@@ -38,6 +39,7 @@ export const Input = forwardRef(function Input({
 const widths = new Map<HTMLTextAreaElement, number>()
 const fittedAhead = new Set<HTMLTextAreaElement>()
 let observer: ResizeObserver | null = null
+let forget = () => {}
 
 function placesAround(fields: HTMLTextAreaElement[]) {
   const places = new Map<Element, number>()
@@ -73,23 +75,30 @@ function fitWithNewFields(field: HTMLTextAreaElement) {
   queueMicrotask(() => fittedAhead.clear())
 }
 
-function fitResized(entries: ResizeObserverEntry[]) {
-  const fields = entries.map(entry => entry.target as HTMLTextAreaElement).filter(field => widths.has(field) && field.clientWidth !== widths.get(field))
+function fitNarrowedOrWidened(found: HTMLTextAreaElement[]) {
+  const fields = found.filter(field => widths.has(field) && field.clientWidth !== widths.get(field))
   for (const field of fields) widths.set(field, field.clientWidth)
   if (fields.length) fit(fields)
 }
 
+const fitResized = (entries: ResizeObserverEntry[]) => fitNarrowedOrWidened(entries.map(entry => entry.target as HTMLTextAreaElement))
+
 const fitEvery = () => fit([...widths.keys()])
 
 function keepFitted(field: HTMLTextAreaElement) {
-  if (!widths.size) document.fonts.addEventListener('loadingdone', fitEvery)
+  if (!widths.size) {
+    document.fonts.addEventListener('loadingdone', fitEvery)
+    forget = afterRemeasure(() => fitNarrowedOrWidened([...widths.keys()]))
+  }
   widths.set(field, field.clientWidth)
   observer ??= new ResizeObserver(fitResized)
   observer.observe(field)
   return () => {
     widths.delete(field)
     observer!.unobserve(field)
-    if (!widths.size) document.fonts.removeEventListener('loadingdone', fitEvery)
+    if (widths.size) return
+    document.fonts.removeEventListener('loadingdone', fitEvery)
+    forget()
   }
 }
 

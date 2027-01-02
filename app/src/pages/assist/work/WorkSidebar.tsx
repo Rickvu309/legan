@@ -160,7 +160,6 @@ export function WorkSidebar({ runs: chats, selectedId }: { runs: AppState['runs'
   const [list, watch, held] = useSteadyOrder(fresh)
   const arrived = useArrived(list.groups.map(g => g.id))
   const navRef = useRef(null)
-  useFlip(navRef, [orderOf(list, closed)], { skipOnKey: true })
   const unread = sessions.filter(one => isUnread(one) && isOwnChat(one))
   const inDone = holds(list.done, selectedId)
   const inRunning = holds(list.running, selectedId)
@@ -168,6 +167,8 @@ export function WorkSidebar({ runs: chats, selectedId }: { runs: AppState['runs'
   const [visit, setVisit] = useState({ id: selectedId, done: placed ? inDone : null })
   if (visit.id !== selectedId || (visit.done == null && placed)) setVisit({ id: selectedId, done: placed ? inDone : null })
   const doneShown = (doneOpen || (visit.done && inDone)) as boolean
+  const folds = [...closed, runningOpen, doneShown].join(' ')
+  useFlip(navRef, [orderOf(list, closed), folds], { skipOnKey: true, folds })
   useEffect(() => { if (inRunning) setRunningOpen(true) }, [inRunning])
   useRowKeys(list, selectedId, { closedGroups: closed, runningOpen, doneOpen: doneShown })
   const titled = useTitledText()

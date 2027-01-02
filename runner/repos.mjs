@@ -3,6 +3,7 @@ import { homedir } from 'node:os'
 import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { firstPart } from './cut.mjs'
+import { foundIn } from './found.mjs'
 import { git, gitSaid } from './git.mjs'
 import { everyBuildReads, holds, installOf, mayOpen, nameProblem, real, toolFolders } from './reach.mjs'
 import { sharedTools } from './shared.mjs'
@@ -38,6 +39,9 @@ const USAGE = `Usage:
       --name <name>                     what Legan calls it
   legan repo remove <folder or name>    stop letting it
   legan repo list                       what Legan may build in here
+
+Without --install and --check, a new repository gets its install command from its
+lockfile, and its checks from the test, lint, typecheck and build scripts in package.json.
 
 A build can read only its own copy of the repository and the tools on this computer.
 The install command runs on your default branch, and Legan keeps what it installs for later
@@ -272,6 +276,16 @@ function toolsOf(folders) {
   })
 }
 
+function foundLines({ install, checks, lock, unlocked }) {
+  const what = install && checks ? 'these' : install ? 'the install command' : 'these checks'
+  const where = [install && lock, checks && 'package.json'].filter(Boolean).join(' and ')
+  const change = [install && '--install "<command>"', checks && '--check "<command>"'].filter(Boolean).join(' or ')
+  return [
+    (install || checks) && `Legan found ${what} in ${where}, and ran ${install && !checks ? 'nothing' : 'none of them'}. To change ${install && !checks ? 'it' : 'them'}, add the repository again with ${change}.`,
+    unlocked && 'package.json names packages but there is no lockfile, so Legan installs nothing. Give the command with --install "<command>".',
+  ].filter(Boolean)
+}
+
 const variables = names => `the variable${names.length === 1 ? '' : 's'} ${names.join(', ')}`
 
 function namesOf(wanted) {
@@ -298,9 +312,14 @@ async function add(home, target, { asked, install, name, tests, tools, env }, pr
   const found = await inspect(folder)
   const before = known.find(({ key }) => key === found.key)
   const shownName = redact(name ?? '', secrets).trim()
+  const findInstall = install === undefined && !before?.install && !before?.checks?.length
+  const findChecks = !commands.length && !before?.checks?.length
+  const seen = findInstall || findChecks ? await foundIn(found.path) : null
+  const picked = { install: findInstall ? seen.install : undefined, checks: findChecks && seen.checks.length ? seen.checks : null }
+  const checks = commands.length ? commands.map(command => ({ command, online: wanted.get(command) })) : picked.checks?.map(command => ({ command, online: false }))
   const given = {
-    name: shownName.length > MAX_REPO_NAME ? `${firstPart(shownName, MAX_REPO_NAME - 1).trimEnd()}…` : shownName || null, install: install?.trim(),
-    checks: commands.length ? commands.map(command => checkOf({ command, online: wanted.get(command) }, secrets)) : null, tests: patterns, tools: tools ? toolsOf(tools) : null, env: env ? namesOf(env) : null,
+    name: shownName.length > MAX_REPO_NAME ? `${firstPart(shownName, MAX_REPO_NAME - 1).trimEnd()}…` : shownName || null, install: install?.trim() ?? picked.install,
+    checks: checks?.map(check => checkOf(check, secrets)) ?? null, tests: patterns, tools: tools ? toolsOf(tools) : null, env: env ? namesOf(env) : null,
   }
   const kept = SAVED.map(option => [option, given[option] ?? before?.[option]]).filter(([, value]) => value?.length)
   const repo = { ...found, name: found.key.split('/').at(-1), checks: [], ...Object.fromEntries(kept) }
@@ -314,6 +333,7 @@ async function add(home, target, { asked, install, name, tests, tools, env }, pr
   if (repo.install) print(`Before the agent starts it runs, with the internet: ${repo.install}`)
   if (repo.checks.length) for (const line of [`After each build it runs these checks${given.checks ? '' : ', as before'}:`, ...checkLines(repo.checks)]) print(line)
   else print('It has no checks yet. To have Legan run your tests after each build, add it again with --check "<command>".')
+  if (seen) for (const line of foundLines({ ...picked, lock: seen.lock, unlocked: findInstall && seen.unlocked })) print(line)
   if (repo.env) print(`Builds can also see ${variables(repo.env)}.`)
   if (process.platform === 'darwin' && repo.checks.length) print('On macOS a check can still reach servers that run on this computer.')
   for (const line of await sandboxLines()) print(line)

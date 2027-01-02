@@ -120,6 +120,15 @@ export function agentIssue(c: Partial<Pick<ThisComputer, 'agents' | 'os'>>, id: 
 }
 
 const INSTALL_SINCE = '0.2.39'
+const FINDS_SINCE = '0.2.283'
+
+const since = (version: string | null | undefined, min: string): boolean => !!version && !olderThan(version, min)
+
+export const findsCommands = (runnerVersion: string | null | undefined): boolean => since(runnerVersion, FINDS_SINCE)
+
+export const addingNote = (runnerVersion: string | null | undefined): string => findsCommands(runnerVersion)
+  ? 'Legan takes the install command from your lockfile and the checks from package.json, where there are any. To choose your own, add --install or --check.'
+  : 'Put your own commands in it. A build starts from a clean copy, so npm ci installs the packages first.'
 
 export const addRepository = ({ os, runnerVersion }: { os?: string | undefined; runnerVersion?: string | null | undefined } = {}): string =>
-  leganCommand(`repo add . ${runnerVersion && !olderThan(runnerVersion, INSTALL_SINCE) ? '--install' : '--online-check'} "npm ci" --check "npm test"`, os)
+  leganCommand(findsCommands(runnerVersion) ? 'repo add .' : `repo add . ${since(runnerVersion, INSTALL_SINCE) ? '--install' : '--online-check'} "npm ci" --check "npm test"`, os)

@@ -358,8 +358,17 @@ export const ReadyNoRepository: Story = {
     await expect(rowOf(ready(canvasElement), 'Safety sandbox')).toHaveTextContent('Not known yet on Studio Mac')
     await userEvent.click(ready(canvasElement).getByRole('button', { name: 'Add repository, Repository' }))
     const how = within(await screen.findByRole('dialog', { name: 'Add repository' }))
-    await expect(how.getByText(/repo add \. --install "npm ci" --check "npm test"/)).toBeInTheDocument()
+    await expect(how.getByText(/^Studio Mac has no repository added\. .* run this in your repository’s folder\. Legan takes the install command from your lockfile/)).toBeInTheDocument()
+    await expect(how.getByText(/legan repo add \.$/)).toBeInTheDocument()
     await expect(how.queryByText(/Properties/)).toBeNull()
+  },
+}
+
+export const ReadyCustomAddress: Story = {
+  ...page(LIST, { setup: fleet([studio()], [account('mach_studio', { method: 'oauth_token', plan: null, label: 'Custom address', address: { host: 'ai.example.net', custom: true } })]) }),
+  name: 'Build setup: an account at a custom address says that it can cost money',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(ready(canvasElement).getByText(/^Claude Code uses a custom address, ai\.example\.net\. It can cost money for each use\./)).toBeVisible())
   },
 }
 

@@ -71,7 +71,7 @@ const openFix = async (canvasElement: HTMLElement) => {
 }
 
 export const FixHasAName: Story = {
-  ...scene({ desk: { repos: [] } }),
+  ...scene({ desk: { repos: [], runnerVersion: '0.2.280' } }),
   name: 'The menu that says how to fix a computer has the computer’s name',
   play: async ({ canvasElement }) => {
     const command = await openFix(canvasElement)
@@ -89,7 +89,7 @@ export const FixHasANameOnAPhone: Story = {
 }
 
 export const FixCommandIsWhole: Story = {
-  ...scene({ desk: { repos: [] } }),
+  ...scene({ desk: { repos: [], runnerVersion: '0.2.280' } }),
   name: 'The command that adds a repository can be read to its end',
   play: async ({ canvasElement }) => {
     const command = await openFix(canvasElement)
@@ -124,7 +124,7 @@ export const ModelsThatDifferAtTheEnd: Story = {
 const COLUMNS = [200, 220, 240, 260, 280, 300, 320]
 
 export const CommandInANarrowColumn: Story = {
-  render: () => <DesignSystemProvider><div style={{ display: 'grid', gap: 12, padding: 12 }}>{COLUMNS.map(width => <div key={width} style={{ width }}><CopyCommand command={addRepository({ runnerVersion: '0.3.0' })} /></div>)}</div></DesignSystemProvider>,
+  render: () => <DesignSystemProvider><div style={{ display: 'grid', gap: 12, padding: 12 }}>{COLUMNS.map(width => <div key={width} style={{ width }}><CopyCommand command={addRepository({ runnerVersion: '0.2.280' })} /></div>)}</div></DesignSystemProvider>,
   name: 'A command on a button keeps each option and its value on one line in a narrow column',
   play: async ({ canvasElement }) => {
     const buttons = await within(canvasElement).findAllByRole('button', { name: /^Copy / })

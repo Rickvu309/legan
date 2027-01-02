@@ -1,0 +1,10 @@
+@keyframes shimmer-sweep { from { transform: translateX(-100%); } 75%, to { transform: translateX(100%); } }
+@keyframes shimmer-hold { from { transform: translateX(100%); } 75%, to { transform: translateX(-100%); } }
+.shimmer { position: relative; }
+span.shimmer { display: inline-block; max-width: 100%; }
+.shimmer-sheen { position: absolute; inset: 0; overflow: hidden; color: var(--heading); pointer-events: none; user-select: none; mask-image: linear-gradient(90deg, transparent 20%, currentColor 50%, transparent 80%); animation: shimmer-sweep var(--shimmer-duration) linear infinite; }
+.shimmer-sheen > span { display: block; animation: shimmer-hold var(--shimmer-duration) linear infinite; }
+.shimmer-sheen > span::before { content: attr(data-text); }
+.shimmer-sheen[data-offscreen], .shimmer-sheen[data-offscreen] > span { animation-play-state: paused; }
+[data-sync=paused] .shimmer-sheen { display: none; }
+@media (prefers-reduced-motion: reduce) { .shimmer-sheen { display: none; } }

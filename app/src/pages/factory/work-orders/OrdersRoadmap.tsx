@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Button, EmptyState, NothingFound } from '../../../design-system/index.ts'
+import { Button, EmptyState, NothingFound, watchSize } from '../../../design-system/index.ts'
 import { addPhase } from '../phases/phases.ts'
 import { orderCount, ORDERS } from './orders-bulk.ts'
 import { RoadmapList } from './RoadmapList.tsx'
@@ -19,11 +19,7 @@ export function OrdersRoadmap(props: OrdersViewProps) {
   useLayoutEffect(() => {
     const node = root.current
     if (!node) return
-    const measure = () => setRoom(node.clientWidth)
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(node)
-    return () => observer.disconnect()
+    return watchSize(node, () => setRoom(node.clientWidth))
   }, [])
   const body = () => {
     if (!arranged.count && arranged.narrowed) return <NothingFound noun={ORDERS} onClear={onClear} />

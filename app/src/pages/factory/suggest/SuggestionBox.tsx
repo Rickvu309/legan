@@ -157,7 +157,7 @@ function Row({ row, author, busy, press }: { row: RowData; author: string | unde
   const open = () => to ? navigate(to) : openDialog(close => <NewRecordDialog suggestion={suggestion} close={close} decide={decision => { close(); choose(decision) }} />)
   return (
     <li className="fac-sug-row">
-      <Button kind="ghost" className="fac-sug-open" onClick={open} title={title}>
+      <Button kind="ghost" className="fac-sug-open press-row" onClick={open} title={title}>
         <Icon name={ICON[kind]} size={14} />
         <span className="fac-sug-title">{title}</span>
         {author && <span className="fac-sug-by"><span className="sr-only">from </span>{author}</span>}

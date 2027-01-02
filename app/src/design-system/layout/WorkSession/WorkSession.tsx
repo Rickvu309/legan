@@ -10,7 +10,8 @@ import type { ContextMenuProps } from '../../overlays/ContextMenu/ContextMenu.ts
 import { HoverCard } from '../../overlays/HoverCard/HoverCard.tsx'
 import { isViaKey } from '../../overlays/modality.ts'
 import { useFlip, insertMotion } from '../../hooks/useFlip.ts'
-import { reduced } from '../../foundations/motion.ts'
+import { HOVER, reduced } from '../../foundations/motion.ts'
+import { ShimmerSheen } from '../../foundations/Shimmer.tsx'
 import './WorkSession.css'
 
 export type WorkSessionStatus = 'idle' | 'running' | 'stopping' | 'waiting' | 'needs-review' | 'failed' | 'done' | 'stopped' | 'lost'
@@ -166,7 +167,7 @@ export function WorkSessionItem({
       </div>
     </div>
   )
-  const card = preview ? <HoverCard content={preview} side="right" align="start" gap={8} width={360} openDelay={600} className="wsess-card">{row}</HoverCard> : row
+  const card = preview ? <HoverCard content={preview} side="right" align="start" gap={8} width={360} openDelay={HOVER.open * 2} className="wsess-card">{row}</HoverCard> : row
   return menu ? <ContextMenu items={menu} className="wsess-ctx">{card}</ContextMenu> : card
 }
 
@@ -177,7 +178,7 @@ export interface WorkSessionArtifact {
 }
 
 export interface WorkSessionPreviewProps {
-  state?: ReactNode
+  state?: string
   working?: boolean
   summary?: ReactNode
   artifacts?: WorkSessionArtifact[]
@@ -187,7 +188,7 @@ export function WorkSessionPreview({ state, working = false, summary, artifacts 
   return (
     <div className="wsess-preview">
       <div className="wsess-preview-main">
-        <span className={'wsess-preview-state' + (working ? ' working shimmer-text' : '')}>{state}</span>
+        <span className={'wsess-preview-state' + (working ? ' working shimmer' : '')}>{state}{working && state && <ShimmerSheen text={state} />}</span>
         {summary && <p className="wsess-preview-summary">{summary}</p>}
       </div>
       {artifacts.length > 0 && (

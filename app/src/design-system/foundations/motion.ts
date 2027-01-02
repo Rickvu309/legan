@@ -1,5 +1,7 @@
 export const DURATION = { instant: 80, fast: 100, base: 150, medium: 200, slow: 250, shift: 220, drawer: 320 }
 
+export const HOVER = { open: 150, warm: 300 }
+
 export const EASE = {
   out: 'cubic-bezier(.23, 1, .32, 1)',
   quadOut: 'cubic-bezier(.25, .46, .45, .94)',

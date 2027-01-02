@@ -74,8 +74,8 @@
 .sample-diff { display: grid; font: var(--text-xs)/2 var(--font-mono); }
 .sample-diff span { padding-inline: var(--space-3); background: color-mix(in srgb, var(--error) 12%, transparent); }
 .sample-diff span + span { background: color-mix(in srgb, var(--review) 12%, transparent); }
-.overview-sample .skel, .overview-sample .spin-arc { animation-play-state: paused; }
-.overview-entry:is(:hover,:focus-within) :is(.skel,.spin-arc) { animation-play-state: running; }
+.overview-sample .skel, .overview-sample .spin-atom > svg { animation-play-state: paused; }
+.overview-entry:is(:hover,:focus-within) :is(.skel,.spin-atom > svg) { animation-play-state: running; }
 .overview-marks { color: var(--body); display: grid; grid-template-columns: repeat(3, auto); gap: var(--space-3) var(--space-4); }
 .overview-results.is-list > section { margin-block: var(--space-6); }
 .overview-results.is-list > section > h2 { margin-block-end: var(--space-2); }
