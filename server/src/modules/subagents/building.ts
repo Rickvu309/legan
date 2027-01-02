@@ -6,7 +6,7 @@ import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { createAi, type AskedAi } from './ai.ts'
 import { buildStore, type BuildRow } from './buildStore.ts'
-import { buildText, failedMoveText, failedText, leftText, refusedText, whyInLine } from './buildText.ts'
+import { buildText, failedMoveText, failedText, leftText, refusedText, tooManyText, whyInLine } from './buildText.ts'
 import { CANT_START_MS } from './decide.ts'
 import { forBuilds } from './forWork.ts'
 import type { Progress } from './fromRuns.ts'
@@ -26,7 +26,7 @@ type Attempt = OfChat['builds'][number]
 type Line = OfChat['waiting'][number]
 type By = Parameters<Builds['startMany']>[0]
 export type NamedOrder = Pick<NonNullable<Awaited<ReturnType<FactoryHandle['read']['workOrder']>>>['order'], 'id' | 'key' | 'title' | 'repository' | 'project'>
-export type BuildItem = { progress: Progress; order: string; project: string; key: string; title: string; attempt: string | null; run: RunId | null; isNewest: boolean; isLive: boolean; computer: string | null; movesTo: string | null; dueAt?: Date | null; stoppedBy: StoppedBy | null; stoppedAt: Date | null; startedBy: AccountId; press: string; mainRun: RunId; leftBy: AccountId | null }
+export type BuildItem = { progress: Progress; order: string; project: string; key: string; title: string; attempt: string | null; run: RunId | null; isNewest: boolean; isLive: boolean; mayReturn: boolean; computer: string | null; movesTo: string | null; dueAt?: Date | null; stoppedBy: StoppedBy | null; stoppedAt: Date | null; startedBy: AccountId; press: string; mainRun: RunId; leftBy: AccountId | null }
 
 type Deps = {
   platform: Pick<Platform, 'db' | 'clock'>
@@ -55,7 +55,7 @@ function itemOf(row: BuildRow, attempt: Attempt | undefined, line: Line | undefi
   if (!named) return null
   const { order, project, key, title } = named
   const base = { id: '', session: `${BUILD}${order}`, person: row.startedBy, sentAt: row.at }
-  const item = { order, project, key, title, isNewest, stoppedBy: row.stoppedBy, stoppedAt: row.stoppedAt, startedBy: row.startedBy, press: row.press, mainRun: row.mainRun, leftBy: line?.leftBy ?? null, computer: attempt?.computer ?? null, movesTo: attempt?.movesTo ?? null }
+  const item = { order, project, key, title, isNewest, mayReturn: false, stoppedBy: row.stoppedBy, stoppedAt: row.stoppedAt, startedBy: row.startedBy, press: row.press, mainRun: row.mainRun, leftBy: line?.leftBy ?? null, computer: attempt?.computer ?? null, movesTo: attempt?.movesTo ?? null }
   if (attempt) {
     const its = runsNow.get(attempt.run)
     const { state } = attempt
@@ -63,7 +63,7 @@ function itemOf(row: BuildRow, attempt: Attempt | undefined, line: Line | undefi
       state, goesOn: LIVE.has(state), isClean: false, cause: its?.cause ?? null, waits: state === 'failed' ? failedText({ reason: its?.reason ?? null, resetsAt: its?.resetsAt ?? null }) : state === 'stopped' ? attempt.failedMove && failedMoveText(attempt.failedMove) : its?.waits ?? null,
       stopAsked: its?.stopAsked ?? false, createdAt: its?.createdAt ?? row.at, endedAt: LIVE.has(state) ? null : its?.endedAt ?? row.at, lostAt: its?.lostAt ?? null,
     })
-    return { ...item, progress, attempt: attempt.attempt, run: attempt.run, isLive: LIVE.has(state) && (its?.goesOn !== false || attempt.movesTo !== null) }
+    return { ...item, progress, attempt: attempt.attempt, run: attempt.run, mayReturn: state === 'lost' && its?.goesOn === true, isLive: LIVE.has(state) && (its?.goesOn !== false || attempt.movesTo !== null) }
   }
   const { press, why, leftBy } = line!
   const isRefused = why?.kind === 'refused'
@@ -147,7 +147,8 @@ export function createBuilding({ platform: { db, clock }, store, records, machin
   }
 
   async function mayStart(tx: Tx, { workspace: accountId, session, run }: BuildChat, press: string, order: string, request: RunId): Promise<void> {
-    if ((await items(accountId, session, tx)).filter(({ isLive }) => isLive).length >= AT_ONCE) throw refused('too_many_now', `This chat already has ${AT_ONCE} builds at work or in line, and that is the most at once. Wait until one has ended, or stop one.`)
+    const going = (await items(accountId, session, tx)).filter(({ isLive, mayReturn }) => isLive || mayReturn)
+    if (going.length >= AT_ONCE) throw refused('too_many_now', tooManyText(going.flatMap(({ mayReturn, key }) => (mayReturn ? [key] : []))))
     if (await buildStore.ofRequest(tx, accountId, request) >= PER_REQUEST) throw refused('too_many_for_request', `This request of the person already started ${PER_REQUEST} builds, and that is the most for one request. Ask the person to go on with a new message.`)
     await buildStore.add(tx, accountId, { press, order, mainSession: session, mainRun: run, requestRun: request, startedBy: accountId, at: clock.now() })
   }

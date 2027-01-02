@@ -13,6 +13,7 @@ import { createAskFiles } from './askFiles.ts'
 import { createBuilding } from './building.ts'
 import { buildTools } from './buildTools.ts'
 import type { Holding } from './keys.ts'
+import { createLineGuard } from './lineGuard.ts'
 import { createWorking } from './work.ts'
 import { createStart, type Call, type Done, type StartAnswer, type StartAsk, type Subagent } from './start.ts'
 import { createNext } from './next.ts'
@@ -67,6 +68,7 @@ export const subagents: Module<SubagentsHandle> = {
     const giving = createWorking({ platform, store, records, machines: use(machines), runs: work, asking, lookLater, follow: wakeUp.follow })
     const plans = use(factory)
     const building = createBuilding({ platform, store, records, machines: use(machines), runs: work, factory: plans, lookLater: wakeUp.later.add })
+    plans.builds.fromLine(createLineGuard({ platform, store, records, machines: use(machines), runs: work }))
     platform.outbox.on<{ accountId: AccountId; askedBy: RunId }>(BUILD_ENDED_TOPIC, async ({ payload: { accountId, askedBy } }) => {
       const main = await work.chats.asker(platform.db, accountId, askedBy)
       if (main) await wakeUp.look(accountId, main.sessionId)

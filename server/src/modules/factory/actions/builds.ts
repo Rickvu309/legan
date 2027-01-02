@@ -11,7 +11,7 @@ import type { Factory } from '../context.ts'
 import { factIn } from '../feedback.ts'
 import { createJoined } from '../joined.ts'
 import { checksInput, runChecksIn } from '../press.ts'
-import { createOrderPresses, pressInput, type Connections, type Pressed } from '../presses.ts'
+import { createOrderPresses, pressInput, type ChatGuard, type Connections, type Pressed } from '../presses.ts'
 import { idFrom, notFound } from '../store.ts'
 import { tryChecksIn, tryInput } from '../tries.ts'
 import { stopBuilds } from '../unwanted.ts'
@@ -36,6 +36,7 @@ export type BuildActions = {
   read(tx: Tx, reader: Reader, attempt: string): Promise<BuildRead>
   ofChat(tx: Tx, reader: Reader, chat: string): Promise<ChatBuilds>
   connections(act: ActAs): void
+  fromLine(guard: ChatGuard): void
 }
 
 export function createBuildActions(factory: Factory, connections: Connections): BuildActions {
@@ -166,6 +167,10 @@ export function createBuildActions(factory: Factory, connections: Connections): 
     connections(given) {
       if (connections.act) throw new Error('The connections are registered already.')
       connections.act = given
+    },
+    fromLine(guard) {
+      if (connections.chats) throw new Error('The guard of the chats is registered already.')
+      connections.chats = guard
     },
   }
 }

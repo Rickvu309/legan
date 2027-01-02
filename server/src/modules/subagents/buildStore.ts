@@ -14,6 +14,10 @@ export const buildStore = {
        from subagents_builds where account_id = $1 and main_session = $2 order by n`, [accountId, mainSession])
     return rows
   },
+  async at(q: Queryable, accountId: AccountId, press: string): Promise<{ requestRun: RunId } | null> {
+    const { rows } = await q.query<{ requestRun: RunId }>('select request_run as "requestRun" from subagents_builds where account_id = $1 and press = $2', [accountId, press])
+    return rows[0] ?? null
+  },
   async ofRequest(q: Queryable, accountId: AccountId, requestRun: RunId): Promise<number> {
     const { rows } = await q.query<{ n: number }>('select count(*)::int as n from subagents_builds where account_id = $1 and request_run = $2', [accountId, requestRun])
     return rows[0]?.n ?? 0

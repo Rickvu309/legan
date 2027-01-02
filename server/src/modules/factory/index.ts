@@ -141,7 +141,7 @@ export const factory: Module<FactoryHandle> = {
       buildGate: createBuildGate(platform),
     }
     const built: Factory = { ...parts, starts: createStarts(parts), holds: createHolds(parts) }
-    const connections: Connections = { act: null }
+    const connections: Connections = { act: null, chats: null }
     const actions = createActions(built, connections)
     const context = { ...built, membershipIn: signedIn.membershipIn, actions, connections }
     context.machines.workSwitch(createSwitch(records))

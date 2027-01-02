@@ -3,6 +3,7 @@ import { accessEnded, workStillOpen } from './access.ts'
 import { z } from 'zod'
 import { HttpError, newId, ToolRefused, type AccountId, type RunId, type Tx } from '../../platform/index.ts'
 import type { AgentSignature, LineReason, SourcePick, WorkOrder, WorkOrderStage } from '../../../../shared/index.ts'
+import type { Reader } from '../workspace/index.ts'
 import { allowedOf, isRefusal, type ActAs, type AgentBuilder, type Builder } from './actor.ts'
 import { chatOf } from './askedBy.ts'
 import { TRY_AGAIN, oneBuild, type BuildSession, type HeldBuilds, type Prepared, type Read } from './attempts.ts'
@@ -55,7 +56,9 @@ const SWITCHED_OFF = new Barred({ kind: 'refused', reason: 'connections_off', te
 
 const mayNot = ({ name }: AgentSignature) => new Barred({ kind: 'refused', reason: NOT_ALLOWED, text: `${name} may no longer build this, so it was not built. To build it, press Build again.` })
 
-export type Connections = { act: ActAs | null }
+export type FromLine = { workspace: AccountId; person: AccountId; press: string; order: string; repository: string; pick: SourcePick }
+export type ChatGuard = (tx: Tx, start: FromLine) => Promise<{ reason: string; text: string } | null>
+export type Connections = { act: ActAs | null; chats: ChatGuard | null }
 
 const TURNED_OFF: LineReason & { kind: 'refused' } = { kind: 'refused', reason: 'factory_off', text: 'The Factory was turned off, so the rest of this press was not built. To build this, press Build again.' }
 
@@ -312,10 +315,27 @@ export function createLine(factory: WithActions & { connections: Connections }):
     }
   }
 
+  const takeForChat = async (chat: Reader & { askedBy: RunId }, open: OpenPress, waiting: Waiting): Promise<void> => {
+    const guard = connections.chats
+    if (!guard) return
+    const { order, pick } = waiting
+    const mayBuild: Builder['mayBuild'] = async (tx, { press, repository }) => {
+      const no = press ? await guard(tx, { workspace: chat.workspace, person: chat.person, press, order, repository, pick }) : null
+      if (no) throw new Barred({ kind: 'refused', ...no })
+    }
+    try {
+      await takeFor({ ...chat, mayBuild }, open, waiting)
+    } catch (error) {
+      if (!(error instanceof Barred)) throw error
+      await leave(chat.workspace, open.id, order, error.why)
+    }
+  }
+
   const take = async (accountId: AccountId, open: OpenPress, waiting: Waiting): Promise<void> => {
     const { who, agent, askedRun } = open
     const asked = askedRun && { askedBy: askedRun }
-    if (!agent) return takeFor({ workspace: accountId, person: who, ...asked }, open, waiting)
+    if (!agent && asked) return takeForChat({ workspace: accountId, person: who, ...asked }, open, waiting)
+    if (!agent) return takeFor({ workspace: accountId, person: who }, open, waiting)
     if (!connections.act) return
     let isKnown = false
     try {
