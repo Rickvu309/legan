@@ -60,8 +60,8 @@ export async function connections(t: TestContext, later: readonly Module[] = [],
   const { db } = platform
   await migrate(db, modules)
   const app = createApp(modules, platform)
-  const start = (mcp: Partial<Config['mcp']> = {}) => {
-    const handles = startModules(MODULES, { ...platform, config: { ...platform.config, mcp: { ...platform.config.mcp, ...mcp } } })
+  const start = (mcp?: Partial<Config['mcp']>) => {
+    const handles = startModules(MODULES, mcp ? { ...platform, config: { ...platform.config, mcp: { ...platform.config.mcp, ...mcp } } } : platform)
     return { handles, grants: handles.at(-1) as GrantsHandle }
   }
   const own = start()
