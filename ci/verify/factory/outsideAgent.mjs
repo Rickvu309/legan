@@ -277,7 +277,7 @@ export async function tryEveryTool(agent, repository, narrow) {
   }
   const revision = (await agent.read(ready)).rev
   await narrow()
-  const missing = Object.fromEntries(Object.entries(ids).map(([key, id]) => [key, id.replace(/[a-z0-9]+(?=(:1)?$)/i, word => /^\d+$/.test(word) ? '999999' : 'Z'.repeat(word.length))]))
+  const missing = Object.fromEntries(Object.entries(ids).map(([key, id], index) => [key, id.replace(/[a-z0-9]+(?=(:1)?$)/i, word => /^\d+$/.test(word) ? '999999' : String(index).padStart(word.length, 'Z'))]))
   const inputs = p => ({
     status: {},
     find: { project: p.project, kind: 'issue' },
