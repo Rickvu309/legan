@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { REST, addressesOf, nameOf, readList } from '../../products.mjs'
 import { REMOTE } from '../factory/bench.mjs'
-import { TOOLS } from '../factory/state.mjs'
+import { ON_GITHUB, TOOLS } from '../factory/state.mjs'
 import { noteProblem } from './annotate.mjs'
 import { ROLES } from './roles.mjs'
 
@@ -115,6 +115,7 @@ export const GRAMMAR = [
   ['silence-over', 'let the minute be over now that the server waits for a sign of life from the second computer, after second-computer lose, so the server says it lost contact; a chat with sub-agents waits another minute by itself'],
   ['agents-working <n> here, <n> there', 'wait until exactly that many stand-ins run at this moment on the connected computer and on the second one'],
   ['jobs-started <n> here, <n> there', 'the same count for every job of the stand-in: chats, work on issues, tools and builds'],
+  ['github <change>', `do to the newest pull request on the stand-in GitHub what a person or its checks would do there: ${Object.keys(ON_GITHUB).join(', ')}`],
   ['pull-requests <n> [with <words>]', 'wait until GitHub holds exactly that many pull requests, and one of them has the words in its title or text'],
   ['stand-in <tool> <mode> [there]', `change what a stand-in on the connected computer, or there on the second one, answers from now on: ${Object.entries(TOOLS).map(([tool, modes]) => `${tool} ${Object.keys(modes).join('|')}`).join(', ')}`],
   ['repository add|remove [there]', 'on the connected computer, or there on the second one, which has its own clone, let Legan build in the stock-room repository with its two checks, or stop letting it'],
@@ -133,7 +134,7 @@ export const GRAMMAR = [
   ['note <line>', 'add a line to proof.md'],
 ]
 
-export const LOCAL_ONLY = ['sign-in', 'invitations-open', 'subagents-on', 'grok-on', 'shared-on', 'messages-now-on', 'office-closed', 'woken', 'every-pair-talks', 'silence-over', 'agents-working', 'move', 'sign-in-here', 'may-build', 'mail-later', 'mail-link', 'telegram-link', 'same-computer', 'agent-finish', 'agent-reads', 'delete-chat', 'asks-first', 'unsent', 'workspace-copy', 'copy-number', 'snapshot-unchanged', 'session-expires', 'kept-page', 'connect-grok-computer', 'connect-second-computer', 'second-computer', 'hub-asked', 'hub-key-hidden', 'agents-ran', 'jobs-started', 'pull-requests', 'stand-in', 'remote', 'repository', 'server-down', 'server-up', 'telegram-start', 'telegram', 'telegram-reply', 'email', 'email-forward', 'email-automatic', 'email-reply', 'mail-sent', 'telegram-sent']
+export const LOCAL_ONLY = ['sign-in', 'invitations-open', 'subagents-on', 'grok-on', 'shared-on', 'messages-now-on', 'office-closed', 'woken', 'every-pair-talks', 'silence-over', 'agents-working', 'move', 'sign-in-here', 'may-build', 'mail-later', 'mail-link', 'telegram-link', 'same-computer', 'agent-finish', 'agent-reads', 'delete-chat', 'asks-first', 'unsent', 'workspace-copy', 'copy-number', 'snapshot-unchanged', 'session-expires', 'kept-page', 'connect-grok-computer', 'connect-second-computer', 'second-computer', 'hub-asked', 'hub-key-hidden', 'agents-ran', 'jobs-started', 'github', 'pull-requests', 'stand-in', 'remote', 'repository', 'server-down', 'server-up', 'telegram-start', 'telegram', 'telegram-reply', 'email', 'email-forward', 'email-automatic', 'email-reply', 'mail-sent', 'telegram-sent']
 
 const STAND_IN_SLOT = /\{stand-in:([a-z-]+(?::[a-z]+(?:,[a-z]+)*)?)\} ?/g
 const ONLY = /^(?:\{(?:real|stand-in|live|local)\} )+/
@@ -463,6 +464,10 @@ const PARSERS = {
   'agents-ran': rest => startsIn('agents-ran', rest),
   'agents-working': rest => startsIn('agents-working', rest),
   'jobs-started': rest => startsIn('jobs-started', rest),
+  github: rest => {
+    if (!Object.hasOwn(ON_GITHUB, rest)) refuse(`"github ${rest}" reads as github <change>, one of ${Object.keys(ON_GITHUB).join(', ')}`)
+    return { change: rest }
+  },
   'pull-requests': rest => {
     const found = /^(\d+)(?: with (.+))?$/.exec(rest)
     if (!found) refuse(`"pull-requests ${rest}" reads as pull-requests <n> [with <words>], such as pull-requests 1 with REQ-1`)

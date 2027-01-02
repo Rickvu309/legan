@@ -7,6 +7,7 @@ import { hrefTo } from '../../../lib/router.ts'
 import { update, useStore } from '../../../lib/store.ts'
 import { ago } from '../../../lib/triage.ts'
 import { actions } from '../../../shell/actions.ts'
+import { useFreshPulls } from '../delivery/useFreshPulls.ts'
 import { ModulePanel } from '../frame/ModulePanel.tsx'
 import { useShortList } from '../kit/ShortList.tsx'
 import { visits } from '../frame/recent.ts'
@@ -21,6 +22,7 @@ const FIRST_ROWS = 10
 
 export function Home({ project }: { project: Project }) {
   const facts = useFacts(project.id)
+  useFreshPulls(facts.orders.map(one => one.id))
   const [opened] = useState(() => visits(project.id))
   const list = useRef<HTMLDivElement>(null)
   const talking = useStore(s => !!s.agentPanel)

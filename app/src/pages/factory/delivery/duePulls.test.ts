@@ -10,15 +10,20 @@ test('a missing entry leaves the refresh to Legan while an offline or paused com
 })
 
 const NOW = Date.parse('2027-01-13T10:00:00.000Z')
-const pull = (id: string, minutes: number) => ({ id, seenAt: new Date(NOW - minutes * 60_000).toISOString() })
+const pull = (id: string, seconds: number) => ({ id, seenAt: new Date(NOW - seconds * 1000).toISOString() })
 
-test('a pull request is asked about at most every ten minutes, counted from the last answer or the last question', () => {
-  const open = [pull('fresh', 9), pull('old', 10), pull('older', 600)]
-  assert.deepEqual(duePulls(open, new Map(), NOW), ['old', 'older'])
-  assert.deepEqual(duePulls(open, new Map([['older', NOW - 5 * 60_000]]), NOW), ['old'])
-  assert.deepEqual(duePulls(open, new Map([['older', NOW - 11 * 60_000]]), NOW), ['old', 'older'])
+test('a pull request is looked at again after half a minute, counted from the last answer or the last question', () => {
+  const open = [pull('fresh', 29), pull('old', 30), pull('older', 600)]
+  assert.deepEqual(duePulls(open, new Map(), NOW), ['older', 'old'])
+  assert.deepEqual(duePulls(open, new Map([['older', NOW - 5000]]), NOW), ['old'])
+  assert.deepEqual(duePulls(open, new Map([['older', NOW - 31_000]]), NOW), ['older', 'old'])
 })
 
-test('one that was never seen is asked about', () => {
+test('one that was never seen is looked at', () => {
   assert.deepEqual(duePulls([{ id: 'new', seenAt: '' }], new Map(), NOW), ['new'])
+})
+
+test('one page asks about ten at most, the longest unseen first', () => {
+  const open = Array.from({ length: 12 }, (_, i) => pull(`p${i}`, 30 + i))
+  assert.deepEqual(duePulls(open, new Map(), NOW), ['p11', 'p10', 'p9', 'p8', 'p7', 'p6', 'p5', 'p4', 'p3', 'p2'])
 })

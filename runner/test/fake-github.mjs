@@ -63,9 +63,11 @@ else if (args[0] === 'api' && verb === 'graphql') {
     if (cut > 0) fields[raw.slice(0, cut)] = raw.slice(cut + 1)
   }
   const kept = state.graphql && state.graphql[fields.number]
-  const answer = Array.isArray(kept) ? kept.shift() : kept
+  let answer = Array.isArray(kept) ? kept.shift() : kept
   if (Array.isArray(kept)) save()
   if (answer === 'hang') { setInterval(() => {}, 1000); return }
+  const pr = String(fields.query).includes('defaultBranchRef{name} pullRequest(') && state.prs.find(p => p.number === Number(fields.number))
+  if (pr && (!answer || answer.data)) answer = { ...answer, data: { repository: { nameWithOwner: state.name, defaultBranchRef: { name: state.base }, pullRequest: { ...show(pr), ...answer?.data.repository.pullRequest } } } }
   if (!answer) return
   if (typeof answer.raw === 'string') {
     process.stdout.write(answer.raw)

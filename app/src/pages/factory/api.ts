@@ -3,7 +3,7 @@ import { ApiError, api, remote } from '../../lib/remote/index.ts'
 import { getState, insert, patch, uid } from '../../lib/store.ts'
 import { moveAttempt, moveFresh } from './attempts/moveStandIn.ts'
 import { attemptContent, startAttempt } from './attempts/standIn.ts'
-import { deliver, pullRequestText, refresh } from './delivery/standIn.ts'
+import { deliver, look, pullRequestText, refresh } from './delivery/standIn.ts'
 import { createCalls, type Access } from './calls.ts'
 import { freeze, missing, nextKey, refusal, restoreSpec, savedSpecs, specVersions } from './demoStore.ts'
 import type { DraftCollection } from './kit/kinds.ts'
@@ -214,6 +214,7 @@ const standIns = {
   checkAttempt: (id, { requestId, install }) => once(requestId, () => checkAttempt(id, !!install)),
   tryChecks: ({ requestId, machine, repository }) => once(requestId, () => tryChecks(machine, repository)),
   refreshDelivery: (id, { requestId }) => once(requestId, () => refresh(id)),
+  lookDelivery: id => once(uid('read'), () => look(id)),
 } satisfies Partial<FactoryApi>
 
 let calls: FactoryApi | null = null

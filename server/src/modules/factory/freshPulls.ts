@@ -4,10 +4,11 @@ import { HttpError, newId, type AccountId, type RunId, type Tx } from '../../pla
 import type { PullRequest, WorkDelivery, WorkOrder } from '../../../../shared/index.ts'
 import type { Computer } from '../machines/index.ts'
 import { FACTORY_ACCESS_LOST, type RunView } from '../runs/index.ts'
-import { workStillOpen } from './access.ts'
+import { notFound, workStillOpen } from './access.ts'
+import type { Reader } from '../workspace/index.ts'
 import type { Factory } from './context.ts'
-import { finish, follow, keepSeen, LATER_MS, letGo, plan, postpone, pullOf, SOON_MS, type Pull } from './pulls.ts'
-import { buildersOrAll, createSwitch } from './switch.ts'
+import { finish, FIRST_MS, follow, freshFor, keepSeen, LATER_MS, letGo, LOOKS_A_MINUTE, othersAsked, plan, postpone, pullOf, SOON_MS, type Pull } from './pulls.ts'
+import { buildersOrAll, createSwitch, requireOn } from './switch.ts'
 
 const LOOK_EVERY_MS = 60_000
 const AT_ONCE = 3
@@ -47,11 +48,23 @@ const withKnownFacts = (now: PullRequest, known: PullRequest | null): PullReques
   return { ...base, ...(draft && { draft }), ...(merge && { merge }), ...(review && { review }), ...(checks && { checks }) }
 }
 
+const mayHaveMoved = ({ stage }: Pick<WorkOrder, 'stage'>, delivery: WorkDelivery): boolean =>
+  isOpen({ stage }, delivery) || (stage === 'delivered' && delivery.pullRequest?.state === 'closed')
+
+export type Looked = { checkedAt: string | null; looking: boolean }
+
 export type Answers = {
+  look(tx: Tx, reader: Reader, deliveryId: string): Promise<Looked>
   lastSeen(tx: Tx, accountId: AccountId, delivery: WorkDelivery): Promise<string | null>
   delivered(tx: Tx, accountId: AccountId, order: WorkOrder, delivery: WorkDelivery, machine: string): Promise<void>
   seen(tx: Tx, accountId: AccountId, order: WorkOrder, delivery: WorkDelivery, run: RunView, seen: PullRequest): Promise<RunId | null>
   missed(tx: Tx, accountId: AccountId, delivery: WorkDelivery, run: RunView): Promise<void>
+}
+
+const lastSeen: Answers['lastSeen'] = async (tx, accountId, { id, order, pullRequest }) => {
+  const pull = await pullOf(tx, accountId, order)
+  const kept = pull?.delivery === id ? pull.seen_at?.toISOString() : undefined
+  return pullRequest && kept && kept > pullRequest.seenAt ? kept : pullRequest?.seenAt ?? null
 }
 
 export function createFreshPulls({ platform, records, machines, runs, orders, store, buildGate }: Factory, check: Check): Answers {
@@ -113,10 +126,25 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
     await records.factoryWorkEnded.clear(tx, accountId, pulls.map(one => one.delivery))
   }))
 
+  const everyFor = async (tx: Tx, accountId: AccountId, pull: Pull, now: Date, checksMayCome: boolean): Promise<number> => {
+    if (now >= pull.soon_until) return LATER_MS
+    const delivery = await deliveryOf(tx, accountId, pull.delivery)
+    const seen = delivery?.pullRequest
+    if (checksMayCome || seen?.checks?.state === 'waiting' || seen?.merge === 'unknown') {
+      const age = now.getTime() - (Date.parse(delivery?.endedAt ?? '') || 0)
+      return Math.min(Math.max(age / 4, FIRST_MS), SOON_MS)
+    }
+    return await isWaitedFor(tx, accountId, pull.order_id) ? SOON_MS : LATER_MS
+  }
+
   const planNext = async (tx: Tx, accountId: AccountId, pull: Pull, change: { run: RunId | null; misses: number }, checksMayCome = false) => {
     const now = clock.now()
-    const soon = now < pull.soon_until && (checksMayCome || await isWaitedFor(tx, accountId, pull.order_id) || (await deliveryOf(tx, accountId, pull.delivery))?.pullRequest?.checks?.state === 'waiting')
-    await plan(tx, accountId, now, pull, soon, change)
+    await plan(tx, accountId, now, pull, await everyFor(tx, accountId, pull, now, checksMayCome), change)
+  }
+
+  const computerFor = async (tx: Tx, accountId: AccountId, person: AccountId, machine: string, computers: ReadonlyMap<string, Computer>) => {
+    const current = !computers.has(machine) ? await machines.followed(tx, accountId, person, { machine }) : { machine }
+    return { at: current.machine, computer: computers.get(current.machine) }
   }
 
   const ask = (accountId: AccountId, { order_id: id, machine }: Pull, computers: ReadonlyMap<string, Computer>) => db.tx(async tx => {
@@ -150,15 +178,15 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
       await endForAccess(tx, accountId, pull, delivery)
       return false
     }
-    const current = !computers.has(machine) ? await machines.followed(tx, accountId, starter, { machine }) : { machine }
-    const computer = computers.get(current.machine)
-    if (!computer && current.machine !== machine) return false
+    const { at, computer } = await computerFor(tx, accountId, starter, machine, computers)
+    if (!computer && at !== machine) return false
     if (!computer || !starter || !mayUseComputer(computer, starter)) {
       if (delivery) await orders.record(tx, accountId, { delivery: { ...delivery, unseen: { ...removed, at: now.toISOString() } } })
       await finish(tx, accountId, id)
       return false
     }
     if (computer.status !== 'online' || computer.pausedAt) return false
+    if (await othersAsked(tx, accountId, id, now) >= LOOKS_A_MINUTE) return false
     const run = await check(tx, accountId, starter, pull.delivery, `timer:${pull.delivery}:${pull.next_at.getTime()}`)
     await planNext(tx, accountId, pull, { run: run.id, misses: pull.misses })
     return true
@@ -237,6 +265,32 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
   })
 
   return {
+    async look(tx, { workspace: accountId, person }, deliveryId) {
+      await store.lock(tx, accountId)
+      await requireOn(off, tx, accountId)
+      const now = clock.now()
+      const delivery = await deliveryOf(tx, accountId, deliveryId)
+      if (!delivery) throw notFound()
+      const answer = { checkedAt: await lastSeen(tx, accountId, delivery), looking: false }
+      const pull = await pullOf(tx, accountId, delivery.order)
+      if (pull?.delivery !== deliveryId || delivery.unseen?.reason === FACTORY_ACCESS_LOST.reason) return answer
+      const order = await store.read(accountId, 'workOrders', delivery.order, tx)
+      if (!order || order.data.latestDelivery !== deliveryId || !mayHaveMoved(order.data, delivery)) return answer
+      const out = pull.run && await runs.get(accountId, pull.run)
+      if (out && (out.state === 'queued' || out.state === 'running' || out.state === 'stopping')) return { ...answer, looking: true }
+      const others = await othersAsked(tx, accountId, pull.order_id, now)
+      const lastAsked = Math.max(Date.parse(answer.checkedAt ?? '') || 0, pull.asked_at?.getTime() ?? 0)
+      if (others >= LOOKS_A_MINUTE || now.getTime() - lastAsked < freshFor(others, pull.misses)) return answer
+      if (await buildGate(tx, accountId)) return answer
+      const computers = new Map((await machines.list(accountId, tx)).map(one => [String(one.id), one]))
+      const { computer } = await computerFor(tx, accountId, person, pull.machine, computers)
+      if (!computer || !mayUseComputer(computer, person) || computer.status !== 'online' || computer.pausedAt) return answer
+      if (!await workStillOpen(records, tx, accountId, await starterOf(tx, accountId, delivery), order.data.project, delivery.id)) return answer
+      const run = await check(tx, accountId, person, deliveryId, `timer:${deliveryId}:look:${now.getTime()}`)
+      await plan(tx, accountId, now, pull, SOON_MS, { run: run.id, misses: pull.misses })
+      return { ...answer, looking: true }
+    },
+
     async delivered(tx, accountId, order, delivery, machine) {
       if (!isOpen(order, delivery)) {
         await finish(tx, accountId, order.id)
@@ -247,11 +301,7 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
       await planNext(tx, accountId, pull, { run: null, misses: 0 }, delivery.pullRequest?.checks?.state === 'none')
     },
 
-    async lastSeen(tx, accountId, { id, order, pullRequest }) {
-      const pull = await pullOf(tx, accountId, order)
-      const kept = pull?.delivery === id ? pull.seen_at?.toISOString() : undefined
-      return pullRequest && kept && kept > pullRequest.seenAt ? kept : pullRequest?.seenAt ?? null
-    },
+    lastSeen,
 
     async seen(tx, accountId, before, known, run, answer) {
       const seen = withKnownFacts(answer, known.pullRequest)
