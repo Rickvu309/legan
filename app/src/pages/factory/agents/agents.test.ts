@@ -18,7 +18,7 @@ const session = (id: string, state: AgentSession['runs'][number]['state'], last:
 
 test('a build that asks comes first, and one that waits for a computer is listed but not counted as running', () => {
   const { waiting, working, running } = agentLists(facts())
-  assert.deepEqual(waiting.map(one => [one.key, one.to]), [['WO-13', '/factory/invoices/agents/wo-wor-13']])
+  assert.deepEqual(waiting.map(one => [one.key, one.to]), [['WO-13', '/factory/invoices/agents/wo-wor-13?attempt=1&answer=1']])
   assert.deepEqual(working.map(one => one.key).toSorted(), ['WO-12', 'WO-16', 'WO-9'])
   assert.equal(running, 2)
 })

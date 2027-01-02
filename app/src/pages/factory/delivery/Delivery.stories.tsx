@@ -78,7 +78,7 @@ export const Accepted: Story = {
     await expect(await within(card).findByRole('region', { name: 'Pull request text' })).toHaveTextContent('Lint: **Not run**')
     await expect(canvas.getByText('Opens a pull request in kestrel/client-portal from attempt 2. Legan doesn’t merge it.')).toBeVisible()
     await userEvent.click(canvas.getByRole('button', { name: 'Deliver' }))
-    await waitFor(() => expect(within(canvas.getByRole('region', { name: 'Next step' })).getByRole('button', { name: /Delivering$/ })).toBeDisabled())
+    await waitFor(() => expect(within(canvas.getByRole('region', { name: 'Next step' })).getByRole('button', { name: /Open pull request$/ })).toBeDisabled())
     await expect(await canvas.findByRole('link', { name: 'Open pull request' }, { timeout: 5000 })).toHaveAttribute('href', `https://${REPOSITORY}/pull/128`)
     await expect(within(card).getByText('Open')).toBeVisible()
   },
@@ -160,7 +160,38 @@ export const Delivering: Story = {
   ...at({ stage: 'delivering', delivery: {}, run: { state: 'running' } }),
   name: 'Delivering',
   play: async ({ canvasElement }) => {
-    await expect(await within(canvasElement).findByText('Pushing the branch from Studio Mac and opening the pull request.')).toBeVisible()
+    await expect(await within(canvasElement).findByText('Opening the pull request.')).toBeVisible()
+  },
+}
+
+const PRESSABLE = 'a, button, input, textarea, [contenteditable=true]'
+
+const placesAbove = (canvas: HTMLElement) => {
+  const below = canvas.querySelector('section[aria-label="Pull request"]')!
+  const record = canvas.querySelector<HTMLElement>('.wo-record')!
+  return new Map([...record.querySelectorAll<HTMLElement>(PRESSABLE)]
+    .filter(one => one.checkVisibility() && !below.contains(one) && !(below.compareDocumentPosition(one) & Node.DOCUMENT_POSITION_FOLLOWING))
+    .map(one => {
+      const { x, y } = one.getBoundingClientRect()
+      return [(one.getAttribute('aria-label') ?? one.textContent!).replace(/^Stage: .*/, 'Stage'), `${Math.round(x)},${Math.round(y)}`]
+    }))
+}
+
+export const PullRequestArrives: Story = {
+  ...at({ stage: 'delivering', delivery: {}, run: { state: 'running' } }),
+  name: 'When the pull request appears, nothing a person may press moves',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('Opening the pull request.')).toBeVisible()
+    await section(canvasElement)
+    await new Promise(done => setTimeout(done, 600))
+    const before = placesAbove(canvasElement)
+    patch('workDeliveries', 'dlv-1', { state: 'delivered', pullRequest: pullRequest(), endedAt: ago(0) })
+    patch('workOrders', 'wor-1', { stage: 'delivered' })
+    await expect(await canvas.findByRole('link', { name: 'Open pull request' })).toBeVisible()
+    await new Promise(done => setTimeout(done, 600))
+    const after = placesAbove(canvasElement)
+    await expect([...before].filter(([name, place]) => after.get(name) !== place).map(([name, place]) => `${name}: ${place} to ${after.get(name)}`).join('; ')).toBe('')
   },
 }
 

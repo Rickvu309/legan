@@ -91,11 +91,24 @@ test('a running build names its computer and is not also waiting', () => {
   assert.deepEqual(needsYou(now), [])
 })
 
-test('a build that waits for the plan says so, and one that waits for a computer says that', () => {
+test('a build that waits for the plan or a computer says so, and one the computer is about to take is starting', () => {
   const attempt: WorkAttempt = { ...demo.workAttempts[0]!, state: 'queued', hold: { id: 'hld_1', waits: 'go_on', resetsAt: null } }
   const orders: WorkOrder[] = [{ ...demo.workOrders[0]!, stage: 'queued', latestAttempt: attempt.id }]
   const step = (queuedCause: AgentRun['queuedCause']) => buildingNow(facts({ orders, attempts: [attempt], runs: [{ id: attempt.run, state: 'queued', queuedCause } as AgentRun] })).map(one => one.step)
-  assert.deepEqual([step('plan_limit'), step('chosen_offline'), step(null)], [['Waiting for the AI account'], ['Waiting for a computer'], ['Waiting for a computer']])
+  assert.deepEqual([step('plan_limit'), step('chosen_offline'), step(null)], [['Waiting for the AI account'], ['Waiting for a computer'], ['Starting']])
+})
+
+test('a claimed build is starting until its first step arrives', () => {
+  const attempt: WorkAttempt = { ...demo.workAttempts[0]!, state: 'running' }
+  const orders: WorkOrder[] = [{ ...demo.workOrders[0]!, stage: 'running', latestAttempt: attempt.id }]
+  const step = (...types: string[]) => buildingNow(facts({ orders, attempts: [attempt], runs: [{ id: attempt.run, state: 'running' } as AgentRun], sessions: [{ id: attempt.session, runs: [], activities: types.map((type, i) => ({ id: `s${i}`, runId: attempt.run, type })) } as unknown as AgentSession] })).map(one => one.step)
+  assert.deepEqual([step('prompt'), step('prompt', 'action'), step('prompt', 'action', 'prompt')], [['Starting'], [`Building on ${attempt.target.machineName}`], ['Starting']])
+})
+
+test('a build that asks leads straight to the answer field', () => {
+  const attempt: WorkAttempt = { ...demo.workAttempts[0]!, state: 'waiting_input' }
+  const orders: WorkOrder[] = [{ ...demo.workOrders[0]!, stage: 'needs_input', latestAttempt: attempt.id }]
+  assert.deepEqual(needsYou(facts({ orders, attempts: [attempt], blueprints: [] })).map(one => [one.step, one.to, one.answer]), [['Answer the agent', '/work-order/WO-1', `/work-order/WO-1?attempt=${attempt.n}&answer=1`]])
 })
 
 test('an order in a stage this page doesn’t know is not said to be building', () => {

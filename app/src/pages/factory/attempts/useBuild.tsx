@@ -19,7 +19,8 @@ import type { Before, Step } from '../work-orders/slots.ts'
 import { refusalOf } from '../kit/refusal.ts'
 import { HELD, holdOf } from './held.ts'
 import { buildGate, CHECKING, useHold } from './hold.ts'
-import { dropAnswer, focusAnswer, unsentAnswer, useReviewOf, useRuns, useStop } from './useAttempt.ts'
+import { dropAnswer, focusAnswer, showBuild, unsentAnswer, useReviewOf, useRuns, useStarting, useStop } from './useAttempt.ts'
+import { STARTING } from './starting.ts'
 import { choiceNote, goesOnFrom, isStuck, leftOutNote, startsWhere } from './unfinished.ts'
 import { isOnTheMove, moveNote } from './move.ts'
 import { MoveActs, MoveBuild } from './MoveBuild.tsx'
@@ -56,6 +57,7 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
   const latest = attempts.find(one => one.id === order.latestAttempt) ?? null
   const review = useReviewOf(latest)
   const runs = useRuns(latest)
+  const starting = useStarting(latest)
   const target = useTarget(order, picks)
   const access = useBuildAccess()
   const gate = buildGate(access, target)
@@ -91,6 +93,7 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
       if (order.stage === 'draft') await factoryApi().changeWorkOrder(order.id, 'ready', { requestId: `${requestId}.ready` })
       await factoryApi().startAttempt(order.id, { requestId, ...asked, ...(resolve && { resolve: true }), ...(answer && { answer }), ...(anyway && { anyway }), ...(chosen && { from: chosen }) })
       if (latest && answer) dropAnswer(latest.id, answer)
+      showBuild(order.id, n)
     }, error => {
       if (error instanceof ApiError && error.code === 'work_order_waits') return askAnyway(order.key, error.message, () => build(true))
       toast(refusalOf(error), { tone: 'error' })
@@ -140,6 +143,7 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
   const stopButton = <Button loading={stopping} onClick={() => { if (settled()) stop() }}>{latest?.state === 'stopping' && !isOnTheMove(latest) ? 'Stopping' : 'Stop'}</Button>
   const live = latest && <>{stopButton}{isOnTheMove(latest) ? <MoveActs attempt={latest} /> : <MoveBuild order={order} attempt={latest} />}</>
   const name = latest?.target.machineName ?? 'your computer'
+  const startsOn = `${STARTING} on ${name}. You can leave this page.`
 
   switch (stage) {
     case 'draft': return missingParts(order).length ? null : build('Build')
@@ -148,8 +152,8 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
     case 'closed':
     case 'failed': return build('Build again', true, latest?.state === 'lost' && <MoveBuild order={order} attempt={latest} />)
     case 'changes_requested': return build(`Build attempt ${n}`)
-    case 'queued': return step(latest && holdOf(latest, runs.at(-1)) ? `${HELD}.` : runs.at(-1)?.queuedReason ? `Waiting for ${name}.` : `Waiting for ${name}. The build starts when it’s free.`, live)
-    case 'running': return step(latest && isOnTheMove(latest) ? moveNote(latest) : latest?.state === 'stopping' ? `Stopping on ${name}.` : latest?.onto?.resolve ? `Resolving conflicts on pull request #${latest.onto.number}.` : `Building on ${name}. You can leave this page.`, live)
+    case 'queued': return step(latest && holdOf(latest, runs.at(-1)) ? `${HELD}.` : runs.at(-1)?.queuedReason ? `Waiting for ${name}.` : starting ? startsOn : `Waiting for ${name}. The build starts when it’s free.`, live)
+    case 'running': return step(latest && isOnTheMove(latest) ? moveNote(latest) : latest?.state === 'stopping' ? `Stopping on ${name}.` : starting ? startsOn : latest?.onto?.resolve ? `Resolving conflicts on pull request #${latest.onto.number}.` : `Building on ${name}. You can leave this page.`, live)
     case 'needs_input': return step('The build is waiting for you.', <Button kind="primary" onClick={() => latest && focusAnswer(latest.id)}>Answer</Button>)
     case 'delivery_failed': return {
       primary: null,
