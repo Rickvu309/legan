@@ -1,6 +1,6 @@
 import type { AgentAccount, Computer, MachineRepository } from '../../../../../shared/index.ts'
 import { accountView } from '../../../lib/accounts/accountStates.ts'
-import { AGENTS, firstAble } from '../../../lib/agent/computer.ts'
+import { AGENTS, detailsMine, firstAble } from '../../../lib/agent/computer.ts'
 import { NOT_YET } from '../../../lib/notYet/notYet.ts'
 import { isHubSource } from '../../../lib/hubs/hubs.ts'
 import { addingNote, addRepository } from '../../../lib/agent/fixes.ts'
@@ -17,7 +17,7 @@ export type RowFix = { verb: string; text?: string; command?: string; does?: Fix
 
 export type ReadyRow = { id: RowId; label: string; state: RowState; value: string; fix?: RowFix }
 
-type Asked = { facts: Facts; repository: string | null; choice: Choice; state: TargetState }
+type Asked = { facts: Facts; repository: string | null; choice: Choice; state: TargetState; nameOf?: (person: string) => string | undefined }
 
 export type Readiness = { rows: ReadyRow[]; says: string; note: string | null }
 
@@ -127,9 +127,17 @@ function accountRow(asked: Asked): ReadyRow {
   return row('account', 'fix', value, blocked.reason === 'account_removed' ? { verb, does: 'choose_account' } : HUB.has(blocked.reason) ? { verb, text: `${blocked.says} ${blocked.fix.text}`, machine: choice.machine } : fixOf(blocked, verb, account?.account.machine ?? null))
 }
 
-function repositoryRow({ repository, state: { computer } }: Asked, held: MachineRepository | undefined): ReadyRow {
+function askOwner({ nameOf }: Asked, { id, name, connectedBy }: Computer, repository: string): RowFix {
+  const owner = connectedBy && nameOf?.(connectedBy)
+  const ask = owner ? `${owner} connected it, so ask them` : 'Ask the person who connected it'
+  return { verb: 'See who can add it', text: `${name} is shared. ${ask} to add ${repository} there.`, machine: id }
+}
+
+function repositoryRow(asked: Asked, held: MachineRepository | undefined): ReadyRow {
+  const { repository, state: { computer } } = asked
   if (!repository) {
     const empty = computer?.computer.repos?.length === 0 ? computer.computer : null
+    if (empty && !detailsMine(empty)) return row('repository', 'fix', `None on ${empty.name}`, askOwner(asked, empty, 'your repository'))
     if (empty) return row('repository', 'fix', `None on ${empty.name}`, fixOf(explain('repo_missing', { computer: empty.name, os: empty.os, runnerVersion: empty.runnerVersion }), 'Add repository', empty.id))
     return row('repository', 'fix', 'None chosen', { verb: 'Choose', text: explain('no_repository').fix.text })
   }
@@ -138,6 +146,7 @@ function repositoryRow({ repository, state: { computer } }: Asked, held: Machine
   const names = { computer: name, repository: repositoryName(repository), os, runnerVersion }
   if (!repos) return row('repository', 'waiting', 'Waiting for the update')
   if (computer.blocked && REPOSITORY.has(computer.blocked.reason)) return row('repository', 'fix', computer.blocked.reason === 'repo_missing' ? `Not on ${name}` : `${names.repository} can’t be used`, fixOf(computer.blocked, computer.blocked.reason === 'repo_missing' ? 'Add repository' : 'How to fix', id))
+  if (!held && !detailsMine(computer.computer)) return row('repository', 'fix', `Not on ${name}`, askOwner(asked, computer.computer, names.repository))
   if (!held) return row('repository', 'fix', `Not on ${name}`, fixOf(explain('repo_missing', names), 'Add repository', id))
   if (held.problem) return row('repository', 'fix', `${names.repository} can’t be used`, fixOf(explain('repo_problem', { ...names, detail: held.problem }), 'How to fix', id))
   return row('repository', 'good', names.repository)

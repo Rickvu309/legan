@@ -12,6 +12,7 @@ import { useShortList } from '../kit/ShortList.tsx'
 import { visits } from '../frame/recent.ts'
 import { buildingNow, buildsIn, leftOff, needsYou, starters, summary, thingsIn, tracks, type HomeFacts, type HomeRow } from './home.ts'
 import { Mark } from './Mark.tsx'
+import { Setup } from './Setup.tsx'
 import { NEEDS_YOU } from './toNeeds.ts'
 import { useFacts } from './useFacts.ts'
 import { Tracks } from './Tracks.tsx'
@@ -44,6 +45,7 @@ export function Home({ project }: { project: Project }) {
           <h1 tabIndex={-1}>What’s next for <span>{project.name}?</span></h1>
           <p>{facts.requirements.length ? summary(thingsIn(waiting), buildsIn(building)) : 'Say what it should do. Legan drafts it, and you decide what stays.'}</p>
         </header>
+        <Setup project={project.id} />
         {!talking && <Ask project={project.id} facts={facts} />}
         {!!waiting.length && <Section title="Needs you" id={NEEDS_YOU}><Rows rows={waiting} strong /></Section>}
         {!!building.length && <Section title="Under way"><Rows rows={building} /></Section>}
@@ -92,7 +94,8 @@ function Ask({ project, facts }: { project: string; facts: HomeFacts }) {
   const draft = `factory:${project}` as const
   const [text, setText] = useDraft(draft)
   const box = useRef<HTMLDivElement>(null)
-  const { AccountLine, ModelChip, PromptExtras } = actions
+  const [tried, setTried] = useState(false)
+  const { AccountLine, ComputerNeeded, ModelChip, PromptExtras } = actions
   const fill = (prompt: string) => {
     setText(prompt)
     requestAnimationFrame(() => {
@@ -108,12 +111,14 @@ function Ask({ project, facts }: { project: string; facts: HomeFacts }) {
         <Composer label="Ask Legan about this project" placeholder="Describe a change, or ask about this project" rows={2} value={text} onChange={setText} enterSends submitLabel="Start chat"
           submitting={uploading} attachments={attachments} footerRight={tools}
           onSubmit={() => {
+            if (actions.computerNeeded?.()) return setTried(true)
             if (!actions.askLegan?.(text.trim(), { type: 'compose', project, ...sent() } as Parameters<typeof actions.askLegan>[1])) return
             setText('')
             clear()
           }}
           footerLeft={ModelChip && <ModelChip only={firstAble('factoryChat')} about={{ projectId: project }} onPick={(agent: string, model: string) => update(s => ({ workView: { ...s.workView, runWith: { ...s.workView?.runWith, agent, model, pickedAgent: true, usualModel: false } } }) as Partial<typeof s>)} />} />
       )}</PromptExtras>
+      {ComputerNeeded && <ComputerNeeded held={tried && !!text.trim()} field={() => box.current?.querySelector('textarea')} />}
       {AccountLine && <AccountLine only={firstAble('factoryChat')} about={{ projectId: project }} />}
       {!text && (
         <div className="fac-ask-starts" role="group" aria-label="Ideas">

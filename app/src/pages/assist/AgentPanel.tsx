@@ -7,6 +7,7 @@ import { agentDocument, canAssign } from './access.ts'
 import { titleTooLong } from '../../lib/titles/titles.ts'
 import { canAgentRead } from '../../lib/issueFields.ts'
 import { EditedAnswer } from './EditedAnswer.tsx'
+import { ComputerNeeded } from './ComputerNeeded.tsx'
 import { ReplyPill, Thread, copyChatItem, startTask, useConversation } from './chat.tsx'
 import { goesOnByItself } from './waitingReplies.ts'
 import { takesNow } from './messagesNow.ts'
@@ -18,7 +19,7 @@ import { MODELS } from './data.ts'
 import type { DraftKey } from './drafts.ts'
 import { saveDraft, useDraft } from './drafts.ts'
 import { replyDraftKey, useReplySending } from './replies.ts'
-import { COMPUTER_LINK, canStartWork, followUp, hostedRuns, markSeen, sessionOfIssue, setSessionModel, startWork, stopRun } from './sessions.ts'
+import { COMPUTER_LINK, canStartWork, computerNeeded, followUp, hostedRuns, markSeen, sessionOfIssue, setSessionModel, startWork, stopRun } from './sessions.ts'
 import { alsoStops, startedBuilds } from './builds.ts'
 import { BuildsBlock } from './BuildsBlock.tsx'
 import { useReadSubagents } from './subagentsRead.ts'
@@ -560,6 +561,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   const setSources = (sources: string[]) => chat ? patchRun(chat.id, { sources }) : setDraft(d => ({ ...d, ...pickedSources(d, sources) }))
   const [dropped, setDropped] = useState(false)
   const [toldHeld, setToldHeld] = useState(false)
+  const [triedWithout, setTriedWithout] = useState(false)
   const factory = actions.factoryAgent
   const placed = useStore(s => JSON.stringify(chatPlace(st.context?.type, st.path, s, factory)))
   const place = useMemo(() => JSON.parse(placed) as Place | null, [placed])
@@ -720,6 +722,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
       if (followUp(session.id, q, { later, preview: runChoice.edit, quote, ...sent, ...(about && { factory: about, sources: [...'sources' in sent ? sent.sources ?? [] : [], ...mentioned(q)] }) })) { attach.clear(); if (quote) setQuote(null) }
       return
     }
+    if (place && computerNeeded()) return setTriedWithout(true)
     if (!canStartWork()) return
     const id = startWork(panelWork({ prompt: withQuote(quote, q), quote, agent: about ? can(runChoice.agent, 'factoryChat') ? runChoice.agent : firstAble('factoryChat') : runChoice.ready ? runChoice.agent : undefined, model: runChoice.model, touched: runChoice.touched, issue: context.issue ?? null, project: context.project ?? null, document: dropped ? null : st.document ?? null, factory: about, addedByHand: draft.addedByHand, sources: about ? [...sources, ...mentioned(q)] : sources, files: context.files as Parameters<typeof panelWork>[0]['files'] }))
     if (!id) return toast('Legan doesn’t have access here')
@@ -807,6 +810,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
           <Button size="sm" kind="ghost" onClick={() => showChat({ session: holder, issue: st.issue, document: st.document, team: st.team, project: st.project })}>Open its chat</Button>
         </p>
       )}
+      {place && !session && <ComputerNeeded held={triedWithout && !!text.trim()} field={() => input.current} />}
       <QuoteChip quote={quote} onRemove={() => { setQuote(null); input.current?.focus({ preventScroll: true }) }} />
       {session && <EditedAnswer session={session} />}
       <ReplyPill inputRef={input} value={text} onChange={setText} onSend={() => send()} onSendLater={takes ? () => send(true) : undefined}

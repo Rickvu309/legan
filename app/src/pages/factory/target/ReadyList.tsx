@@ -40,7 +40,7 @@ export function ReadyList({ rows, note, access, checking, onRetry, onFix, reposi
     <>
       <SettingsCard flush className="ft-ready">
         {(access.mayBuild === false || (access.mayBuild === null && access.failed)) && (
-          <SettingsRow size="sm" label={<><Icon name="shield" size={16} className="ft-mark" />Build access</>}>
+          <SettingsRow size="sm" label={<><Icon name="shield" size={16} className="ft-mark" />Build access</>} {...(access.mayBuild === false && { description: 'Legan opens it by invitation.' })}>
             <span className="ft-value">{access.mayBuild === false ? 'Not open yet' : 'Not known'}</span>
             {access.mayBuild === null && <Button size="sm" loading={access.asking} aria-label="Try again, Build access" onClick={access.retry}>Try again</Button>}
           </SettingsRow>

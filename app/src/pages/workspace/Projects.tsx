@@ -5,7 +5,7 @@ import { PRIORITIES, confirmDialog, Dialog, Input, Textarea, Avatar, AvatarStack
 import { titleTooLong } from '../../lib/titles/titles.ts'
 import { navigate } from '../../lib/router.ts'
 import { may } from '../../lib/rights/rights.ts'
-import { getState, insert, patch, uid, update, useStore } from '../../lib/store.ts'
+import { getState, uid, update, useStore } from '../../lib/store.ts'
 import { available } from '../../lib/available.ts'
 import { actions } from '../../shell/actions.ts'
 import { AgentButton } from '../../shell/AgentButton.tsx'
@@ -13,15 +13,15 @@ import { availableTeam } from '../../lib/teamState.ts'
 import { documentRole } from './documents/index.ts'
 import { useProjects, HEALTH, InfoButton, PRIORITY_ICON, PRIORITY_LABEL, PRIORITY_RANK, PROJECT_STATUS, DateButton, PRIORITY_MENU, PROJECT_COLORS, STATUS_MENU, ProjectStatusIcon, StoryDatePopover, projectColor, projectStatusItems, healthId, healthRank, pctOf, personItems, useProjectHistory } from './common.tsx'
 import { sparkOf, type DayCounts } from './projectHistory.ts'
+import { createProject, startingTeam } from './kit/createProject.ts'
 import { dv } from './kit/dates.ts'
-import { slug, sortBy } from './kit/lists.ts'
+import { sortBy } from './kit/lists.ts'
 import { keptView } from './kit/listView.ts'
 import { personNamesById } from './personNames.ts'
 import { requestProject } from './projectRequest.ts'
 import { PickButton } from './kit/pick.tsx'
 import { deleteProject, projectRowMenu, setProject, teamIcon, toggleFavorite } from './projectActions.tsx'
 import { LIST_GIVES_WAY, TABLE_GIVES_WAY, fitColumns } from './projectColumns.ts'
-import { stamped } from '../../lib/when.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 
 type Row = ReturnType<typeof useProjects>[number]
@@ -59,8 +59,7 @@ function NewProject({ close, teamId, initiative, onCreated }: NewProjectProps) {
   const initiatives = useStore(s => s.initiatives)
   const places = useStore(s => may('initiatives', 'change', s))
   const session = useStore(s => s.session)
-  const { me } = session
-  const [f, setF] = useState<ProjectForm>({ name: '', summary: '', status: 'backlog', priority: 'none', lead: null, members: [], start: '', target: '', team: teams.find(t => t.id === teamId)?.id || teams.find(t => t.joined)?.id || teams[0]?.id, initiative: (places && initiative) || null, labels: [], description: '', resources: [], milestones: [], color: null })
+  const [f, setF] = useState<ProjectForm>({ name: '', summary: '', status: 'backlog', priority: 'none', lead: null, members: [], start: '', target: '', team: startingTeam(teams, teamId), initiative: (places && initiative) || null, labels: [], description: '', resources: [], milestones: [], color: null })
   const [ms, setMs] = useState<MilestoneDraft | null>(null)
   const [error, setError] = useState(false)
   const set = (c: Partial<ProjectForm>) => setF(x => ({ ...x, ...c }))
@@ -78,15 +77,8 @@ function NewProject({ close, teamId, initiative, onCreated }: NewProjectProps) {
     if (!f.team) return
     if (!f.name.trim()) { setError(true); return }
     if (problem) return
-    const s = getState()
-    const id = slug(f.name, s.projects.map(p => p.id))
     const milestones = ms?.name.trim() ? [...f.milestones, { id: uid('m'), name: ms.name.trim(), date: ms.date, done: false, count: 0, total: 0 }] : f.milestones
-    insert('projects', {
-      id, name: f.name.trim(), team: f.team, health: 'On track', priority: f.priority, lead: f.lead, creator: me, start: f.start, target: f.target, issues: 0, progress: 0, status: f.status, initiative: f.initiative,
-      summary: f.summary.trim(), description: f.description.trim(), members, labels: f.labels, color: f.color, resources: f.resources, milestones, counts: { done: 0, active: 0, todo: 0 },
-      activity: [{ id: uid('act'), who: me, text: `${people.find(p => p.id === me)?.first} created the project`, time: stamped('Today') }],
-    })
-    if (f.initiative) patch('initiatives', f.initiative, current => ({ projects: [...(current.projects || []), id] }))
+    const id = createProject({ ...f, team: f.team, milestones })
     close()
     toast('Project created')
     if (onCreated) onCreated(id)

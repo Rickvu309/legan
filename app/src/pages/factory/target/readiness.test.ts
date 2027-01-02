@@ -310,3 +310,19 @@ test('Ready to build stays while the same setup is checked again', async () => {
   await Promise.resolve()
   assert.equal(title(later), 'Ready to build')
 })
+
+test('on a computer someone else shared, the repository step says whom to ask in place of a command', () => {
+  const theirs = { audience: { kind: 'team' as const, teamName: 'Design' }, connectedBy: 'ln', lastSeenAt: undefined, repos: [] }
+  const fix = (computer: Partial<Computer>, repository: string | null, nameOf?: (person: string) => string) => {
+    const facts: Facts = { computers: [studio(computer)], accounts: [account()], answer: { repository, computers: [], accounts: {} }, failed: false }
+    return readinessOf({ facts, repository, choice: CHOSEN, state: readTarget(facts, repository, CHOSEN), ...(nameOf && { nameOf }) }, true).rows.find(one => one.id === 'repository')?.fix
+  }
+  for (const repository of [REPO, null]) {
+    const asked = fix(theirs, repository, person => person === 'ln' ? 'Lan Nguyen' : 'Nobody')
+    assert.equal(asked?.verb, 'See who can add it')
+    assert.equal(asked?.command, undefined)
+    assert.match(asked!.text!, /^Studio Mac is shared\. Lan Nguyen connected it, so ask them to add /)
+  }
+  assert.equal(fix(theirs, REPO)!.text, 'Studio Mac is shared. Ask the person who connected it to add kestrel/client-portal there.')
+  assert.match(fix({ repos: [] }, REPO)!.command!, /repo add/)
+})

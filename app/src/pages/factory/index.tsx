@@ -9,6 +9,7 @@ import { AttemptLine, AttemptsSlot } from './attempts/Attempts.tsx'
 import { useBuild } from './attempts/useBuild.tsx'
 import { openNewBlueprint } from './blueprints/NewBlueprint.tsx'
 import { Factory, type RouteProps } from './frame/Factory.tsx'
+import { openFactoryProject } from './frame/NewProject.tsx'
 import { finding } from './frame/finding.ts'
 import { MODULES } from './frame/modules.ts'
 import { isOffered } from './frame/offered.ts'
@@ -51,6 +52,7 @@ export const routes: Route[] = [
   { path: '/work-order/:id/review', area: 'home', layout: 'factory', Component: Factory },
 ]
 
+actions.factoryProject = openFactoryProject
 actions.finding = finding(MODULES, (stage, latest) => stageOf(stage, latest).words)
 const inTheFactory = (kind: RecordKind, open: (links?: ComposeLinks) => void) => (links?: ComposeLinks): void => {
   const project = links?.project ?? projectHere()

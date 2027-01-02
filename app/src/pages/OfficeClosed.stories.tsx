@@ -90,9 +90,8 @@ export const NoProjects: Story = {
   name: 'A new workspace without projects can start one, and the account menu is there',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    await expect(await canvas.findByText('No projects yet')).toBeVisible()
-    await expect(canvas.getByText('Work starts with a project. It holds your requirements, blueprints and work orders.')).toBeVisible()
-    await expect(within(canvas.getByRole('main')).getAllByRole('button', { name: 'New project' })).toHaveLength(1)
+    await expect(await canvas.findByRole('heading', { name: 'Start your first project' })).toBeVisible()
+    await expect(within(canvas.getByRole('main')).getAllByRole('button', { name: 'Create project' })).toHaveLength(1)
     const side = within(canvas.getByRole('complementary', { name: 'Factory' }))
     await expect(side.getByText('Tran Advisory')).toBeVisible()
     await expect(side.queryByRole('link')).toBeNull()
