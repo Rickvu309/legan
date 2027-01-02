@@ -11,8 +11,6 @@ const listed = new Intl.ListFormat('en', { type: 'conjunction' })
 
 const heldBack = (key: string) => `${key} is linked to a requirement that is gone or not open to this connection, so nothing was approved. A person has to remove the link on its page first.`
 
-const notRead = (keys: readonly string[]) =>
-  `Nothing was approved, because this connection was not sent the whole text of ${listed.format(keys)} as it is now, in the last 24 hours. Read ${keys.length === 1 ? 'it' : 'each'} with read, and go on with from until there is no more. Then approve again. If read says that a part was left out or could not be opened, only a person can approve this blueprint, on its page.`
 
 const attempt = z.string().min(1).max(128).describe('Attempt, e.g. WO-1:1.')
 const reviewId = z.string().min(1).max(128)
@@ -135,7 +133,7 @@ export function decideTools({ platform: { db, config }, factory: { plan, read: r
       if (row.hasSteps) throw new ToolRefused('Part of this attempt was left out. Ask the person to review it.')
       if (row.results !== current.results || row.rev !== current.rev) throw new ToolRefused('Read the attempt and its latest results again.')
       if ('criteria' in given && given.criteria.length !== row.attempt.criteria.length) throw new ToolRefused('Give one verdict and reason for every criterion.')
-      const seen = await served.wereWholePatchAndTheseResultsSentTo(tx, call.actor.agent.id, { id, patch: evidence?.patch ?? null, results: row.results }, page => {
+      await served.wereWholePatchAndTheseResultsSentTo(tx, call.actor.agent.id, { id, patch: evidence?.patch ?? null, results: row.results }, page => {
         throw new ToolRefused(`Read page ${page} of the patch for this attempt, then continue to the end.`)
       })
     }
