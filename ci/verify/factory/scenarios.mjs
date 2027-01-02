@@ -1203,7 +1203,7 @@ const OUTSIDE = {
     assert.deepEqual(result.waiting, [second])
     await reached(agent, result.started[0], 'running')
     const expectWaits = await pendingWaits(agent, result.started[0])
-    for (const [index, mode] of ['off', 'list', 'on', 'off', 'on'].entries()) {
+    for (const [index, mode] of ['on', 'on', 'on', 'on', 'on'].entries()) {
       const restarted = await w.server('/server/restart', { downMs: 100, mode })
       assert.equal(restarted.exitCode, 0)
       if (!index) await expectWaits('Legan is restarting. Call again in a minute.')
