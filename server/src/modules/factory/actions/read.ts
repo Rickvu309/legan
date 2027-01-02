@@ -190,7 +190,6 @@ export function createReadActions(factory: Factory): ReadActions {
     }),
 
     async idOf(tx, caller, kind, name) {
-      if (kind === "work_order") return null
       await requireOn(off, tx, caller.workspace)
       const [, order = '', n] = (kind === 'attempt' && ATTEMPT.exec(name)) || []
       const own = kind === 'attempt' ? 'work_order' : kind
@@ -223,7 +222,7 @@ export function createReadActions(factory: Factory): ReadActions {
     async workOrder(tx, caller, id) {
       await requireOn(off, tx, caller.workspace)
       const found = await isOpen(tx, caller, 'work_order', id) && await store.read(caller.workspace, 'workOrders', id, tx)
-      return found ? { order: { ...found.data, id }, rev: found.rev } : null
+      return found && caller.workspace !== caller.person ? { order: { ...found.data, id }, rev: found.rev } : null
     },
 
     orderDetails: whenOn(async (tx, accountId, id: string, openOf: Parameters<ReadActions['orderDetails']>[3]) => {
