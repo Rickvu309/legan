@@ -66,4 +66,7 @@ test('the words of a picture may stand in inline code where they stood before, a
   const problemsOf = (line: string) => heldPictures(line, held).problems.length
   assert.deepEqual(['see `[Picture: map]`', 'see ``[Picture: map]``', 'see <code>[Picture: map]</code>'].map(problemsOf), [0, 0, 0])
   assert.deepEqual(['see [Picture: map]', '`x` [Picture: map] `y`', '`[Picture: map]` [Picture: map]'].map(problemsOf), [1, 1, 1])
+  const two: Block[] = [...pictures(['map', 'plan']), ...held.slice(1)]
+  for (const line of ['`[Picture: map]` see [Picture: plan]', '`[Picture: map]` see `[Picture: plan]`', '`[Picture: map]` and `[Picture: map]`', '- `[Picture: map]` [Picture: plan] `x`']) assert.equal(heldPictures(line, two).problems.length, 1, line)
+  assert.deepEqual(heldPictures('`[Picture: map]` see [Picture: Other]', two).problems, [])
 })

@@ -117,11 +117,15 @@ export function heldPictures(markdown: string, previous: readonly Block[]): { ma
         return line
       }
       mentioned ??= firstIn(known.keys())
-      const inside = mentioned(text, places)
-      if (!inside) return line
-      own ??= oneLine(previous.flatMap(inlineCodeOf).join('\n'))
-      if (own.includes(inside) && !bare(withoutCode(line)).includes(inside)) own = own.replace(inside, () => '')
-      else problems.push(`${shortened(inside, QUOTED_MOST)} stands inside a list, a table or a line of text. Give it a line of its own, with an empty line before and after it.`)
+      const plain = bare(withoutCode(line))
+      const wrong = mentioned(plain, placesIn(plain)) ?? places.map(at => mentioned?.(text, [at])).find(inside => {
+        if (!inside) return false
+        own ??= oneLine(previous.flatMap(inlineCodeOf).join('\n'))
+        if (!own.includes(inside)) return true
+        own = own.replace(inside, () => '')
+        return false
+      })
+      if (wrong) problems.push(`${shortened(wrong, QUOTED_MOST)} stands inside a list, a table or a line of text. Give it a line of its own, with an empty line before and after it.`)
       return line
     }
     const words = bare(line)
