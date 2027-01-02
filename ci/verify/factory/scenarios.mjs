@@ -1190,7 +1190,7 @@ const OUTSIDE = {
     assert.match(refused.content[0].text, /may not use this repository/i)
     assert.equal(await w.stage(order), 'ready')
   },
-  async restart({ w, agent }) {
+  async restart({ w, agent, page }) {
     const question = await startedBy(agent, await w.order('ask,fail,bad'))
     await reached(agent, question, 'waiting_input')
     const { id: project } = await agent.use('save_project', { name: 'Shelf' })
@@ -1207,6 +1207,13 @@ const OUTSIDE = {
       const restarted = await w.server('/server/restart', { downMs: 100, mode })
       assert.equal(restarted.exitCode, 0)
       if (!index) await expectWaits('Legan is restarting. Call again in a minute.')
+      await page.go(`${w.state.site}/${w.person.slug}/settings/account`)
+      await until(async () => (await page.text()).includes('Appearance'), 'settings to appear', 8000)
+      if (mode === 'off') assert.doesNotMatch(await page.text(), /Connected agents/)
+      else {
+        await settings(page, w)
+        await until(async () => (await page.text()).includes(agent.name), 'the connection to reappear', 8000)
+      }
       assert.equal((await w.attempt(first)).state, 'running')
       assert.equal(await w.attempt(second), null)
       if (mode !== 'off') assert.equal((await agent.use('wait', { id: question })).status, 'waiting_input')
