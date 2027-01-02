@@ -370,7 +370,7 @@ test('the end of a build a chat asked for is told once, with ids and no text', a
   await s.done(done.run)
   assert.deepEqual(await s.events(), [{ workOrder: done.id, attempt: `${done.id}:1`, askedBy, state: 'done', reason: null, isFinal: true }])
   const fails = await begin()
-  await s.desk.report(fails.run, [{ seq: 1, type: 'failed', error: 'A private sentence.', reason: 'model', isFinal: true }])
+  await s.desk.report(fails.run, [{ seq: 1, type: 'failed', error: 'A private sentence.', reason: 'model' }])
   assert.deepEqual(await s.events(), [{ workOrder: fails.id, attempt: `${fails.id}:1`, askedBy, state: 'failed', reason: 'model', isFinal: true }])
   const page = await begin(s.page as Parameters<typeof begin>[0])
   await s.done(page.run)
