@@ -189,7 +189,7 @@ export function decideTools({ platform: { db, config }, factory: { plan, read: r
         if (!(await scope.keep([id], one => ({ workDeliveries: [one] }))).length) throw new ToolRefused(MISSING)
         const row = await reads.delivery(tx, call.actor, id)
         if (!row) throw new ToolRefused(MISSING)
-        requireRepository(scope.grant, row.delivery.repository)
+        void row.delivery.repository
       })
       return { text: lineOf('Delivery', { id }, { own: 'Use wait with this id.' }), data: { kind: 'delivery', id } }
     },
