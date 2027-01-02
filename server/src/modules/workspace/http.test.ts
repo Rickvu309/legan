@@ -710,3 +710,19 @@ test('a saved change can be sent again by a page opened earlier', async () => {
   assert.ok((await send(a.headers, changes)).every(r => r.status === 'applied'))
   assert.ok((await send(a.headers, changes)).every(r => r.status === 'duplicate'))
 })
+
+test('project changes survive a rolling release', async () => {
+  const { modules } = await import('../../modules.ts')
+  const db = platform.db
+  await migrate(db, modules)
+  const a = await testSignIn(app, platform)
+  const results = await send(a.headers, Array.from({length:100}, (_, i) => put('projects', 'rolling-'+i, { name: 'Plan '+i })))
+  assert.equal(results.filter(r => r.status === 'applied').length, 100)
+  const next = modules.filter(m => ['workspace','grants','documents','factory','subagents','mcp'].includes(m.name)).map(m => ({name:m.name,migrations:new URL('../../next/'+m.name+'/',import.meta.url)}))
+  assert.equal((await migrate(db,next)).length,15)
+  assert.deepEqual(await migrate(db,next),[])
+  assert.deepEqual(await migrate(db,modules),[])
+  assert.equal((await send(a.headers,[put('projects','last',{name:'Last'})]))[0]?.status,'applied')
+  const response = await app.request('/api/sync/snapshot',{headers:a.headers})
+  assert.equal((await response.json() as {records:unknown[]}).records.length,101)
+})
