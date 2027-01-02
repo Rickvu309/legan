@@ -24,7 +24,7 @@ import { oldNames, pathsOf } from './said.ts'
 import { SpecChangeEditor } from './SpecChange.tsx'
 import { useNextBuild } from './nextBuild.ts'
 import { useAttempts, useReview, useReviewKeys, useReviews, useSpecs, type ReviewState } from './useReview.ts'
-import { builtBy } from './words.ts'
+import { askedOnGithub, builtBy } from './words.ts'
 import './review.css'
 
 const NO_BREAK = '\u00a0'
@@ -84,7 +84,7 @@ function Review({ order, attempt, attempts, ask }: { order: WorkOrder; attempt: 
   const review = useReview(order, attempt, attempts, leave, versions.complete, useNextBuild(order))
   const changesAsked = useRef(false)
   useEffect(() => {
-    if (changesAsked.current || ask !== 'changes') return
+    if (changesAsked.current || (ask !== 'changes' && ask !== 'github')) return
     if (review.reopen) {
       changesAsked.current = true
       review.reopen()
@@ -92,6 +92,19 @@ function Review({ order, attempt, attempts, ask }: { order: WorkOrder; attempt: 
       changesAsked.current = true
       review.request()
     }
+  })
+  const githubAsked = useRef(false)
+  useEffect(() => {
+    if (githubAsked.current || ask !== 'github' || !review.changesOnly || review.draft.step !== 'changes' || review.github.old) return
+    githubAsked.current = true
+    review.github.read(true)
+  })
+  const githubNoted = useRef(false)
+  useEffect(() => {
+    const read = review.github.reading
+    if (!githubAsked.current || githubNoted.current || !read?.ids.length) return
+    githubNoted.current = true
+    if (!review.draft.note.trim()) review.set({ note: askedOnGithub(read.feedback.comments.length, read.feedback.checks.length) })
   })
   useReviewKeys(review, leave)
   const reviews = useReviews(order.id)

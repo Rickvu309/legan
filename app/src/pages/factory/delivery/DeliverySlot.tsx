@@ -16,6 +16,7 @@ import { factoryApi } from '../api.ts'
 import { checkState, ENDED_BADLY } from './askIds.ts'
 import { landedHead } from '../kit/landed.ts'
 import { useAsk, useReader, useShownDelivery } from './useDelivery.tsx'
+import { useLookedAt } from './useFreshPulls.ts'
 import { buildsYourself, failureWords, holdsKey, isLate, laterOf, openedOf, pullFacts, pullTrouble, unseenWords, waitingWords, type Opened, type PullTrouble } from './words.ts'
 import { recentText, whenText } from '../kit/clock.ts'
 import type { BuildAgain } from '../work-orders/slots.ts'
@@ -51,6 +52,7 @@ function useLastChecked(delivery: WorkDelivery | null): WorkDelivery | null {
   const pull = delivery?.pullRequest
   const attempt = pull?.state === 'open' ? delivery?.attempt : undefined
   const seenAt = pull?.seenAt
+  const looked = useLookedAt(delivery?.id)
   useEffect(() => {
     if (!attempt) return
     let shown = true
@@ -58,7 +60,7 @@ function useLastChecked(delivery: WorkDelivery | null): WorkDelivery | null {
     return () => { shown = false }
   }, [attempt, seenAt])
   if (!delivery || !pull || !attempt) return delivery
-  return { ...delivery, pullRequest: { ...pull, seenAt: laterOf(pull.seenAt, checked?.attempt === attempt ? checked.at : null) } }
+  return { ...delivery, pullRequest: { ...pull, seenAt: laterOf(laterOf(pull.seenAt, checked?.attempt === attempt ? checked.at : null), looked) } }
 }
 
 export function DeliverySlot({ order, attempts }: SlotProps) {

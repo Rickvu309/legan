@@ -22,11 +22,17 @@ const READY = data().workOrders.find(one => one.key === 'WO-2')!
 const box = (root: HTMLElement) => within(root).findByRole<HTMLTextAreaElement>('textbox', { name: 'Ask Legan about this project' })
 
 export const NeedsYou: Story = {
-  ...page(HOME, { setup: smallProject }),
+  ...page(HOME, { setup: () => {
+    smallProject()
+    update(s => ({
+      workOrders: s.workOrders!.map(one => one.key === 'WO-2' ? { ...one, stage: 'delivered' as const, latestDelivery: 'dlv-said' } : one),
+      workDeliveries: [{ ...failedDelivery(READY.id, 'gh_signed_out'), id: 'dlv-said', state: 'delivered' as const, reason: null, pullRequest: { url: 'https://github.com/kestrel/client-portal/pull/8', number: 8, title: READY.title, branch: 'legan/attempt-1', head: 'c70d2e94b1f', state: 'open' as const, seenAt: '2027-01-13T09:01:00.000Z', comments: ['2027-01-13T09:30:00.000Z'] } }],
+    }))
+  } }),
   name: 'What needs you says the next step',
   play: async ({ canvasElement }) => {
     const part = within(await within(canvasElement).findByRole('region', { name: 'Needs you' }))
-    await expect(part.getAllByRole('link').map(one => one.textContent)).toEqual(['Send one reminder three days before the due dateWO-1Build it again', `${READY.title}WO-2Build it`, 'Late payment reportBP-2Approve revision 2'])
+    await expect(part.getAllByRole('link').map(one => one.textContent)).toEqual(['Send one reminder three days before the due dateWO-1Build it again', `${READY.title}WO-2Comments on GitHub`, 'Late payment reportBP-2Approve revision 2'])
     await userEvent.keyboard('j{Enter}')
     await waitFor(() => expect(getRoute().path).toBe('/work-order/WO-1'))
   },

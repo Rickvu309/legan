@@ -78,7 +78,7 @@ async function builtOnPull(t: Desk) {
   const run = await t.claimed()
   const work = job(run, 'build')
   assert.deepEqual(work, {
-    action: 'build', order: t.id, key: 'WO-1', attempt: 2, title: 'Add the reminder job', repository: REPO, branch: work.branch, onto: { number: 7, head: HEAD }, account: t.desk.account, proxy: work.proxy,
+    action: 'build', order: t.id, key: 'WO-1', attempt: 2, title: 'Keep the other commits.', repository: REPO, branch: work.branch, onto: { number: 7, head: HEAD }, account: t.desk.account, proxy: work.proxy,
   })
   assert.equal('from' in work, false)
   assert.equal('code' in work, false)

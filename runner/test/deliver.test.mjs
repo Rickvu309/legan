@@ -227,7 +227,8 @@ test('reading a pull request reports what GitHub says and changes nothing', only
   const event = await send(hub, { pullRequest: 1 })
   assert.equal(event.pullRequest.state, 'merged')
   assert.equal(event.text, 'Pull request #1 is merged.')
-  assert.deepEqual(hub.read().calls.map(call => call.slice(0, 2)), [['pr', 'view'], ['repo', 'view']])
+  assert.equal(event.pullRequest.otherBranch, undefined)
+  assert.deepEqual(hub.read().calls.map(call => call.slice(0, 2)), [['api', 'graphql']])
 })
 
 test('reading a pull request says when the accepted commit is gone from it, in every state', only, async t => {
@@ -597,18 +598,32 @@ test('an open pull request reports its draft, merge, review and checks, and a fa
   assert.deepEqual(hidden.checks, { state: 'unreadable' })
   const undecided = { isDraft: false, mergeable: 'UNKNOWN', reviewDecision: null, statusCheckRollup: null }
   put([asGraph(undecided), asGraph({ ...undecided, mergeable: 'CONFLICTING' })])
-  assert.equal((await read()).merge, 'conflicts', 'GitHub works out conflicts only once it is asked')
-  put([asGraph(undecided), 'not-json'])
-  assert.equal((await read()).merge, 'unknown')
+  assert.equal((await read()).merge, 'unknown', 'GitHub is asked once, and a later look asks again')
+  assert.equal(hub.read().calls.length, 1)
   put('not-json')
-  const bare = await read()
-  assert.equal(bare.state, 'open')
-  assert.equal(bare.merge, undefined)
-  assert.equal(bare.review, undefined)
-  assert.equal(bare.checks, undefined)
+  assert.equal((await send(hub, { pullRequest: 1 })).reason, 'pull_request_refused')
   hub.set(({ prs }) => ({ prs: prs.map(pr => ({ ...pr, state: 'MERGED' })), calls: [], graphql: { 1: asGraph({ isDraft: true, mergeable: 'CONFLICTING', reviewDecision: 'APPROVED', statusCheckRollup: { state: 'SUCCESS' } }) } }))
-  assert.equal((await read()).state, 'merged')
-  assert.deepEqual(hub.read().calls.map(call => call.slice(0, 2)), [['pr', 'view'], ['repo', 'view']])
+  const merged = await read()
+  assert.deepEqual([merged.state, merged.merge, merged.checks], ['merged', undefined, undefined])
+  assert.deepEqual(hub.read().calls.map(call => call.slice(0, 2)), [['api', 'graphql']])
+})
+
+test('a look counts the comments a person could hand on, by their times only', only, async t => {
+  const hub = fakeGitHub(t)
+  await send(hub)
+  const at = minute => `2027-01-05T10:0${minute}:00.000Z`
+  const review = (minute, state, body, login = 'ada') => ({ state, submittedAt: at(minute), body, author: { login } })
+  const thread = (isResolved, ...minutes) => ({ isResolved, comments: { nodes: minutes.map(minute => ({ createdAt: at(minute), body: 'outside words' })) } })
+  hub.set(() => ({ graphql: { 1: { data: { repository: { pullRequest: {
+    reviewThreads: { nodes: [thread(false, 1), thread(true, 2)] },
+    reviews: { nodes: [review(3, 'COMMENTED', 'Old note, decided again later'), review(4, 'APPROVED', ''), review(5, 'COMMENTED', '', 'bob'), review(6, 'COMMENTED', 'Please rename it', 'bob'), review(7, 'PENDING', 'not sent yet', 'eve')] },
+    comments: { nodes: [{ createdAt: at(8) }] },
+  } } } } } }))
+  const { pullRequest } = await send(hub, { pullRequest: 1 })
+  assert.deepEqual(pullRequest.comments, [at(8), at(6), at(1)])
+  assert.doesNotMatch(JSON.stringify(pullRequest), /outside words|rename/)
+  hub.set(() => ({ graphql: {} }))
+  assert.equal((await send(hub, { pullRequest: 1 })).pullRequest.comments, undefined)
 })
 
 test('a stop while an open pull request’s state is being read stops the delivery', only, async t => {

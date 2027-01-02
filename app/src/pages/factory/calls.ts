@@ -118,6 +118,7 @@ export const createCalls = (request: Request) => ({
   attempt: async (id: string, options?: ReadOptions) => (await request<{ attempt: WorkAttemptContent }>('GET', `/factory/attempts/${at(id)}`, options)).attempt,
   pullRequestText: async (attemptId: string, options?: ReadOptions) => (await request<{ pullRequest: { title: string; body: string; branch: string; head: string; redacted: boolean; checkedAt?: string | null } }>('GET', `/factory/attempts/${at(attemptId)}/pull-request`, options)).pullRequest,
   deliverAttempt: async (attemptId: string, input: WithRequestId & { options?: PullOptions }) => (await request<{ delivery: WorkDelivery }>('POST', `/factory/attempts/${at(attemptId)}/deliver`, { json: kept(input) })).delivery,
+  lookDelivery: (deliveryId: string) => request<{ checkedAt: string | null; looking: boolean }>('POST', `/factory/deliveries/${at(deliveryId)}/look`, { json: {} }),
   refreshDelivery: async (deliveryId: string, input: WithRequestId) => (await request<{ run: string }>('POST', `/factory/deliveries/${at(deliveryId)}/refresh`, { json: kept(input) })).run,
   usualTarget: async (repository: string | null, sessionId: string | null = null): Promise<Choice | null> => {
     const { chosen, refused } = await request<SourceAnswer>('POST', '/runs/resolve', { json: { kind: 'build', repository, sessionId } })

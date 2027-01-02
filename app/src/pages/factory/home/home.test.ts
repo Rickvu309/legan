@@ -63,6 +63,11 @@ test('an open pull request asks for the first problem, and a quiet state asks fo
   assert.deepEqual(step({ merge: 'conflicts', checks: { state: 'failed', passed: 0, failed: 1, waiting: 0, failing: [] }, review: 'changes_requested' }), ['Resolve the conflicts'])
   assert.deepEqual(step({ checks: { state: 'failed', passed: 1, failed: 1, waiting: 0, failing: [] }, review: 'changes_requested' }), ['See the failed checks'])
   assert.deepEqual(step({ review: 'changes_requested' }), ['See the requested changes'])
+  const said = '2027-01-05T10:00:00.000Z'
+  assert.deepEqual(step({ comments: [said], review: 'changes_requested', checks: { state: 'failed', passed: 0, failed: 1, waiting: 0, failing: [] } }), ['Comments on GitHub'])
+  assert.deepEqual(step({ comments: [said], merge: 'conflicts' }), ['Resolve the conflicts'])
+  assert.deepEqual(step({ comments: [said], commentsRead: said }), [])
+  assert.deepEqual(step({ state: 'merged', comments: [said] }), [])
   assert.deepEqual(step({ state: 'closed', lost: true }), ['Check the accepted commit'])
   assert.deepEqual(step({ state: 'merged', lost: true }), [])
   for (const pull of [

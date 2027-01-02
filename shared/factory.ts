@@ -300,6 +300,8 @@ export type PullRequest = {
   review?: 'approved' | 'changes_requested' | 'required' | 'none'
   checks?: PullChecks
   pushed?: string
+  comments?: string[]
+  commentsRead?: string
 }
 
 export type WorkAnswer = { attempt: number; question: string; answer: string; withNextBuild?: true }

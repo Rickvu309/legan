@@ -16,7 +16,7 @@ import { useBuildAnswer } from '../target/mayBuild.ts'
 import { usePullOptions } from './PullOptions.tsx'
 import { createAskIds, deliveryState } from './askIds.ts'
 import { useReviewOf } from '../attempts/useAttempt.ts'
-import { NOT_ADDED, ONLY_STARTER, REVIEW_FIRST, branchPlace, changesFirst, failureWords, notAdded, refusedWords, reviewsFirst, waitingWords, type Reader } from './words.ts'
+import { NOT_ADDED, ONLY_STARTER, REVIEW_FIRST, branchPlace, changesFirst, failureWords, newComments, notAdded, refusedWords, reviewsFirst, waitingWords, type Reader } from './words.ts'
 import { whenText } from '../kit/clock.ts'
 
 export type Delivering = { attempt: WorkAttempt; delivery: WorkDelivery | null; run: AgentRun | null }
@@ -119,8 +119,9 @@ export function useDelivery(order: WorkOrder, attempts: readonly WorkAttempt[], 
     const { pullRequest, endedAt } = delivery ?? {}
     const ask = !!pullRequest && pullRequest.state === 'open' && !pullRequest.lost
     const conflicts = ask && pullRequest.merge === 'conflicts'
-    const suggested = ask && !conflicts && changesFirst(pullRequest)
-    const changes = ask && <Button kind={suggested ? 'primary' : 'secondary'} to={reviewPath(order.key, attempt.n, 'changes')}>Request changes</Button>
+    const news = !ask ? null : newComments(pullRequest) ? 'Read GitHub comments' : pullRequest.checks?.state === 'failed' ? 'Read failed checks' : null
+    const suggested = ask && !conflicts && (!!news || changesFirst(pullRequest))
+    const changes = ask && <Button kind={suggested ? 'primary' : 'secondary'} to={reviewPath(order.key, attempt.n, news ? 'github' : 'changes')}>{news ?? 'Request changes'}</Button>
     const open = pullRequest && <Button kind={suggested || conflicts ? 'secondary' : 'primary'} icon="openOut" href={pullRequest.url} target="_blank" rel="noreferrer">Open pull request</Button>
     const quiet = notAdded(order.stage, delivery, attempts, review)
     return {

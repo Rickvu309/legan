@@ -10,7 +10,8 @@ import type { Factory, Lane } from './context.ts'
 import { firstPart } from './firstPart.ts'
 import { landedHead } from './follow.ts'
 import { createFreshPulls } from './freshPulls.ts'
-import { plan, pullOf } from './pulls.ts'
+import { plan, pullOf, SOON_MS } from './pulls.ts'
+import { everHeldKey } from './feedback.ts'
 import { checksOf } from './gaps.ts'
 import { pullRequestBody, pullRequestTitle } from './pullRequest.ts'
 import { idIn, notFound } from './store.ts'
@@ -77,12 +78,6 @@ export function createDeliveries(factory: Factory): Lane {
     return found?.data && !found.deleted ? ({ ...found.data, id: found.id } as FactOf[C]) : null
   }
 
-  const everHeldKey = async (tx: Tx, accountId: AccountId, order: string, built: number): Promise<boolean> => {
-    const ids = Array.from({ length: built }, (_, i) => idOfAttempt(order, i + 1))
-    const all = await records.list(accountId, 'workAttempts', { tx, ids, fields: ['evidence'] })
-    return all.some(({ data }) => data?.evidence?.redacted)
-  }
-
   const isDefault = async (tx: Tx, { workspace, person }: Reader, { target: pick, repository }: WorkAttempt, branch: string): Promise<boolean> => {
     const { machine } = await factory.machines.followed(tx, workspace, person, pick)
     const computer = await records.get(workspace, 'computers', machine, { tx })
@@ -107,7 +102,7 @@ export function createDeliveries(factory: Factory): Lane {
     const blueprint = await traced(pins.blueprint)
     const requirements = []
     for (const pin of pins.requirements) requirements.push(await traced(pin))
-    const keyed = await everHeldKey(tx, accountId, attempt.order, order.data.attempts)
+    const keyed = await everHeldKey(records, tx, accountId, attempt.order, order.data.attempts)
     const issue = order.data.githubIssue
     return {
       attempt, review, redacted: evidence.redacted === true, branch: evidence.branch, base: evidence.base, head: evidence.head,
@@ -197,7 +192,7 @@ export function createDeliveries(factory: Factory): Lane {
     }
     const started = await check(tx, accountId, starter, delivery.id, `learn:${delivery.id}:${delivery.pullRequest.head}`, true)
     const row = await pullOf(tx, accountId, delivery.order)
-    if (row) await plan(tx, accountId, clock.now(), row, true, { run: started.id, misses: 0 })
+    if (row) await plan(tx, accountId, clock.now(), row, SOON_MS, { run: started.id, misses: 0 })
   }
 
   const settle = async (accountId: AccountId, run: RunView): Promise<void> => {
@@ -223,7 +218,9 @@ export function createDeliveries(factory: Factory): Lane {
       const outcome = outcomeOf(run, delivery, followNumber)
       if (outcome) {
         const applied = wanted ? outcome : openedLate(outcome)
-        const ended: WorkDelivery = { ...delivery, ...applied, pullRequest: applied.pullRequest ?? (followNumber === undefined ? applied.pullRequest : delivery.pullRequest), endedAt: run.endedAt ?? run.lostAt ?? clock.now().toISOString() }
+        const read = delivery.pullRequest?.commentsRead
+        const reported = applied.pullRequest && read ? { ...applied.pullRequest, commentsRead: read } : applied.pullRequest
+        const ended: WorkDelivery = { ...delivery, ...applied, pullRequest: reported ?? (followNumber === undefined ? reported : delivery.pullRequest), endedAt: run.endedAt ?? run.lostAt ?? clock.now().toISOString() }
         const settled = await orders.record(tx, accountId, { delivery: ended })
         if (ended.pullRequest?.state === 'open' && run.machineId && (ended.state === 'delivered' || followNumber !== undefined)) await pulls.delivered(tx, accountId, settled, ended, run.machineId)
         if (followNumber !== undefined && (ended.reason === 'pull_request_moved' || ended.reason === 'pull_request_closed') && ended.pullRequest?.state === 'open' && work.onto && ended.pullRequest.head === work.onto.head) await learnHead(tx, accountId, ended)
@@ -271,6 +268,11 @@ export function createDeliveries(factory: Factory): Lane {
         const reader = await requireReader(c)
         const { requestId: request, options: choices } = deliverBody.parse(await c.req.json())
         return c.json({ delivery: await deliver(reader, idIn(c), records.replayKey(reader, request), choices) })
+      })
+      app.post('/factory/deliveries/:id/look', async c => {
+        const reader = await requireReader(c)
+        const deliveryId = idIn(c)
+        return c.json(await store.forAction(reader, recordScope('workDeliveries', deliveryId), tx => pulls.look(tx, reader, deliveryId)))
       })
       app.post('/factory/deliveries/:id/refresh', async c => {
         const reader = await requireReader(c)

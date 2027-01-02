@@ -6,6 +6,8 @@ import { usePress } from './press.ts'
 
 type Reading = { run: string; feedback: PullFeedback; ids: string[] }
 
+const keysOf = ({ comments, checks }: PullFeedback): string[] => [...comments.map((_, i) => `c${i}`), ...checks.map((_, i) => `k${i}`)]
+
 export function useGithub(attempt: WorkAttempt, pull: PullRequest | null | undefined) {
   const computer = useStore(s => s.computers?.find(one => one.id === attempt.target.machine))
   const old = computer && !computer.readsGithub
@@ -24,7 +26,7 @@ export function useGithub(attempt: WorkAttempt, pull: PullRequest | null | undef
     fail('')
     return () => { cancel.current?.() }
   }, [id, number])
-  const read = () => {
+  const read = (all = false) => {
     if (cancel.current || !number) return
     fail('')
     set(null)
@@ -59,7 +61,7 @@ export function useGithub(attempt: WorkAttempt, pull: PullRequest | null | undef
           timer = setTimeout(poll, 1500)
           return
         }
-        if (result.feedback) set({ run, feedback: result.feedback, ids: [] })
+        if (result.feedback) set({ run, feedback: result.feedback, ids: all ? keysOf(result.feedback) : [] })
         else fail(result.problem || 'Legan couldn’t read GitHub. Try again.')
       } catch {
         if (finished) return

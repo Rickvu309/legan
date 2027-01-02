@@ -61,3 +61,7 @@ export function refresh(id: string): string {
   if (pullRequest) patch('workDeliveries', id, { pullRequest: { ...pullRequest, seenAt: nowISO() } })
   return ''
 }
+
+export function look(id: string): { checkedAt: string | null; looking: boolean } {
+  return { checkedAt: found(getState().workDeliveries?.find(one => one.id === id)).pullRequest?.seenAt ?? null, looking: false }
+}

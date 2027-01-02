@@ -659,6 +659,7 @@
       "merge": "whether it conflicts with the target branch",
       "review": "what reviewers decided",
       "checks": "how the checks stand",
+      "comments": "when each open comment was written, never what it says",
       "pushed": "the commit that was pushed"
     }
   },

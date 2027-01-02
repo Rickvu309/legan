@@ -89,6 +89,7 @@
 .wo-pull > .ico { flex: none; margin-top: 2px; }
 .wo-pull > .tag { flex: none; }
 .wo-pull-repo { min-width: 0; overflow-wrap: anywhere; }
+.wo-pull-news[data-tone="bad"] { color: var(--error-text); }
 
 .wo-verdict { display: inline-flex; align-items: center; flex: none; gap: var(--space-1); height: 24px; font: var(--type-caption); color: var(--muted); }
 .wo-verdict[data-verdict=met] { color: var(--tone-success-text); }

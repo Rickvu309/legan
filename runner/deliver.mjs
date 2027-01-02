@@ -1,7 +1,6 @@
 import { READ, SEARCH } from './issue-queries.mjs'
 import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
-import { setTimeout as wait } from 'node:timers/promises'
 import { firstPart } from './cut.mjs'
 import { builtHere, isBuildBranch } from './git.mjs'
 import { WINDOWS, killTree, resolveCommand } from './launch.mjs'
@@ -19,11 +18,12 @@ const REPOSITORY = /^github\.com\/([a-z0-9][a-z0-9-]*\/[a-z0-9._-]+)$/i
 const COMMIT = /^[a-f0-9]{40}$/
 const SHARED_WORKFLOWS = 'This change edits the repository’s GitHub workflows. Deliver it from your own computer.'
 const FIELDS = 'number,url,title,state,headRefName,headRefOid,isCrossRepository,baseRefName,isDraft'
-const FACTS = 'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){isDraft mergeable reviewDecision statusCheckRollup{state contexts(first:100){checkRunCountsByState{state count}statusContextCountsByState{state count}nodes{__typename ... on CheckRun{name conclusion detailsUrl} ... on StatusContext{context state targetUrl}}}}}}}'
+const FACTS = 'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){nameWithOwner defaultBranchRef{name} pullRequest(number:$number){number url title state headRefName headRefOid isCrossRepository baseRefName isDraft mergeable reviewDecision reviewThreads(last:50){nodes{isResolved comments(last:20){nodes{createdAt}}}}reviews(last:30){nodes{state submittedAt body author{login}}}comments(last:50){nodes{createdAt}}statusCheckRollup{state contexts(first:100){checkRunCountsByState{state count}statusContextCountsByState{state count}nodes{__typename ... on CheckRun{name conclusion detailsUrl} ... on StatusContext{context state targetUrl}}}}}}}'
 const NAME_MAX = 200
 const URL_MAX = 500
 const MOST_FAILING = 10
-const MERGE_AGAIN_MS = 3000
+const MOST_COMMENTS = 100
+const DECIDES = new Set(['CHANGES_REQUESTED', 'APPROVED', 'DISMISSED'])
 const CHECK_FAILED = new Set(['FAILURE', 'TIMED_OUT', 'STARTUP_FAILURE', 'CANCELLED', 'ACTION_REQUIRED'])
 const CHECK_WAITING = new Set(['PENDING', 'QUEUED', 'IN_PROGRESS', 'WAITING', 'STALE'])
 const STATUS_FAILED = new Set(['FAILURE', 'ERROR'])
@@ -256,9 +256,35 @@ function checksOf(pull, errors, secrets) {
   }
 }
 
+function parsedOf(body) {
+  try { return JSON.parse(body) } catch { return null }
+}
+
+const repositoryIn = body => parsedOf(body)?.data?.repository
+
+const nodesOf = value => Array.isArray(value?.nodes) ? value.nodes.filter(Boolean) : []
+
+function standingWith(reviews) {
+  const decided = new Set()
+  return reviews.toSorted((a, b) => earlier(String(b.submittedAt), String(a.submittedAt))).filter(review => {
+    const author = String(review.author?.login ?? '')
+    if (decided.has(author)) return false
+    if (DECIDES.has(review.state)) decided.add(author)
+    return review.state !== 'PENDING' && !!String(review.body ?? '').trim()
+  })
+}
+
+function commentTimes(pull) {
+  const written = [
+    ...nodesOf(pull.reviewThreads).filter(thread => thread.isResolved === false).flatMap(thread => nodesOf(thread.comments).map(comment => comment.createdAt)),
+    ...standingWith(nodesOf(pull.reviews)).map(review => review.submittedAt),
+    ...nodesOf(pull.comments).map(comment => comment.createdAt),
+  ]
+  return written.map(value => new Date(String(value))).filter(at => !Number.isNaN(at.getTime())).map(at => at.toISOString()).toSorted((a, b) => earlier(b, a)).slice(0, MOST_COMMENTS)
+}
+
 function factsOf(body, secrets) {
-  let parsed
-  try { parsed = JSON.parse(body) } catch { return null }
+  const parsed = parsedOf(body)
   const pull = parsed?.data?.repository?.pullRequest
   if (!pull || typeof pull !== 'object') return null
   const errors = parsed.errors
@@ -274,6 +300,8 @@ function factsOf(body, secrets) {
   }
   const checks = checksOf(pull, errors, secrets)
   if (checks) extra.checks = checks
+  const comments = commentTimes(pull)
+  if (comments.length) extra.comments = comments
   return extra
 }
 
@@ -298,20 +326,31 @@ function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
   async function runGh(args, { input, failing = `GitHub couldn't answer about ${name}.` } = {}) {
     const result = await askingGh(commands, args, { input, signal, timeoutMs, log, secrets })
     if (result.code === 0) return result.stdout
-    if (result.missing) throw new Failed('gh_missing', 'The GitHub command line tool, gh, is not installed on this computer. Install it from cli.github.com and run "gh auth login", then try again.')
-    if (result.code === 4 || SIGNED_OUT.test(result.stderr)) throw new Failed('gh_signed_out', 'gh is signed out of GitHub on this computer. Run "gh auth login" there, then try again.')
-    if (result.timedOut || OFFLINE.test(result.stderr)) throw new Failed('github_unreachable', "This computer couldn't reach GitHub. Check its connection, then try again.")
-    if (/could not resolve to a repository/i.test(result.stderr)) throw new Failed('pull_request_refused', `The account signed in to gh on this computer can't see ${name}. Sign in with one that can, then try again.`)
-    throw new Failed('pull_request_refused', withDetail(failing, result.stderr, secrets))
+    throw ghFailure(result, failing)
   }
+
+  function ghFailure(result, failing = `GitHub couldn't answer about ${name}.`) {
+    if (result.missing) return new Failed('gh_missing', 'The GitHub command line tool, gh, is not installed on this computer. Install it from cli.github.com and run "gh auth login", then try again.')
+    if (result.code === 4 || SIGNED_OUT.test(result.stderr)) return new Failed('gh_signed_out', 'gh is signed out of GitHub on this computer. Run "gh auth login" there, then try again.')
+    if (result.timedOut || OFFLINE.test(result.stderr)) return new Failed('github_unreachable', "This computer couldn't reach GitHub. Check its connection, then try again.")
+    if (/could not resolve to a repository/i.test(result.stderr)) return new Failed('pull_request_refused', `The account signed in to gh on this computer can't see ${name}. Sign in with one that can, then try again.`)
+    return new Failed('pull_request_refused', withDetail(failing, result.stderr, secrets))
+  }
+
+  const unreadable = () => new Failed('pull_request_refused', 'gh gave an answer Legan could not read. Update gh on this computer, then try again.')
 
   async function askGh(args) {
     const text = await runGh(args)
     try {
       return JSON.parse(text)
     } catch {
-      throw new Failed('pull_request_refused', 'gh gave an answer Legan could not read. Update gh on this computer, then try again.')
+      throw unreadable()
     }
+  }
+
+  const askPull = number => {
+    const [owner, repoName] = now.split('/')
+    return askingGh(commands, ['api', 'graphql', '--hostname', 'github.com', '-f', `query=${FACTS}`, '-f', `owner=${owner}`, '-f', `name=${repoName}`, '-F', `number=${number}`], { signal, timeoutMs, log, secrets })
   }
 
   const fetchPull = ({ number }) => runGit(['fetch', '--quiet', ...NO_FETCH_HEAD, remote, `refs/pull/${number}/head`])
@@ -401,6 +440,14 @@ function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
       const raw = await this.viewPull(number)
       if (String(raw?.url).toLowerCase() !== `https://${at()}/pull/${number}`.toLowerCase()) await this.defaultBranch()
       return pullRequestOf(raw, name, now)
+    },
+    factsAbout: async number => factsOf((await askPull(number)).stdout, secrets),
+    async lookAt(number) {
+      const result = await askPull(number)
+      const repository = repositoryIn(result.stdout)
+      if (!repository?.pullRequest) throw result.code === 0 ? unreadable() : ghFailure(result)
+      now = renamedTo(name, repository.nameWithOwner ?? name)
+      return { pullRequest: pullRequestOf(repository.pullRequest, name, now), defaultBranch: repository.defaultBranchRef?.name, facts: factsOf(result.stdout, secrets) }
     },
     async contains(pullRequest, head) {
       const fetched = await fetchPull(pullRequest)
@@ -531,16 +578,8 @@ async function deliverWork(work, { repo, commands, signal, onStep, checkAccess, 
       if (pullRequest.target !== base) pullRequest.otherBranch = true
     }
     if (pullRequest.state !== 'open') return pullRequest
-    const [owner, repoName] = github.slug().split('/')
-    const read = async () => {
-      const result = await askingGh(commands, ['api', 'graphql', '--hostname', 'github.com', '-f', `query=${FACTS}`, '-f', `owner=${owner}`, '-f', `name=${repoName}`, '-F', `number=${pullRequest.number}`], { signal, timeoutMs, log, secrets })
-      return factsOf(result.stdout, secrets)
-    }
     try {
-      const first = await read()
-      if (first?.merge !== 'unknown') return { ...pullRequest, ...first }
-      await wait(MERGE_AGAIN_MS, null, { signal }).catch(() => {})
-      return { ...pullRequest, ...(await read() ?? first) }
+      return { ...pullRequest, ...await github.factsAbout(pullRequest.number) }
     } catch (error) {
       if (error instanceof Stopped) throw error
       return pullRequest
@@ -549,12 +588,13 @@ async function deliverWork(work, { repo, commands, signal, onStep, checkAccess, 
 
   if (work.pullRequest && !work.onto) {
     onStep('Reading the pull request')
-    const pullRequest = await github.pullRequest(work.pullRequest)
+    const { pullRequest, defaultBranch, facts } = await github.lookAt(work.pullRequest)
     const lost = await github.hasLost(pullRequest, work.head).catch(error => {
       if (error instanceof Stopped) throw error
       return false
     })
-    return done(await withFacts({ ...pullRequest, ...(lost && { lost }) }))
+    const otherBranch = !!pullRequest.target && !!defaultBranch && pullRequest.target !== defaultBranch
+    return done({ ...pullRequest, ...(lost && { lost }), ...(otherBranch && { otherBranch }), ...(pullRequest.state === 'open' && facts) })
   }
 
   if (!COMMIT.test(work.head) || !isBuildBranch(work.branch)) throw new Failed('commit_missing', 'The accepted attempt has no commit to deliver. Build the work order again.')

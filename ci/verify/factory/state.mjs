@@ -12,6 +12,23 @@ export const TOOLS = {
   tailscale: { ready: 'connected', stopped: 'Tailscale is off', signed_out: 'no sign-in', missing: 'the command is not there' },
 }
 
+const FAILED_CHECK = { state: 'FAILURE', contexts: { checkRunCountsByState: [{ state: 'FAILURE', count: 1 }], statusContextCountsByState: [], nodes: [{ __typename: 'CheckRun', name: 'check', conclusion: 'FAILURE', detailsUrl: 'https://github.com/acme/stock-room/actions/runs/1' }] } }
+
+export const ON_GITHUB = {
+  approved: { reviewDecision: 'APPROVED' },
+  'changes-requested': { reviewDecision: 'CHANGES_REQUESTED' },
+  'check-failed': { statusCheckRollup: FAILED_CHECK },
+  conflicts: { mergeable: 'CONFLICTING' },
+  merged: { state: 'MERGED' },
+}
+
+export function changeOnGitHub(home, change) {
+  const pulls = readTool(home, 'gh').pulls ?? []
+  if (!pulls.length) throw new Error('the stand-in GitHub holds no pull request yet')
+  writeTool(home, 'gh', { pulls: [...pulls.slice(0, -1), { ...pulls.at(-1), ...ON_GITHUB[change] }] })
+  return pulls.at(-1).number
+}
+
 const GOES_AWAY = new Set(['gh', 'tailscale'])
 
 const file = (home, tool) => join(home, `${tool}.json`)

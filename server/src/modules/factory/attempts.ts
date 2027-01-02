@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { HttpError, takesUpTo, type AccountId, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
 import { pageAgents } from '../../platform/pageAgents/pageAgents.ts'
-import type { Block, Criterion, WorkAttempt, WorkAttemptContent, WorkOrder, WorkReview, WorkSaid, WorkTarget } from '../../../../shared/index.ts'
+import type { Block, Criterion, PullFeedback, WorkAttempt, WorkAttemptContent, WorkFeedback, WorkOrder, WorkReview, WorkSaid, WorkTarget } from '../../../../shared/index.ts'
 import { modelName } from '../machines/index.ts'
 import type { RunView } from '../runs/index.ts'
 import type { Policy, Reader, WorkspaceHandle } from '../workspace/index.ts'
@@ -18,8 +18,8 @@ import { chatOf } from './askedBy.ts'
 import type { Factory, Lane, WithActions } from './context.ts'
 import { firstPart } from './firstPart.ts'
 import { copies } from './githubReviews.ts'
-import { publicTitle } from './githubText.ts'
-import { factIn, feedbackFor, keptGuidance, readLogs, resultsOf } from './feedback.ts'
+import { cut, publicTitle } from './githubText.ts'
+import { everHeldKey, factIn, feedbackFor, keptGuidance, NOT_CLEAR, readLogs, resultsOf } from './feedback.ts'
 import { unmergedOf, waitsText } from './line.ts'
 import { followOnto, followsPull, reading, startsOn, stillReading } from './follow.ts'
 import { pullOf } from './pulls.ts'
@@ -40,6 +40,22 @@ export const LISTS_FROM = [0, 2, 120] as const
 export const startInput = z.object({ requestId, resolve: z.literal(true).optional(), pick: z.unknown().optional(), machine: recordId.optional(), account: recordId.optional(), model: modelName.nullish(), answer: z.string().trim().max(100_000).optional(), anyway: z.literal(true).optional(), from: z.enum(['unfinished', 'default_branch']).optional() })
 
 const bytesOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value))
+
+const SUBJECT_MAX = 72
+
+const counted = (verb: string, n: number, what: string): string => (n ? `${verb} ${n} ${what}${n === 1 ? '' : 's'}` : '')
+
+const sentence = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1)
+
+const firstLine = (text: string | undefined): string | undefined => text?.split('\n').map(line => line.trim()).find(Boolean)
+
+export function changeSubject(title: string, onto: { resolve?: true; target?: string }, asked: WorkFeedback | undefined, picked: PullFeedback | undefined): string {
+  if (onto.resolve) return `Resolve the conflicts with ${onto.target ?? 'the default branch'}`
+  const note = firstLine(asked?.note)
+  const unmet = firstLine(asked?.unmet[0])?.replace(NOT_CLEAR, '')
+  const said = note ?? (unmet && `Meet: ${unmet}`) ?? sentence([counted('answer', picked?.comments.length ?? 0, 'GitHub comment'), counted('fix', picked?.checks.length ?? 0, 'failed check')].filter(Boolean).join(' and '))
+  return said ? cut(said, SUBJECT_MAX) : title
+}
 
 export const sessionOfOrder = (order: string): string => `wo-${order}`
 
@@ -239,7 +255,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     const onto = pull && { ...pull, ...(resolving && { resolve: true as const }) }
     if (asked.moves && resolving && (!latestAttempt?.onto?.resolve || !knownPull || !startsOn(latestAttempt.onto, knownPull))) throw new HttpError(409, 'pull_request_moved', 'The pull request changed. Build again to keep its new commits.')
     if (onto && stillReading(latestAttempt, lastDelivery, knownPull, await pullOf(tx, accountId, id))) throw new HttpError(409, 'pull_request_moved', reading(onto.number))
-    const { asked: feedback, open, github: requested = [] } = await feedbackFor(records, tx, accountId, order, person)
+    const { asked: feedback, open, github: requested = [], latest: change } = await feedbackFor(records, tx, accountId, order, person)
     const answers = answersToPass(await answersFor(tx, accountId, id, n - 1, own, asked.answer))
     const found = await earlierFor(tx, accountId, person, order, target, prepared?.logs ?? new Map(), asked.moveCode)
     const fresh = asked.from === 'default_branch' || (lastDelivery?.reason === 'target_rewritten' && !!found && lastDelivery.attempt === attemptId(id, found.earlier.attempt))
@@ -278,12 +294,13 @@ export function createStarts({ platform, records, files, documents, machines, ru
     if (onto?.resolve && (goesOn || carry) && !from && !otherPrompt) throw new HttpError(409, 'commit_missing', 'The earlier resolution couldn’t reach this computer. Choose the computer that has it.')
     const builtOn = following ? missing : goesOn ? goesOnFrom(goesOn) : before && builtOnAt({ ...before, comes: !!otherPrompt, noReport: !!other?.noReport })
     const chat = await chatOf(runs, tx, by)
+    const subject = !onto ? title : await everHeldKey(records, tx, accountId, id, order.attempts) ? 'Make the changes asked in review' : changeSubject(title, onto, change, change && saved.get(change.review))
     await by?.mayBuild?.(tx, { order: id, project: order.project, repository, ...(press && { press }) })
     const run = await builds.start({
       startedBy: person, openBuilds: own.openBuilds, sessionId: own.sessionId, requestId: `attempt:${attemptId(id, n)}`, projectId: order.project, title: firstPart(`${order.key} ${title}`, 200), message: `Attempt ${n}`, prompt, otherPrompt,
       pick, agent: target.agent, model, machineId: target.machine as MachineId,
       work: {
-        action: 'build', order: id, key: order.key, attempt: n, title: publicTitle(title), repository, branch: branchFor(order.key, n, id), account: target.account, proxy: null,
+        action: 'build', order: id, key: order.key, attempt: n, title: publicTitle(subject), repository, branch: branchFor(order.key, n, id), account: target.account, proxy: null,
         ...(onto && { onto }), ...(!following && { from }), ...(!goesOn && (from || otherPrompt) && earlier?.accepted && { acceptUnchanged: true }), ...(otherPrompt && code && { code }),
       },
     })

@@ -1,4 +1,4 @@
-export const reviewPath = (key: string, attempt?: number, ask?: 'changes'): string => {
+export const reviewPath = (key: string, attempt?: number, ask?: 'changes' | 'github'): string => {
   const query = new URLSearchParams()
   if (attempt !== undefined) query.set('attempt', String(attempt))
   if (ask) query.set('ask', ask)

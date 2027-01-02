@@ -34,7 +34,7 @@ export function GithubPicker({ github }: { github: ReturnType<typeof useGithub> 
   if (old) return <p className="fac-rv-hint">Update Legan on {name} to read GitHub comments and failed checks. You can still write a note.</p>
   return (
     <section className="fac-rv-github" aria-label="GitHub feedback">
-      <Button type="button" size="sm" className="fac-rv-read" disabled={busy} onClick={read}>{feedback ? 'Read GitHub again' : 'Read GitHub comments and failed checks'}</Button>
+      <Button type="button" size="sm" className="fac-rv-read" disabled={busy} onClick={() => read()}>{feedback ? 'Read GitHub again' : 'Read GitHub comments and failed checks'}</Button>
       {busy && <p role="status">{status || `Reading GitHub on ${name}…`}</p>}
       {problem && <p role="alert">{problem}</p>}
       {!feedback && !busy && <p className="fac-rv-hint">Uses gh on {name}. You choose what the agent gets.</p>}

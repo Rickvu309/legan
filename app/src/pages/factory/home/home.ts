@@ -2,7 +2,7 @@ import type { AgentChat, AgentRun, AgentSession, Blueprint, Doc, FactoryRecordKi
 import { moveWords } from '../attempts/move.ts'
 import { HELD, holdOf } from '../attempts/held.ts'
 import { stoppedByServer } from '../attempts/stops.ts'
-import { failureWords } from '../delivery/words.ts'
+import { failureWords, newComments } from '../delivery/words.ts'
 import { changeOf, changesOf, waitingOn } from '../kit/change.ts'
 import { sessionMark, sessionState, STATE_LABEL } from '../../../lib/agent/agentSession.ts'
 import { blueprintState, type BlueprintState } from '../blueprints/state.ts'
@@ -78,11 +78,12 @@ function stoppedByYou(facts: HomeFacts, order: WorkOrder): boolean {
   return attempt?.state === 'stopped' && !stoppedByServer(attempt) && !byId(facts.sessions).get(attempt.session)?.runs.at(-1)?.interrupted
 }
 
-type PullAsk = 'lost' | 'conflicts' | 'checks' | 'changes'
+type PullAsk = 'lost' | 'conflicts' | 'comments' | 'checks' | 'changes'
 
 const PULL_STEP: Record<PullAsk, string> = {
   lost: 'Check the accepted commit',
   conflicts: 'Resolve the conflicts',
+  comments: 'Comments on GitHub',
   checks: 'See the failed checks',
   changes: 'See the requested changes',
 }
@@ -92,6 +93,7 @@ function pullAsk(pull: PullRequest | null): PullAsk | null {
   if (pull.lost) return 'lost'
   if (pull.state !== 'open') return null
   if (pull.merge === 'conflicts') return 'conflicts'
+  if (newComments(pull)) return 'comments'
   if (pull.checks?.state === 'failed') return 'checks'
   if (pull.review === 'changes_requested') return 'changes'
   return null
