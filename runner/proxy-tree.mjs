@@ -3,6 +3,7 @@ import { once } from 'node:events'
 import { mkdir, mkdtemp, open, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { refusePush } from './git.mjs'
 import { LIMITS, ProxyFailure, plain } from './proxy-wire.mjs'
 import { hiding, redact } from './redact.mjs'
 
@@ -19,10 +20,14 @@ export function gitEnv() {
   return { ...env, GIT_CONFIG_GLOBAL: NO_FILE, GIT_CONFIG_NOSYSTEM: '1', GIT_ATTR_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', GIT_ALLOC_LIMIT: '256m', GIT_NO_LAZY_FETCH: '1', LC_ALL: 'C' }
 }
 
-export const git = (args, options = {}) => spawn('git', [...NOTHING_ELSE, ...args], { env: gitEnv(), windowsHide: true, ...options })
+export function git(args, options = {}) {
+  refusePush(args)
+  return spawn('git', [...NOTHING_ELSE, ...args], { env: gitEnv(), windowsHide: true, ...options })
+}
 
 export function run(args, { input, ...options } = {}) {
   return new Promise((ok, no) => {
+    refusePush(args)
     const child = execFile('git', [...NOTHING_ELSE, ...args], { env: gitEnv(), windowsHide: true, maxBuffer: 256 * 1024 * 1024, ...options }, (error, stdout, stderr) => {
       if (error) no(new Error(redact(String(stderr)).trim().split('\n').at(-1) || error.message, { cause: error }))
       else ok(String(stdout))

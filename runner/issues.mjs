@@ -1,9 +1,8 @@
+import { READ, SEARCH } from './issue-queries.mjs'
 import { askingGh } from './deliver.mjs'
 import { clean } from './githubText.mjs'
 
 const NAME = /^github\.com\/[a-z0-9][a-z0-9-]*\/(?!\.{1,2}$)[a-z0-9._-]+$/i
-const SEARCH = 'query($owner:String!,$name:String!,$words:String!){repository(owner:$owner,name:$name){nameWithOwner hasIssuesEnabled} search(query:$words,type:ISSUE,first:15){issueCount nodes{... on Issue{number title url state}}}}'
-const READ = 'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){nameWithOwner hasIssuesEnabled issueOrPullRequest(number:$number){kind:__typename ... on Issue{number title url state body author{login} comments(first:8){totalCount nodes{body author{login}}}}}}}'
 const unavailable = 'GitHub couldn’t find this issue. It may have moved, been deleted or be private.'
 const failed = (error, reason = 'pull_request_refused') => ({ type: 'failed', reason, error })
 const done = issueRead => ({ type: 'done', text: 'Read GitHub issues.', issueRead })
