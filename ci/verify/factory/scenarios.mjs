@@ -1191,12 +1191,21 @@ const OUTSIDE = {
     assert.equal(await w.stage(order), 'ready')
   },
   async restart({ w, agent }) {
+    const args = { request_id: requestId(), title: 'Inventory' }
+    const writes = await Promise.allSettled([agent.use('save_issue', args), agent.use('save_issue', args)])
+    const success = writes.filter(one => one.status === 'fulfilled').map(one => one.value)
+    assert.ok(success.length)
+    for (const one of success) assert.deepEqual(one, success[0])
+    assert.deepEqual(await agent.use('save_issue', args), success[0])
+    assert.equal((await agent.call('save_issue', { ...args, title: 'Plan' })).isError, true)
     const id = await w.order('good')
     const expectWaits = await pendingWaits(agent, id)
     const restarted = await w.server('/server/restart', { downMs: 100 })
     assert.equal(restarted.exitCode, 0)
     await expectWaits('Legan is restarting. Call again in a minute.')
     assert.equal((await agent.use('wait', { id })).status, 'ready')
+    assert.deepEqual(await agent.use('save_issue', args), success[0])
+    assert.equal((await agent.read(success[0].id)).title, args.title)
   },
   async failed({ w, agent, page }) {
     const order = await w.order('ask,fail,bad')
