@@ -401,3 +401,28 @@ export const SmallRows: Story = {
     }
   },
 }
+
+export const StatusWords: Story = {
+  ...page('/work-order/WO-7', { beforeEach: online, setup: () => {
+    showOrder()
+    update(s => ({ workDeliveries: s.workDeliveries!.map(one => ({ ...one, startedBy: { by: 'hp', agent: { id: 'grant', name: '' } } })) }))
+  } }),
+  globals: { theme: 'dark' },
+  play: async () => {
+    const row = await waitFor(() => {
+      const item = agentRow(document, { says: 'Delivery started by' })!
+      expect(item).toBeVisible()
+      return item
+    })
+    await expect(row).not.toHaveTextContent('started by for')
+  },
+}
+
+export const StatusWordsLong: Story = {
+  ...page('/work-order/WO-7', { beforeEach: online, setup: () => {
+    showOrder()
+    update(s => ({ workDeliveries: s.workDeliveries!.map(one => ({ ...one, startedBy: { by: 'hp', agent: { id: 'grant', name: '<b>Build & Review</b>' + UNBROKEN.repeat(4) } } })) }))
+  } }),
+  globals: { theme: 'dark' },
+  play: async () => seesRows(document, [{ says: 'Delivery started by <b>Build & Review</b>' + UNBROKEN.repeat(4) + ' for ' + nameHere('hp') }]),
+}

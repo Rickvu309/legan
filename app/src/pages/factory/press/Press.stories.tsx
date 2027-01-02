@@ -985,3 +985,19 @@ export const UnseenRow: Story = {
     await waitFor(() => expect(dialog.getByText('Check that the default branch contains the work you need before building.')).toBeVisible())
   },
 }
+
+export const StatusWords: Story = {
+  ...page(LIST, { setup: () => {
+    fill([['failed']], { show: 'roadmap' })()
+    update(s => ({ workAttempts: s.workAttempts!.map(one => ({ ...one, reason: 'factory_access_lost' })) }))
+  } }),
+  globals: { theme: 'dark' },
+  play: async ({ canvasElement }) => {
+    const row = await waitFor(() => {
+      const shown = canvasElement.querySelector('.wor-row')!
+      expect(shown).toHaveTextContent('WO-1')
+      return shown
+    })
+    await expect(row).not.toHaveTextContent('Not started')
+  },
+}
