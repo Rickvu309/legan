@@ -967,17 +967,22 @@ async function changeAccess(page, w, agent, choice) {
   await until(async () => !(await page.find('button', 'Save changes', 0)), 'the new access to be saved')
 }
 
-async function pendingWait(agent, id) {
+async function pendingWaits(agent, id) {
   const { cursor } = await agent.use('wait', { id })
-  let ended = false
-  const answer = agent.call('wait', { id, cursor }).then(result => {
-    ended = true
-    return result.content[0].text
-  })
-  answer.catch(() => {})
-  await sleep(350)
-  assert.equal(ended, false)
-  return { answer }
+  const calls = Array.from({ length: 5 }, (_, index) => agent.call('wait', { id, cursor }).then(result => ({
+    index, at: performance.now(), result,
+  })))
+  const full = await Promise.race(calls)
+  assert.equal(full.result.isError, true)
+  assert.match(full.result.content[0].text, /^Four waits of this connection/)
+  const pending = calls.filter((_, index) => index !== full.index)
+  return async (message, since) => {
+    for (const { at, result } of await Promise.all(pending)) {
+      assert.equal(result.isError, true)
+      assert.equal(result.content[0].text, message)
+      if (since !== undefined) assert.ok(at >= since && at - since < 2000, `Wait answered after ${Math.round(at - since)} ms`)
+    }
+  }
 }
 
 const OUTSIDE = {
@@ -1045,7 +1050,9 @@ const OUTSIDE = {
     await agentStarted(w, 'build')
     await w.lose('build')
     await reached(agent, id, 'lost', 150000)
-    assert.ok((await agent.call('start_work', buildWith([order]))).isError)
+    const refused = await agent.call('start_work', buildWith([order]))
+    assert.equal(refused.isError, true)
+    assert.match(refused.content[0].text, /offline|not online/i)
     await w.start('build')
     await reached(agent, id, 'failed')
     const again = await agent.use('start_work', buildWith([order]))
@@ -1057,6 +1064,7 @@ const OUTSIDE = {
     await changeAccess(page, w, agent, 'Read')
     assert.equal((await agent.use('status')).level, 'read')
     const refused = await agent.call('comment', { issue, text: 'Waiting on stock' })
+    assert.equal(refused.isError, true)
     assert.equal(refused.content[0].text, 'There is no such tool.')
     assert.deepEqual(await agent.read(issue), before)
   },
@@ -1082,10 +1090,10 @@ const OUTSIDE = {
   },
   async restart({ w, agent }) {
     const id = await w.order('good')
-    const { answer } = await pendingWait(agent, id)
+    const expectWaits = await pendingWaits(agent, id)
     const restarted = await w.server('/server/restart', { downMs: 100 })
     assert.equal(restarted.exitCode, 0)
-    assert.equal(await answer, 'Legan is restarting. Call again in a minute.')
+    await expectWaits('Legan is restarting. Call again in a minute.')
     assert.equal((await agent.use('wait', { id })).status, 'ready')
   },
   async failed({ w, agent, page }) {
@@ -1123,10 +1131,9 @@ const OUTSIDE = {
     assert.deepEqual(result.waiting, [second])
     await agentStarted(w, 'build')
     await settings(page, w)
-    const { answer } = await pendingWait(agent, result.started[0])
+    const expectWaits = await pendingWaits(agent, result.started[0])
     const at = await disconnect(page, agent)
-    assert.equal(await answer, 'This connection has ended.')
-    assert.ok(performance.now() - at < 2000)
+    await expectWaits('This connection has ended.', at)
     await agent.disconnected()
     await until(async () => (await w.read('workOrders', second)).line?.left, 'the blocked order to leave the line', 65000)
     assert.equal(await w.attempt(second), null)
