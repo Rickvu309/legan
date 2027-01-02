@@ -1,8 +1,10 @@
 import type { Context } from 'hono'
 import { HttpError, newId, whole, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import type { DataOf } from '../../../../shared/index.ts'
-import type { MutationResult, Reader, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import { earlierScope, notFound, projectsOf, requireFactory, type Scope } from './access.ts'
+import type { IdentityHandle } from '../identity/index.ts'
+import type { MutationResult, Reader, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
+import { keyOf, type Actor, type Touched } from './actor.ts'
 import { recordId } from './content.ts'
 import { createSwitch, requireOn } from './switch.ts'
 
@@ -16,14 +18,16 @@ export type DraftKind = 'requirement' | 'blueprint' | 'workOrder' | 'testCase' |
 export type DraftCollection = 'requirements' | 'blueprints' | 'workOrders' | 'testCases' | 'testRuns' | 'feedback' | 'feedbackThemes'
 
 const KINDS = {
-  requirement: { collection: 'requirements', prefix: 'rqm', key: 'REQ' },
-  blueprint: { collection: 'blueprints', prefix: 'bpr', key: 'BP' },
-  workOrder: { collection: 'workOrders', prefix: 'wor', key: 'WO' },
-  testCase: { collection: 'testCases', prefix: 'tcs', key: 'TC' },
-  testRun: { collection: 'testRuns', prefix: 'trn', key: 'TR' },
-  feedback: { collection: 'feedback', prefix: 'fbk', key: 'FB' },
-  theme: { collection: 'feedbackThemes', prefix: 'thm', key: 'THM' },
+  requirement: { name: 'requirement', collection: 'requirements', prefix: 'rqm', key: 'REQ' },
+  blueprint: { name: 'blueprint', collection: 'blueprints', prefix: 'bpr', key: 'BP' },
+  workOrder: { name: 'work_order', collection: 'workOrders', prefix: 'wor', key: 'WO' },
+  testCase: { name: 'test_case', collection: 'testCases', prefix: 'tcs', key: 'TC' },
+  testRun: { name: 'test_run', collection: 'testRuns', prefix: 'trn', key: 'TR' },
+  feedback: { name: 'feedback', collection: 'feedback', prefix: 'fbk', key: 'FB' },
+  theme: { name: 'theme', collection: 'feedbackThemes', prefix: 'thm', key: 'THM' },
 } as const
+
+const NAMES: ReadonlyMap<string, string> = new Map(Object.values(KINDS).map(({ collection, name }) => [collection, name]))
 
 export type CollectionOf<K extends DraftKind> = (typeof KINDS)[K]['collection']
 
@@ -38,11 +42,12 @@ export type NewDraft<C extends DraftCollection> = Omit<DataOf<C>, OwnFields>
 export type Put = { collection: string; id: string; data: Record<string, unknown> }
 
 type OnceOptions = { whileOff?: boolean }
-type Checked = { reader: Reader; scope: Scope }
+type Checked = { reader: Actor; scope: Scope }
 
 export type FactoryStore = {
   forAction<T>(reader: Reader, scope: Scope, read: (tx: Tx) => Promise<T>): Promise<T>
-  onceFor<T>(reader: Reader, scope: Scope, key: string, make: (tx: Tx) => Promise<T>, options?: OnceOptions): Promise<T>
+  letIn(tx: Tx, caller: Reader, settled?: boolean): Promise<void>
+  onceFor<T>(reader: Actor, scope: Scope, key: string, make: (tx: Tx) => Promise<T>, options?: OnceOptions): Promise<T>
   lock(tx: Tx, accountId: AccountId): Promise<void>
   once<T>(accountId: AccountId, key: string, make: (tx: Tx) => Promise<T>, options?: OnceOptions): Promise<T>
   hasProject(tx: Tx, accountId: AccountId, project: string): Promise<boolean>
@@ -59,17 +64,29 @@ export const ORIGIN = 'server:factory'
 
 export { notFound }
 
-export function idIn(c: Context): string {
-  const id = recordId.safeParse(c.req.param('id'))
+export function idFrom(given: unknown): string {
+  const id = recordId.safeParse(given)
   if (!id.success) throw notFound()
   return id.data
 }
 
+export const idIn = (c: Context): string => idFrom(c.req.param('id'))
+
 const live = <C extends ReadCollection>(record: WorkspaceRecord<C> | null): Draft<C> | null =>
   record?.data && !record.deleted ? { id: record.id, rev: record.rev, data: record.data } : null
 
-const remembered = async <T>(q: Queryable, accountId: AccountId, key: string): Promise<{ response: T; projects: string[] | null } | null> =>
-  (await q.query<{ response: T; projects: string[] | null }>('select response, projects from factory_requests where account_id = $1 and key = $2', [accountId, key])).rows[0] ?? null
+const remembered = async <T>(q: Queryable, accountId: AccountId, key: string): Promise<{ response: T; projects: string[] | null; touched: Touched[] | null } | null> =>
+  (await q.query<{ response: T; projects: string[] | null; touched: Touched[] | null }>('select response, projects, touched from factory_requests where account_id = $1 and key = $2', [accountId, key])).rows[0] ?? null
+
+const touching = new WeakMap<Tx, Map<string, Touched>>()
+
+function touch(tx: Tx, { collection, id, rev, deleted }: WorkspaceRecord) {
+  const touched = touching.get(tx)
+  const kind = NAMES.get(collection)
+  if (!touched || !kind) return
+  const earlier = touched.get(id)
+  touched.set(id, { kind, id, before: earlier ? earlier.before : rev - 1 || null, after: deleted ? null : rev })
+}
 
 export const within = (store: Pick<FactoryStore, 'read'>) => async <C extends DraftCollection>(tx: Tx, accountId: AccountId, collection: C, project: string, ids: readonly (string | null | undefined)[], what: string): Promise<Draft<C>[]> => {
   const found: Draft<C>[] = []
@@ -89,14 +106,16 @@ const written = (collection: string, result: MutationResult | undefined): Worksp
   throw new Error(`The factory could not write ${collection}: ${result?.status ?? 'no result'}`)
 }
 
-export function createStore(platform: Platform, records: WorkspaceHandle): FactoryStore {
+export function createStore(platform: Platform, records: WorkspaceHandle, opensOwn: IdentityHandle['opensOwn'] = async () => false): FactoryStore {
   const { db, clock } = platform
   const off = createSwitch(records)
 
   const write = async <C extends string>(tx: Tx, accountId: AccountId, collection: C, id: string, op: 'put' | 'patch', data: DataOf<C> | Partial<DataOf<C>>, first: readonly Put[] = []) => {
     const changes = [...first.map(put => ({ ...put, op: 'put' as const })), { collection, id, op, data: data as Record<string, unknown> }]
     const results = await records.mutate<string>(accountId, ORIGIN, changes.map(change => ({ mutationId: `factory:${newId('req', clock.now().getTime())}`, ...change })), { tx })
-    return changes.map((change, i) => written(change.collection, results[i])).at(-1) as WorkspaceRecord<C>
+    const now = changes.map((change, i) => written(change.collection, results[i]))
+    for (const record of now) touch(tx, record)
+    return now.at(-1) as WorkspaceRecord<C>
   }
 
   async function requireAttempt(tx: Tx, reader: Reader, id: string, settled: boolean) {
@@ -104,7 +123,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle): Facto
     if (!attempt?.data || attempt.deleted || !await records.mayUseFactory(tx, reader, [attempt.data.project], { order: attempt.data.order, settled })) throw notFound()
   }
 
-  async function once<T>(accountId: AccountId, key: string, make: (tx: Tx) => Promise<T>, { whileOff = false }: OnceOptions = {}, checked?: Checked): Promise<T> {
+  async function once<T>(accountId: AccountId, name: string, make: (tx: Tx) => Promise<T>, { whileOff = false }: OnceOptions = {}, checked?: Checked): Promise<T> {
+    const actor = checked?.reader ?? { workspace: accountId, person: accountId }
+    const key = keyOf(actor, name)
     const authorize = async (tx: Tx, first: Awaited<ReturnType<typeof remembered<T>>>) => {
       if (checked?.scope.liveAttempt) await requireAttempt(tx, checked.reader, checked.scope.liveAttempt, true)
       if (!checked || await records.isAlone(tx, checked.reader)) return null
@@ -119,14 +140,33 @@ export function createStore(platform: Platform, records: WorkspaceHandle): Facto
       if (first) return first.response
     }
     return db.tx(async tx => {
+      await actor.still?.(tx)
       await store.lock(tx, accountId)
+      if (actor.agent) await store.letIn(tx, actor)
       const first = await remembered<T>(tx, accountId, key)
       if (!first && !whileOff) await requireOn(off, tx, accountId)
       const projects = await authorize(tx, first)
-      if (first) return first.response
-      const response = whole(await make(tx))
-      if (checked && projects) await requireFactory(records, tx, checked.reader, projects, { settled: true })
-      await tx.query('insert into factory_requests (account_id, key, response, created_at, projects) values ($1, $2, $3, $4, $5)', [accountId, key, JSON.stringify(response, (name, value: unknown) => name === 'githubIssue' ? issueLink(value) : value), clock.now(), projects])
+      const finish = async () => {
+        if (!actor.agent) return
+        await store.letIn(tx, actor, true)
+        await authorize(tx, first)
+      }
+      if (first) {
+        await finish()
+        await actor.done?.(tx, first.touched)
+        return first.response
+      }
+      const seen = actor.agent && new Map<string, Touched>()
+      if (seen) touching.set(tx, seen)
+      const response = whole(await make(tx).catch(async (error: unknown) => {
+        if (error instanceof HttpError) await finish()
+        throw error
+      }))
+      const touched = seen ? [...seen.values()] : null
+      if (actor.agent) await finish()
+      else if (checked && projects) await requireFactory(records, tx, checked.reader, projects, { settled: true })
+      await tx.query('insert into factory_requests (account_id, key, response, created_at, projects, touched) values ($1, $2, $3, $4, $5, $6)', [accountId, key, JSON.stringify(response, (field, value: unknown) => field === 'githubIssue' ? issueLink(value) : value), clock.now(), projects, touched && JSON.stringify(touched)])
+      await actor.done?.(tx, touched)
       return response
     })
   }
@@ -134,6 +174,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle): Facto
   const store: FactoryStore = {
     async lock(tx, accountId) {
       await tx.query(`select pg_advisory_xact_lock(hashtextextended('factory:' || $1, 0))`, [accountId])
+    },
+
+    async letIn(tx, caller, settled = false) {
+      if (!await opensOwn(tx, caller)) throw notFound()
+      await requireFactory(records, tx, caller, [], { settled })
     },
 
     forAction(reader, scope, read) {
@@ -197,6 +242,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle): Facto
     async remove(tx, accountId, collection, id) {
       const [result] = await records.mutate<string>(accountId, ORIGIN, [{ mutationId: `factory:${newId('req', clock.now().getTime())}`, collection, id, op: 'delete' }], { tx })
       if (result?.status !== 'applied') throw new Error(`The factory could not remove ${collection}: ${result?.status ?? 'no result'}`)
+      touch(tx, result.record)
     },
 
     async put(tx, accountId, collection, id, data) {
