@@ -25,7 +25,7 @@ const MARKS: Record<WorkAttempt['state'], BuildLine['status']> = { queued: 'wait
 const nameOf = ({ key, name }: OrderRow): string => `${key} ${name}`.trim()
 const both = (words: string, why: string | null): string => (why ? `${words}. ${sentence(why)}` : words)
 
-function LineRow({ line, press, leftBy, row, Row }: Pick<ChatBuild, 'line' | 'press' | 'leftBy'> & { row: OrderRow; Row: Row }) {
+function LineRow({ line, press, leftBy, row, Row }: Pick<ChatBuild, 'line' | 'leftBy'> & { press: string | undefined; row: OrderRow; Row: Row }) {
   const person = usePerson(leftBy)
   const { order, key, why } = row
   const waits = line === 'waits'
@@ -66,12 +66,12 @@ export function BuildRows({ project, builds, Row }: Props) {
   const attempts = useStore(s => s.workAttempts)
   return (
     <>
-      {builds.map(({ order, attempt: id, line, stops, leftBy }) => {
+      {builds.map(({ order, attempt: id, line, press, stops, leftBy }) => {
         const row = rows.find(one => one.id === order)
         const hasStarted = line === 'waits' && row && !row.order.line && stageIs(row.stage, 'beingBuilt')
         const attempt = id || hasStarted ? attempts?.find(one => one.id === (id ?? row?.order.latestAttempt)) : undefined
         if (!row || (id && !attempt)) return null
-        return attempt ? <AttemptRow key={order} attempt={attempt} stops={stops} row={row} Row={Row} /> : <LineRow key={order} line={line} leftBy={leftBy} row={row} Row={Row} />
+        return attempt ? <AttemptRow key={order} attempt={attempt} stops={stops} row={row} Row={Row} /> : <LineRow key={order} line={line} press={press} leftBy={leftBy} row={row} Row={Row} />
       })}
     </>
   )

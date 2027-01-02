@@ -15,11 +15,13 @@ export default meta
 
 type Story = StoryObj<typeof meta>
 type ChatState = 'running' | 'done' | 'stopped'
-type Setup = { orders: readonly string[]; state?: ChatState; wokenUp?: string; about?: Partial<SubagentsOfChat>; withChat?: boolean; at?: string; change?: () => void; leftBy?: string; subagent?: 'running' | 'stopped' }
+type Setup = { orders: readonly string[]; state?: ChatState; wokenUp?: string; about?: Partial<SubagentsOfChat>; withChat?: boolean; at?: string; change?: () => void; leftBy?: string; subagent?: 'running' | 'stopped'; refused?: Record<string, string> }
 
 const CHAT = 'ses-builds'
 const SUBAGENT = 'ses-builds-sub'
+const OTHER = 'ses-builds-other'
 const TITLE = 'Build what is left of the invoice page'
+const AGAIN = 'Build it once more'
 const PATH = '/requirement/REQ-1'
 const LIVE: ReadonlySet<string> = new Set(['queued', 'running', 'waiting_input', 'lost'])
 const at = (minute: number) => new Date(Date.UTC(2027, 0, 13, 9, minute)).toISOString()
@@ -34,8 +36,8 @@ function buildOf(key: string, withChat: boolean, leftBy?: string): ChatBuild[] {
   return [{ order: order.id, attempt: line ? null : attempt!.id, line, stops: line === 'waits' || (!line && (LIVE.has(attempt!.state) || !!attempt!.moving)), ...(withChat && { withChat }), ...(line === 'out' && leftBy && { leftBy }), ...(!line && attempt!.state === 'lost' && { lostAt: new Date().toISOString() }) }]
 }
 
-function answer({ orders, about, withChat = false, subagent, leftBy }: Setup): SubagentsChat {
-  const builds = orders.flatMap(key => buildOf(key, withChat, leftBy))
+function answer({ orders, about, withChat = false, subagent, leftBy }: Setup, press?: string): SubagentsChat {
+  const builds = orders.flatMap((key): ChatBuild[] => (press ? [{ order: orderOf(key)!.id, attempt: null, line: 'refused', press, stops: false }] : buildOf(key, withChat, leftBy)))
   return { main: { subagents: subagent ? [{ session: SUBAGENT, ...(subagent === 'running' ? { state: 'works' } : { state: 'ended', stoppedBy: 'with_main' }) }] : [], ready: 0, goesOn: builds.some(one => one.stops) ? 'when_done' : null, until: null, used: { all: 0, cached: 0, notCounted: 0 }, webEnded: null, ...about, builds } }
 }
 
@@ -64,7 +66,11 @@ function open(setup: Setup) {
     beforeEach: () => {
       const remote = api()
       const { request } = remote
-      remote.request = (async (method, path, options) => (path === `/subagents/chats/${CHAT}` ? answer(setup) : request(method, path, options))) as typeof request
+      const answers = (path: string) => {
+        const press = setup.refused?.[path.replace('/subagents/chats/', '')]
+        return press || path === `/subagents/chats/${CHAT}` ? answer(setup, press) : null
+      }
+      remote.request = (async (method, path, options) => answers(path) ?? request(method, path, options)) as typeof request
       return () => { remote.request = request }
     },
     setup: () => {
@@ -72,7 +78,7 @@ function open(setup: Setup) {
       const { workOrders, workAttempts, workReviews, workDeliveries, agentRuns } = data()
       const session = chat(setup)
       update({
-        subagentsHere: true, workOrders, workAttempts, workReviews, workDeliveries, agentRuns, agentSessions: [session, ...(setup.subagent ? [subagentOf(setup.subagent)] : [])],
+        subagentsHere: true, workOrders, workAttempts, workReviews, workDeliveries, agentRuns, agentSessions: [session, ...(setup.refused ? [{ ...session, id: OTHER, sessionId: OTHER, title: AGAIN }] : []), ...(setup.subagent ? [subagentOf(setup.subagent)] : [])],
         agentPanel: { key: 'panel-builds', path: PATH, session: CHAT, issue: null, project: 'invoices', sources: [] } as NonNullable<ReturnType<typeof getState>['agentPanel']>,
       })
       patch('workOrders', 'wor-11', { line: { press: 'prs-1', at: at(1), why: { kind: 'merge', orders: ['wor-10'] } } })
@@ -317,6 +323,25 @@ export const LeftByAnother: Story = {
   play: async ({ canvasElement }) => {
     const { name } = getState().people.find(one => one.id === 'tn')!
     await expect(await (await blockIn(canvasElement)).findByText(`Taken out of the line by ${name}`)).toBeVisible()
+  },
+}
+
+const ENDED = 'The Factory was turned off, so the rest of this press was not built. To build this, press Build again.'
+
+export const RefusedInTwoChats: Story = {
+  ...open({ orders: ['WO-11'], at: `/work/${CHAT}`, refused: { [CHAT]: 'prs-1', [OTHER]: 'prs-2' }, change: () => patch('workOrders', 'wor-11', { line: { press: 'prs-2', at: at(5), why: { kind: 'refused', reason: 'factory_off', text: ENDED } } }) }),
+  name: 'A chat never shows why the same order was not built for another chat',
+  play: async ({ canvasElement }) => {
+    const first = await blockIn(canvasElement)
+    await expect(await first.findByText('Not started')).toBeVisible()
+    await expect(first.queryByText(ENDED)).toBeNull()
+    await userEvent.click(await within(canvasElement).findByRole('link', { name: new RegExp(`^${AGAIN}`) }))
+    await waitFor(async () => expect((await blockIn(canvasElement)).getByText(ENDED)).toBeVisible())
+    await expect((await blockIn(canvasElement)).queryByText('Not started')).toBeNull()
+    const later = 'This AI costs money, so this was not built.'
+    patch('workOrders', 'wor-11', { line: null, lineEnded: { kind: 'refused', reason: 'costs', text: later } })
+    await waitFor(async () => expect((await blockIn(canvasElement)).getByText('Not started')).toBeVisible())
+    await expect((await blockIn(canvasElement)).queryByText(later)).toBeNull()
   },
 }
 
