@@ -11,6 +11,11 @@ export type Way = { name: string; send: (who: Person, changes: readonly Mutation
 
 const item = (data: Data = {}): Data => ({ title: 'Plan the visit', description: '', status: 'todo', team: null, project: null, parent: null, priority: 'none', assignee: null, creator: null, labels: [], ...data })
 
+const AGENT = { id: 'grant-1', name: 'Claude' }
+const isTeam = ({ collection }: Mutation) => collection === 'teams'
+
+const unmarked = <T>(value: T): T => JSON.parse(JSON.stringify(value, (key, inner: unknown) => (key === 'agent' || key === 'agentWords' || (key === 'outside' && inner === true) ? undefined : inner))) as T
+
 export async function workItems() {
   const place = await oneWorkspace()
   const { records, fresh, owner, admin, member, colleague, guest } = place
@@ -26,7 +31,11 @@ export async function workItems() {
     return id
   }
 
-  const stored = async (collection: string, id: string) => (await records.get(workspace, collection, id)) as { data: Data; rev: number } | null
+  const byAgent = new Set<string>()
+  const stored = async (collection: string, id: string) => {
+    const record = (await records.get(workspace, collection, id)) as { data: Data; rev: number } | null
+    return byAgent.has(id) ? unmarked(record) : record
+  }
 
   const ways: readonly Way[] = [
     {
@@ -34,6 +43,16 @@ export async function workItems() {
       send: async (who, mutations) => (await who.ok<{ results: MutationResult[] }>('POST', '/sync/mutations', { mutations })).results,
     },
     { name: 'as a person', send: (who, mutations) => records.mutate({ workspace, person: who.accountId as AccountId }, 'browser', mutations) },
+    {
+      name: 'by an agent for a person',
+      send: async (who, mutations) => {
+        for (const { id } of mutations) byAgent.add(id)
+        const answers: MutationResult[] = []
+        for (const batch of mutations.some(isTeam) ? mutations.map(one => [one]) : [mutations])
+          answers.push(...(await records.mutate({ workspace, person: who.accountId as AccountId }, 'browser', batch, batch.some(isTeam) ? {} : { agent: AGENT })))
+        return unmarked(answers)
+      },
+    },
   ]
 
   async function told(way: Way, who: Person, ...changes: Mutation[]): Promise<string[]> {

@@ -7,6 +7,7 @@ dependencies:
   - app/src/data
   - app/src/design-system#runtime
   - app/src/lib
+  - app/src/lib/byline
   - app/src/lib#testing
   - app/src/lib/rights
   - app/src/lib/accounts
@@ -29,5 +30,6 @@ dependencies:
   - app/src/lib/waiting
   - app/src/shell
   - app/src/pages/settings
+  - app/src/pages/web-access
   - app/src/pages/workspace/documents
 max_public_names: 6

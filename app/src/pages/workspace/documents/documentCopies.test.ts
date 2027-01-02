@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import type { Doc } from '../../../../../shared/index.ts'
 import { getState, update, type AppState } from '../../../lib/store.ts'
@@ -26,4 +27,14 @@ test('a copy of a document without a place names the issue that points at the or
     duplicateDeck(shown(id)!, { id: `${id}-copy`, title: 'copy' })
     assert.deepEqual(shown(`${id}-copy`)?.copiedFor, behind, id)
   }
+})
+
+test('a copy of a deck is the record that the server is tested with, without the permission and the date of the original', () => {
+  const sent = JSON.parse(readFileSync(new URL('../../../../../server/src/modules/documents/testing/deckCopy.json', import.meta.url), 'utf8')) as Doc
+  startWith(deck('d', { title: 'Plan', outside: true, agentWords: '2027-01-15T09:00:00.000Z', web: { by: 'me', at: '2027-01-15T10:00:00.000Z' }, sample: true }))
+  duplicateDeck(shown('d')!, { id: 'copy', title: 'Plan copy' })
+  const { updatedAt, versions, ...copy } = JSON.parse(JSON.stringify(shown('copy'))) as Doc & { updatedAt: string }
+  assert.ok(updatedAt)
+  assert.equal(versions?.length, versions && 1)
+  assert.deepEqual(copy, sent)
 })

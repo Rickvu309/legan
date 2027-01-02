@@ -757,6 +757,23 @@ export const IssueWebFileBeforeWork: Story = {
   },
 }
 
+export const IssueWebProjectBeforeWork: Story = {
+  ...page('/issue', { setup: () => {
+    update(s => ({ issues: [...s.issues, { id: ID, title: 'Review the plan', team: s.teams[0]!.id, status: 'todo', priority: 'none', assignee: null, creator: null, labels: [], project: s.projects[0]!.id }] }))
+    return '/issue/' + ID
+  } }),
+  name: 'Web access follows the text of the project before the first run',
+  play: async () => {
+    await screen.findByRole('textbox', { name: 'Title' })
+    expect(screen.queryByRole('group', { name: 'Web access' })).toBeNull()
+    const project = getState().projects[0]!
+    update(s => ({ projects: s.projects.map(p => p.id === project.id ? { ...p, outside: true } : p) }))
+    const row = await screen.findByRole('group', { name: 'Web access' })
+    await userEvent.click(within(row).getByRole('button', { name: 'Allow the web' }))
+    expect(await screen.findByRole('dialog', { name: `Allow the web for ${ID}?` })).toHaveTextContent(`the text of ${project.name}`)
+  },
+}
+
 export const IssueWebAccess: Story = {
   ...page('/issue', { setup: markedRequest }),
   name: 'Allow the web for one issue, after reading what the run will read',

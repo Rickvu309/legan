@@ -14,7 +14,7 @@ import { pickFromPage } from './earlierPage.ts'
 import { answerFor, choose, namesItsOwn, nextFor, NOT_YOUR_SOURCE, orderIn, placeAgain, mayWorkNow, waitsForChoice, type Asked, type Choice, type Known, type TooOld } from './choose.ts'
 import { buildsWith, mustKnow, type Knows } from './forPage.ts'
 import { bringing, isHindered, isSame, saysBefore, saysBrought, LOOK_TOPIC, NoWebToKeep, WITHDRAWN, type BringHow, type Brings, type BringTo, type BroughtPart, type SubagentsLook } from './brings.ts'
-import { behindRead, carriedBy, passOnChats, withQuoted, writerOf, type Writer, type WrittenBy, type WrittenPlace } from './carried.ts'
+import { behindRead, carriedBy, carriedIn, passOnChats, withQuoted, writerOf, type Writer, type WrittenBy, type WrittenPlace } from './carried.ts'
 import { chats as chatStore, planLimit, RUN_STOPPED_TOPIC, type RunStopped } from './chats.ts'
 import { INPUT_FOLDER, documentsOf, readContext, type RunFile } from './context.ts'
 import { hubRefusal } from './hubUse.ts'
@@ -308,7 +308,7 @@ export type RunRow = {
 
 export const RUNS_COLLECTION = 'agentRuns'
 export const SESSIONS_COLLECTION = 'agentSessions'
-export const SESSION_SERVER_FIELDS = ['runs', 'activities', 'plan', 'sessionId', 'folder', 'documents', 'moveSuggestion', 'wishes', 'line', 'fromMain', 'talks'] as const
+export const SESSION_SERVER_FIELDS = ['runs', 'activities', 'plan', 'sessionId', 'folder', 'documents', 'moveSuggestion', 'wishes', 'brought', 'outside', 'web', 'line', 'fromMain', 'talks'] as const
 export const SETTLED_TOPICS = ['runs.settled.documents', 'runs.settled.channels'] as const
 type Attached = NonNullable<Activity['attach']>
 export type RunExplain = (tx: Tx, accountId: AccountId, runId: RunId, id: string, say: (earlier: Attached) => Promise<{ text: string; attach: Attached }>) => Promise<void>
@@ -1525,6 +1525,7 @@ export type Store = {
   forAction(accountId: AccountId, runId: RunId, person: AccountId): Promise<{ run: RunView; starter: AccountId }>
   repeated(accountId: AccountId, startedBy: AccountId, requestId: string): Promise<RunView | null>
   find(accountId: AccountId, runId: RunId, tx?: Tx): Promise<RunView | null>
+  allowWeb(reader: Reader, sessionId: string, answer: { requestId: string; allowed: boolean }): Promise<void>
   usedWeb(accountId: AccountId, runIds: readonly RunId[]): Promise<ReadonlyMap<RunId, boolean | null>>
   wroteOutside(accountId: AccountId, runId: RunId, options?: { afresh?: boolean; held?: HeldText }): Promise<boolean>
   cleanSessions(accountId: AccountId, sessionIds: readonly string[], options?: { tx?: Tx }): Promise<ReadonlySet<string>>
@@ -1995,12 +1996,7 @@ class AnswerEnded extends Error {}
 
 type Place = Pick<RunRow, 'issue_id' | 'document_id' | 'project_id'>
 
-function webFor(now: Place, earlier: readonly Place[], record: WorkspaceRecord | null | undefined, isOutside: WorkspaceHandle['isOutside']): unknown {
-  const data = record?.data
-  if (!data || now.issue_id) return data?.['web']
-  const isOnlyAbout = [...earlier, now].every(run => !run.issue_id && run.document_id === record.id && (!run.project_id || run.project_id === data['project']))
-  return isOnlyAbout && !data['issue'] && isOutside(data) ? data['web'] : null
-}
+type WebAsk = { reader: Reader; sessionId: string | null; now: Place; earlier: readonly Place[]; barred: boolean; ids: readonly string[]; arrived: readonly string[] }
 
 async function retryRun(once: () => Promise<RunView | 'news' | null>): Promise<RunView> {
   for (let tries = 0, news = 0; tries < QUEUE_TRIES && news < NEWS_TRIES;) {
@@ -2055,8 +2051,6 @@ async function holdWeb(tx: Tx, row: RunRow): Promise<void> {
 
 export function createStore(platform: Platform, accounts: Pick<IdentityHandle, 'membershipIn' | 'membersIn' | 'isShared'> & Door, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; toolsMissing: readonly ToolsMissing[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; webBehind?: WebBehind; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; deletedMessages: DeletedMessages | null; standing: Standing | null; startedIn: StartedIn | null; addsInside: AddsInside; costsOf: CostsOf; brings?: Brings }, search: Pick<Search, 'put'>): Store {
   const door: Door = accounts
-  const mayUseWeb = (reader: Reader, now: Place, earlier: readonly Place[], record: WorkspaceRecord | null | undefined): boolean => records.allowedWeb(reader, webFor(now, earlier, record, records.isOutside))
-  const isAllowedInNewChat = (reader: Reader, record: WorkspaceRecord | null | undefined): boolean => mayUseWeb(reader, { issue_id: null, document_id: record?.id ?? null, project_id: null }, [], record)
   const { db, clock } = platform
   const buildHolds = createHolds(platform, rules)
   const triesWindows = (accountId: AccountId): boolean => platform.config.windowsTries.has(accountId)
@@ -2415,7 +2409,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const write = async (mutationId: string, data: Pick<AgentSession, 'activities' | 'runs' | 'plan'>, first: readonly Mutation[] = []) => {
       const results = await records.mutate(row.account_id, ORIGIN, [
         ...first,
-        { mutationId, collection: SESSIONS_COLLECTION, id: row.session_id, op: 'patch', data: { ...data, sessionId: agentSessionId, folder: row.folder } },
+        { mutationId, collection: SESSIONS_COLLECTION, id: row.session_id, op: 'patch', data: { ...data, sessionId: agentSessionId, folder: row.folder, ...(row.mode === 'outside' && !row.issue_id && { outside: true }) } },
       ], { tx })
       const result = results.at(-1)
       if (result?.status !== 'refused') return null
@@ -2704,7 +2698,54 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     return judged.includes(true)
   }
 
-  async function markedOf(accountId: AccountId, { quoted = false, read, own, asked, before, projectFiles, held: heldText }: { quoted?: boolean; read: readonly WorkspaceRecord[]; own: readonly unknown[]; asked: readonly RunFile[]; before: Earlier; projectFiles: readonly RunFile[]; held?: HeldText | undefined }): Promise<{ outside: boolean; projectFiles: Set<string>; origins: ReadonlyMap<FileId, FileOrigin> }> {
+  async function mayUseWeb({ reader, sessionId, now, earlier, barred, ids, arrived }: WebAsk, tx?: Tx): Promise<boolean> {
+    const { workspace } = reader
+    const read = async (collection: string, id: unknown) => (typeof id === 'string' ? await records.get<string>(workspace, collection, id, tx ? { tx } : {}) : null)
+    const issue = await read('issues', now.issue_id)
+    const document = await read('documents', now.document_id)
+    const around = await read('projects', document?.data?.['project'])
+    const carried: WorkspaceRecord[] = []
+    const held = sessionId ? await carriedIn(tx ?? db, workspace, sessionId) : { ids: [], files: [], runs: [] }
+    const asked = [...new Set([...ids, ...held.ids, now.issue_id, now.document_id, now.project_id, issue?.data?.['project'], issue?.data?.['document']].filter(id => typeof id === 'string'))]
+    for (const collection of ['issues', 'documents', 'projects']) carried.push(...await records.list<string>(workspace, collection, { ids: asked, fields: ['outside', 'source', 'agentWords'], ...(tx && { tx }) }))
+    const marked = (list: readonly (WorkspaceRecord | null)[]) => list.flatMap(record => (record?.data ? [{ id: record.id, outside: records.isOutside(record.data), agentWords: record.data['agentWords'] }] : []))
+    const all = marked(carried)
+    const words = all.map(({ id, agentWords }) => ({ id, agentWords }))
+    if (now.issue_id) return !barred && records.allowedWeb(reader, issue?.data?.['web'], words)
+    const place = marked([document, around])
+    const isOnlyAbout = !!document?.data && !document.data['issue'] && [...earlier, now].every(run => !run.issue_id && run.document_id === document.id && (!run.project_id || run.project_id === around?.id))
+    if (!barred && isOnlyAbout && place.some(item => item.outside) && records.allowedWeb(reader, document?.data?.['web'], [...place, ...words])) return true
+    const chat = await read(SESSIONS_COLLECTION, sessionId)
+    if (!chat?.data?.['web']) return false
+    const files = held.files.length ? (await stored.origins(workspace, held.files, tx ? { tx } : {})).flatMap(file => (file.outside ? [file.id] : [])) : []
+    return records.allowedWeb(reader, chat.data['web'], [...all, ...[...arrived, ...held.runs, ...files].map(id => ({ id, outside: true }))])
+  }
+
+  const isAllowedInNewChat = (reader: Reader, documentId: string | null, tx?: Tx): Promise<boolean> | false =>
+    !!documentId && mayUseWeb({ reader, sessionId: null, now: { issue_id: null, document_id: documentId, project_id: null }, earlier: [], barred: false, ids: [], arrived: [] }, tx)
+
+  const allowWeb: Store['allowWeb'] = (reader, sessionId, { requestId, allowed }) => db.tx(async tx => {
+    const { workspace, person } = reader
+    await lockSession(tx, workspace, sessionId)
+    const latest = await latestOf(tx, workspace, sessionId)
+    const chat = await records.get(workspace, SESSIONS_COLLECTION, sessionId, { tx })
+    if (!latest || !chat?.data || latest.started_by !== person || latest.turn || latest.work || latest.factory || latest.mode === 'chat' || await sourceClosed(tx, latest)) throw notFound()
+    if (latest.issue_id) throw new HttpError(409, 'issue_decides', 'Allow the web on the issue of this chat.')
+    const { ids, files, runs } = await carriedIn(tx, workspace, sessionId)
+    const outside: string[] = []
+    for (const collection of ['issues', 'documents', 'projects']) {
+      const list = await records.list<string>(workspace, collection, { ids: [...ids, ...documentsOf(chat.data)], fields: ['outside', 'source'], tx })
+      outside.push(...list.flatMap(({ id, data }) => (data && records.isOutside(data) ? [id] : [])))
+    }
+    if (allowed && !chat.data['outside'] && !outside.length) throw new HttpError(409, 'not_outside', 'Legan can already use the web in this chat.')
+    const key = records.replayKey(reader, requestId)
+    const mutationId = person === workspace ? `runs:web:${key}` : `runs:web-person:${key.slice(key.indexOf(':') + 1)}`
+    const web = allowed ? { by: person, at: clock.now().toISOString(), covers: [...new Set([...outside, ...files, ...runs])] } : null
+    const [result] = await records.mutate(workspace, ORIGIN, [{ mutationId, collection: SESSIONS_COLLECTION, id: sessionId, op: 'patch', data: { web } }], { tx })
+    if (result?.status === 'refused') throw new HttpError(409, result.reason, result.message)
+  })
+
+  async function markedOf(accountId: AccountId, { quoted = false, read, own, asked, before, projectFiles, held: heldText }: { quoted?: boolean; read: readonly WorkspaceRecord[]; own: readonly unknown[]; asked: readonly RunFile[]; before: Earlier; projectFiles: readonly RunFile[]; held?: HeldText | undefined }): Promise<{ outside: boolean; arrived: string[]; projectFiles: Set<string>; origins: ReadonlyMap<FileId, FileOrigin> }> {
     const held = before.flatMap(run => run.inputs ?? [])
     const documents = [...new Set([...asked, ...held].flatMap(f => f.document ?? []).concat(own.filter((id): id is string => typeof id === 'string')))]
     const older = before.filter(run => run.mode === null)
@@ -2744,10 +2785,11 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     ])
     const olderOut = olderMarked.includes(true)
     const inProject = new Set<string>(projectFiles.map(f => f.fileId))
+    const arrived = asked.flatMap(file => (isOutsideFile(file, asked, origins, inProject) ? [file.document ?? file.fileId] : []))
     const outside = quoted || olderOut || [...read.map(record => record.data), ...given].some(data => data && records.isOutside(data))
       || before.some(run => run.mode === 'outside')
-      || [asked, held].some(files => files.some(file => isOutsideFile(file, files, origins, inProject)))
-    return { outside, projectFiles: new Set(projectFiles.filter(file => isOutsideFile(file, projectFiles, origins, inProject)).map(f => f.fileId)), origins }
+      || arrived.length > 0 || held.some(file => isOutsideFile(file, held, origins, inProject))
+    return { outside, arrived, projectFiles: new Set(projectFiles.filter(file => isOutsideFile(file, projectFiles, origins, inProject)).map(f => f.fileId)), origins }
   }
 
   const usedWeb: Store['usedWeb'] = async (accountId, runIds) => {
@@ -3103,24 +3145,27 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const read = found.filter(({ collection, id }) => collection === 'projects' || (!hidden.has(id) && (collection !== 'documents' || open.has(id))))
     const context = readContext(read, { issueId: input.issueId, documentId: input.documentId, projectId, sourceIds })
     const written = writer ?? input.quote?.find(place => place.wrote) ?? null
-    const barred = carried.outside || earlier.some(run => run.carried) || !!input.rewrite?.row.quote?.some(place => place.carried)
-    const answerOf = (record: WorkspaceRecord | null | undefined) => barred ? false : mayUseWeb(reader, { issue_id: input.issueId, document_id: input.documentId, project_id: projectId }, earlier, record)
-    const holder = read.find(record => (input.issueId ? record.collection === 'issues' && record.id === input.issueId : record.collection === 'documents' && record.id === input.documentId))
+    const brought = [...(carried.outside ? input.carries ?? [] : []), ...(input.rewrite?.row.quote ?? []).flatMap(place => (place.carried && place.run) || [])]
+    const barred = brought.length > 0 || earlier.some(run => run.carried)
+    const web = { reader, sessionId: earlier.length ? input.sessionId : null, now: { issue_id: input.issueId, document_id: input.documentId, project_id: projectId }, earlier, barred, arrived: brought, ids: [...asked, ...read.map(({ id }) => id)] }
     const last = earlier.at(-1)
     const isJudged = chat || factory !== null || earlier.some(run => run.mode === 'outside')
     const hadOutside = !!last && (input.wasBrought || earlier.some(run => run.written) || (!isJudged && await readBefore(accountId, earlier))) && (await outsideNow(accountId, [last.id])).size > 0
     const isOutside = !!written && (input.messageCarries ? await carriedBy(db, accountId, input.startedBy ?? accountId, input.messageCarries, runIds => outsideNow(accountId, runIds)) : carried).outside
-    const answer = answerOf(holder)
+    const document = found.find(record => record.collection === 'documents' && record.id === input.documentId)?.data
+    const isAnswered = [issue, document, talk?.data].some(data => data?.['web'])
     return {
-      carried, hadOutside, barred, written, wroteOutside: isOutside, answerOf, answer, inNewChat: !input.issueId && !answer && isAllowedInNewChat(reader, holder), denied, documentId, sources, kinds, refused: refused ?? again, cutoff,
+      carried, hadOutside, barred, web, isAnswered, written, wroteOutside: isOutside, denied, documentId, sources, kinds, refused: refused ?? again, cutoff,
       given: sourceIds.filter(id => !hidden.has(id) && !deleted.has(id)), leftOut: sourceIds.filter(id => hidden.has(id)).length, factory, earlier, chat, read, context, reached: reached.filter(id => open.has(id)),
       issue: issue && typeof issue['document'] === 'string' && !open.has(issue['document']) ? { ...issue, document: null } : issue,
     }
   }
 
-  async function judge(accountId: AccountId, { carried, hadOutside, factory, earlier, chat, read, context, reached, issue, answer }: Awaited<ReturnType<typeof gather>>, asked: readonly RunFile[], quoted = false) {
-    const marked = await markedOf(accountId, { quoted: quoted || carried.outside || hadOutside, read, own: [issue?.['document'], ...reached], asked, before: earlier, projectFiles: context.projectFiles })
-    return { marked, reach: reachOf({ chat, factory: factory !== null, outside: marked.outside, allowed: answer }) }
+  async function judge(accountId: AccountId, { carried, hadOutside, factory, earlier, chat, read, context, reached, issue, web, isAnswered }: Awaited<ReturnType<typeof gather>>, asked: readonly RunFile[], pages: Awaited<ReturnType<typeof quotedPages>>, quoted = false) {
+    const marked = await markedOf(accountId, { quoted: quoted || pages.outside || carried.outside || hadOutside, read, own: [issue?.['document'], ...reached], asked, before: earlier, projectFiles: context.projectFiles })
+    const isAllowed = (tx?: Tx) => mayUseWeb({ ...web, ids: [...web.ids, ...pages.ids, ...asked.flatMap(file => file.document ?? [])], arrived: [...web.arrived, ...marked.arrived] }, tx)
+    const allowed = !chat && !factory && isAnswered && marked.outside && await isAllowed()
+    return { marked, isAllowed, reach: reachOf({ chat, factory: factory !== null, outside: marked.outside, allowed }) }
   }
 
   async function quotedPages(accountId: AccountId, from: readonly QuoteSource[]) {
@@ -3138,7 +3183,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const asked = await withQuoted(db, accountId, about)
     const [gathered, pages] = await Promise.all([gather(accountId, asked), quotedPages(accountId, quote)])
     if (gathered.denied) throw gathered.denied
-    return { refused: gathered.refused, factory: gathered.factory, ...(await judge(accountId, gathered, inputs, pages.outside)) }
+    return { refused: gathered.refused, factory: gathered.factory, ...(await judge(accountId, gathered, inputs, pages)) }
   }
 
   async function stillToDo(tx: Tx, run: RunRow, reply = false): Promise<void> {
@@ -3329,10 +3374,10 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const quotes = from.length > 0 ? quoteSpans(input.message, from.some(({ run, document }) => run || document)) : []
     const pages = await quotedPages(accountId, quotes.length > 0 ? from : [])
     if (!rewrite) for (const page of pages.read) readDocument(page)
-    const { marked, reach } = await judge(accountId, gathered, asked, !!input.quoted?.length || pages.outside)
+    const { marked, reach, isAllowed } = await judge(accountId, gathered, asked, pages, !!input.quoted?.length)
     if (rewrite && (rewrite.outside || reach.mode === 'outside')) {
       reach.mode = 'outside'
-      reach.web = rewrite.web && gathered.answer
+      reach.web = rewrite.web && await isAllowed()
     }
     const held = heldReach(reach)
     const leftOut = held.projectFiles === 'all' ? [] : context.projectFiles.filter(f => marked.projectFiles.has(f.fileId))
@@ -3376,6 +3421,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       ...Object.fromEntries([...readAs].map(([source, as]) => [source, [...as]])),
     } }) ?? {}
     const instructionsFor = (isKept: boolean) => [added?.instructions, written?.wrote?.chat && rules.brings?.rules(input.sessionId, written.wrote, isKept ? earlier.at(-1) : undefined)].filter(Boolean).join('\n') || null
+    const inNewChat = held.mode === 'outside' && !held.web && !input.issueId && await isAllowedInNewChat(gathered.web.reader, input.documentId)
     const outsideIds = new Set(read.filter(record => record.data && records.isOutside(record.data)).map(record => record.id))
     for (const name of context.outsideNotes) outsideIds.add(`project ${context.projectId}/${name}`)
     const prompts = async (tx: Tx, resume: string | null) => {
@@ -3438,7 +3484,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         context: [added?.context, begun !== undefined && saysMoved(begun, input.begun !== undefined || !!rewrite?.row.request_id?.startsWith('move:'))].filter(Boolean).join('\n\n') || null,
         brought: [!session && saysBefore((input.brought?.before ?? []).filter(({ words }) => !words || held.mode === 'outside')), saysBrought(input.brought?.parts ?? [])].filter(Boolean).join('\n\n') || null,
         ...(factory && { limit: FACTORY_CHARS }),
-        noWeb: held.mode === 'outside' && !held.web ? { allowOn: issue && !barred ? input.issueId : null, inNewChat: gathered.inNewChat } : null,
+        noWeb: held.mode === 'outside' && !held.web ? { allowOn: issue && !barred ? input.issueId : null, inNewChat } : null,
       })
       const prompt = await promptFor(resume)
       const freshPrompt = resume ? await promptFor(null) : null
@@ -3449,7 +3495,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       return { asking, prompt, freshPrompt, snapshot: fromWeb ? true : null }
     }
     const places = [...(quotes.length > 0 ? from : from.filter(place => place.run)), ...(carried.outside ? input.carries ?? [] : []).map(run => ({ run, document: null, carried: true as const })), ...(written ? [written] : [])]
-    return { marked, reach, held, folder, inputs, note, added, without, noted, kinds, prompts, places }
+    return { marked, reach, isAllowed, held, folder, inputs, note, added, without, noted, kinds, prompts, places }
   }
 
   async function holdStarter(tx: Tx, workspace: AccountId, person: AccountId) {
@@ -3529,7 +3575,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const still = handedOn.length > 0 && (await db.tx(tx => agreementStands(tx, accountId, input.sessionId))) ? handedOn : []
     const mayChange = [...new Set([...still, ...chosenNow(input, read)])]
     const prepared = await prepare(accountId, id, input, gathered, mayChange, hasSources, groundless)
-    const { marked, reach, held, folder, inputs, note, added, without, noted, kinds, prompts, places } = prepared
+    const { marked, reach, isAllowed, held, folder, inputs, note, added, without, noted, kinds, prompts, places } = prepared
     if (brought?.heldBack && how === 'keep_the_web' && !reach.web) throw new NoWebToKeep()
     if (!(await sameMarks(accountId, marked.origins))) return null
     return db.tx(async tx => {
@@ -3657,8 +3703,12 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       if (brought) await rules.brings?.told(tx, to, inserted.id, brought.rows)
       await showNew(tx, inserted, asking, context.document !== null)
       await requireSwitchedOn()
-      const holder = input.issueId ?? input.documentId
-      if (reach.mode === 'outside' && reach.web && holder && !gathered.answerOf(await records.get(accountId, input.issueId ? 'issues' : 'documents', holder, { tx }))) throw new AnswerEnded()
+      if (reach.mode === 'outside' && reach.web && !(await isAllowed(tx))) throw new AnswerEnded()
+      if (reach.mode === 'outside' && !input.issueId) {
+        const chatNow = (await records.get(accountId, SESSIONS_COLLECTION, input.sessionId, { tx }))?.data
+        const changes: Record<string, unknown> = { ...(gathered.carried.outside && !chatNow?.['brought'] && { brought: true }), ...(!reach.web && chatNow?.['web'] && { web: null }) }
+        if (Object.keys(changes).length) await records.mutate(accountId, ORIGIN, [{ mutationId: `runs:${id}:web-ended`, collection: SESSIONS_COLLECTION, id: input.sessionId, op: 'patch', data: changes }], { tx })
+      }
       if (reach.mode === 'outside' && input.issueId && issue && !records.isOutside(issue) && !records.isOutside((await records.get(accountId, 'issues', input.issueId, { tx }))?.data ?? {})) {
         await records.markOutside(accountId, ORIGIN, { mutationId: `runs:${id}:outside`, id: input.issueId }, { tx })
       }
@@ -5881,10 +5931,10 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const marked = row.mode === 'work' && (await stored.marked(tx, account, [...active.flatMap(run => run.inputs.map(file => file.fileId)), ...behind!.files]) || await holdsOutside(tx, row, left))
     const outside = (row.mode ?? 'outside') === 'outside' || marked
     const reader = { workspace: account, person: row.started_by }
-    const isAllowed = async () => row.issue_id ? records.allowedWeb(reader, now.web.get(row.issue_id))
-      : !!row.document_id && mayUseWeb(reader, row, rows.slice(0, -1), await records.get(account, 'documents', row.document_id, { tx }))
+    const barred = rows.some(run => run.quote?.some(place => place.carried))
+    const isAllowed = () => mayUseWeb({ reader, sessionId: row.session_id, now: row, earlier: rows.slice(0, -1), barred, ids: refs.map(({ id }) => id), arrived: [] }, tx)
     const web = row.web && (!outside || await isAllowed())
-    const isOutdated = !web && !!row.document_id && advisesNewChat(row.prompt) && !isAllowedInNewChat(reader, await records.get(account, 'documents', row.document_id, { tx }))
+    const isOutdated = !web && advisesNewChat(row.prompt) && !(await isAllowedInNewChat(reader, row.document_id, tx))
     if (!isRead && !removed.size && !goneRuns.length && without === row.without && !marked && web === row.web && !isOutdated) {
       preparations.delete(row.id)
       return false
@@ -6387,6 +6437,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     },
     usedWeb,
     wroteOutside,
+    allowWeb,
     cleanSessions,
     noticeSources,
     openRuns,
