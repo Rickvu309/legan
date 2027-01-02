@@ -55,7 +55,7 @@ async function shop(t: TestContext) {
         return builds.leaveLine(...args)
       } } } })
       const targets = [...issueTargets(parts), ...orders]
-      const kinds = factoryKinds({ ...parts, documents: use(documents), files: use(files), served: createServed(now, parts.grants) })
+      const kinds = factoryKinds({ ...parts, documents: use(documents), files: use(files), served: createServed(now, parts.grants) } as unknown as Parameters<typeof factoryKinds>[0])
       return [...findTools({ platform: now, kinds }), ...workTools({ ...parts, targets }), ...orders.flatMap(order => order.tools), ...waitTools({ ...parts, kinds: [{ kind: 'waiting', app: 'office', find: async () => async () => [] }] })]
     },
   })
